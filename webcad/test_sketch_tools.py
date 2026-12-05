@@ -3,6 +3,7 @@ import math
 import unittest
 from unittest.mock import patch
 
+from freeshape import sketch_ops
 from webcad import bridge
 
 
@@ -129,6 +130,37 @@ class SketchTools(unittest.TestCase):
         bridge.call({"op": "open", "content": bridge.doc.to_json()})
         self.assertFalse(bridge.doc.errors)
         self.assertEqual(bridge.call({"op": "begin_sketch", "id": sketch})["draft"], preview)
+
+    def test_tangent_preview_uses_native_directions_for_open_curve_endpoints(self):
+        curves = [
+            ("line", [(2, 0), (12, 0)], {}),
+            ("arc_center", [(0, 0), (12, 0), (0, 12)], {}),
+            ("ellipse_arc", [(0, 0), (12, 0), (0, 6), (12, 0), (0, 6)], {}),
+            ("spline", [(0, 0), (10, 10), (20, 0)], {}),
+            ("spline_cp", [(0, 0), (10, 10), (20, 0)], {}),
+            ("spline_cp", [(0, 0), (10, 10), (20, 0)], {"closed": True}),
+        ]
+        for tool, points, options in curves:
+            with self.subTest(tool=tool, options=options):
+                self.setUp()
+                result = self.draw(tool, points, **options)
+                sketch = bridge.draft["sketch"]
+                expected = {}
+                for pid in sketch.points:
+                    native = sketch_ops.end_direction(sketch, pid)
+                    if native is not None:
+                        expected[pid] = native[1].tolist()
+                if options.get("closed"):
+                    self.assertFalse(expected)
+                else:
+                    self.assertGreaterEqual(len(expected), 2)
+                self.assertEqual(result["tangent_directions"], expected)
+                if tool in ("spline", "spline_cp") and not options.get("closed"):
+                    eid, spline = next(iter(sketch.entities.items()))
+                    outline = sketch.polyline(eid, sketch_ops.TANGENT_SAMPLES)
+                    for pid, delta in [(spline["pts"][0], outline[0] - outline[1]),
+                                       (spline["pts"][-1], outline[-1] - outline[-2])]:
+                        self.assertLess(math.dist(expected[pid], delta / math.hypot(*delta)), 1e-12)
 
     def test_conic_control_spline_and_ellipse_arc(self):
         req={"tool":"conic","points":[{"uv":[0,0]},{"uv":[10,0]},{"uv":[5,8]}],"value":"0.6"}

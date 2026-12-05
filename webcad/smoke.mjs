@@ -1262,10 +1262,48 @@ try {
  await startDrawing("arc_tan");await sketchTool("line");
  await conAt(-15,10,true);await conAt(-5,10,true);await objects(1);
  await sketchTool("arc_tan");
- await conAt(-5,10);await conAt(5,20,true);await objects(2);await conCount("tangent",1);
+ await conAt(-5,10);
+ const tangentCanvas=page.locator("#sketch-canvas"),diagonal=10/Math.SQRT2;
+ async function expectTangentPreview(cursor,probe,pixel=screenPoint){
+  await tangentCanvas.evaluate((canvas,[px,py])=>canvas.addEventListener("pointermove",()=>{
+   const bounds=canvas.getBoundingClientRect();
+   const x=Math.round((px-bounds.x)*canvas.width/bounds.width);
+   const y=Math.round((py-bounds.y)*canvas.height/bounds.height);
+   const rgba=canvas.getContext("2d").getImageData(x-3,y-3,7,7).data;
+   let visible=false;
+   for(let i=0;i<rgba.length;i+=4)if(rgba[i+3]>=128&&rgba[i+2]-rgba[i]>65)visible=true;
+   canvas.dataset.testTangentPreview=String(visible);
+  },{once:true}),await pixel(...probe));
+  await page.mouse.move(...await pixel(...cursor));
+  assert.equal(await tangentCanvas.getAttribute("data-test-tangent-preview"),"true",`Tangent preview at ${cursor}`);
+ }
+ await page.keyboard.down("Shift");
+ await expectTangentPreview([5,20],[-5+diagonal,20-diagonal]);
+ await expectTangentPreview([5,0],[-5+diagonal,diagonal]);
+ await expectTangentPreview([-15,20],[5,20]);
+ await page.keyboard.up("Shift");
+ const tangentBounds=await tangentCanvas.boundingBox();
+ const tangentX=tangentBounds.x+tangentBounds.width/2,tangentY=tangentBounds.y+tangentBounds.height/2;
+ await page.mouse.move(tangentX,tangentY);await page.mouse.down({button:"right"});
+ await page.mouse.move(tangentX,tangentY+145);await page.mouse.up({button:"right"});
+ const tiltHandle=await page.waitForFunction(()=>{
+  const {position,target}=JSON.parse(document.body.dataset.camera);
+  const ray=position.map((coordinate,i)=>coordinate-target[i]);
+  const cosine=ray[2]/Math.hypot(...ray);
+  return cosine>.3&&cosine<.5&&cosine;
+ });
+ const tangentTilt=await tiltHandle.jsonValue();await tiltHandle.dispose();
+ async function tangentPixel(u,v){
+  const [x,y]=await screenPoint(u,v);
+  return [x,tangentY+(y-tangentY)*tangentTilt];
+ }
+ await page.keyboard.down("Shift");
+ await expectTangentPreview([5,10],[0,10],tangentPixel);
+ await page.mouse.click(...await tangentPixel(5,20));await page.keyboard.up("Shift");
+ await objects(2);await conCount("tangent",1);
  const tangentArc=await finishDrawing(),tangentRule=tangentArc.constraints.find(c=>c.type==="tangent");
  assert.equal(tangentArc.entities[tangentRule.refs[0]].type,"arc");
- console.log("PASS tangent arc continues the selected line endpoint");
+ console.log("PASS tangent arc previews immediately and continues the selected line endpoint");
 
  await startDrawing("conic");await conAt(-15,-5,true);await conAt(5,-5,true);await conAt(-5,8,true);
  await page.locator("#sk-op-value").fill("1");

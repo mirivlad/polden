@@ -193,6 +193,7 @@ def sketch_view():
             "free":[*sorted(free & s.points.keys()),*(eid for eid in s.entities if s.is_entity_free(eid))],
             "curves": {eid: [q.tolist() for q in s.polylines(eid, 80)]
                        for eid in s.entities if s.entities[eid]["type"]!="image"},
+            "tangent_directions": OPS.tangent_directions(s),
             "undo": bool(draft["undo"]), "redo": bool(draft["redo"]),
             "rectangle_centres": [{"uv": q.tolist(), "diagonal": list(ab), "ids": list(ids)}
                                   for q, ab, ids in SS.rectangle_centres(s)],
