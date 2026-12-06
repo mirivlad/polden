@@ -1,4 +1,5 @@
-const VERSION="freeshape-web-0.4.1-preview.83";
+const CACHE_PREFIX=`polden-web-${self.registration.scope}-`;
+const VERSION=`${CACHE_PREFIX}0.1.0`;
 self.addEventListener("install",event=>event.waitUntil((async()=>{
  const response=await fetch("./offline-files.json",{cache:"no-store"});
  if(!response.ok)throw Error("Offline manifest unavailable");
@@ -7,7 +8,7 @@ self.addEventListener("install",event=>event.waitUntil((async()=>{
  await self.skipWaiting();
 })()));
 self.addEventListener("activate",event=>event.waitUntil((async()=>{
- for(const key of await caches.keys())if(key.startsWith("freeshape-web-")&&key!==VERSION)await caches.delete(key);
+ for(const key of await caches.keys())if(key.startsWith(CACHE_PREFIX)&&key!==VERSION)await caches.delete(key);
  await self.clients.claim();
 })()));
 self.addEventListener("fetch",event=>{

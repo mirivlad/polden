@@ -1,8 +1,10 @@
 {
-  "name": "FreeShape Web experiment",
-  "short_name": "FreeShape Web",
+  "name": "Polden · Полдень",
+  "short_name": "Polden",
+  "lang": "ru",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#edf1f6",
-  "theme_color": "#2574c6"
+  "theme_color": "#2574c6",
+  "icons": [{"src": "polden.svg", "sizes": "any", "type": "image/svg+xml"}]
 }

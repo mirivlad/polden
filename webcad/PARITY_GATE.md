@@ -1,3 +1,5 @@
+> Исторический процесс FreeShape Web. Для новых изменений действуют [критерии Polden](../CONTRIBUTING.md).
+
 # Browser CAD parity gate
 
 A version number, successful compilation, or a visible tool button is not an

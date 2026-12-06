@@ -10,11 +10,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends libegl1 libgl1 
 COPY webcad/export_fonts.py /src/
 RUN cd /site && python /src/export_fonts.py
 COPY LICENSE /site/LICENSE-FreeShape
+COPY THIRD-PARTY-NOTICES.txt /site/THIRD-PARTY-NOTICES.txt
+COPY webcad/licenses/ /site/licenses/
 COPY webcad/bridge.py /site/bridge.py
 COPY webcad/site/ /site/
 RUN python -c "import shutil; shutil.make_archive('/site/freeshape','zip','/src','freeshape')" \
  && python -c "import pathlib,json; p=pathlib.Path('/site'); (p/'offline-files.json').write_text(json.dumps(sorted(str(x.relative_to(p)) for x in p.rglob('*') if x.is_file())))"
 FROM nginx:1.28-alpine
+LABEL org.opencontainers.image.title="Polden" \
+      org.opencontainers.image.description="Local-first parametric CAD in the browser" \
+      org.opencontainers.image.source="https://github.com/mirivlad/polden" \
+      org.opencontainers.image.licenses="GPL-3.0-or-later"
 COPY webcad/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=vendor /site/ /usr/share/nginx/html/
 EXPOSE 8080

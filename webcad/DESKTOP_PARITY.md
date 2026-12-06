@@ -1,3 +1,5 @@
+> Историческая матрица FreeShape Web. Актуальный объём релиза и план ведутся в [ROADMAP.md](../ROADMAP.md).
+
 # Матрица паритета FreeShape Web и FreeShape Desktop
 
 База аудита — ветка `experiment/browser-wasm`, версия 0.4.0,

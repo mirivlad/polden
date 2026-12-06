@@ -1,3 +1,5 @@
+> Исторический журнал FreeShape Web до выделения. Инструкции Polden находятся в [INSTALL.md](../INSTALL.md).
+
 # FreeShape Web — experimental serverless port
 
 The browser loads Pyodide 0.29.5, NumPy, OCP.wasm 7.9.3.1 and the original

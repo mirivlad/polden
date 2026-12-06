@@ -41,3 +41,22 @@ PyInstaller (used to build FreeShape.exe)
   https://pyinstaller.org
 
 The full texts of the GNU LGPL v2.1 and v3 are available at https://www.gnu.org/licenses/.
+
+Polden browser distribution
+---------------------------
+The FreeShape source and icons retain their original copyright and GPL terms.
+The browser builds vendor these runtime components as separate files:
+
+Pyodide (MPL-2.0) — https://github.com/pyodide/pyodide
+CPython (PSF-2.0) — https://github.com/python/cpython
+NumPy (BSD-3-Clause) — https://numpy.org/
+micropip (MPL-2.0) — https://github.com/pyodide/micropip
+FontTools (MIT) — https://github.com/fonttools/fonttools
+OCP.wasm wrapper (MIT) — https://github.com/yeicor/OCP.wasm
+Open CASCADE Technology (LGPL-2.1 with the OCCT exception) — https://dev.opencascade.org/
+Three.js (MIT) — distributed in three/LICENSE.
+Liberation Fonts (SIL Open Font License 1.1) — distributed in fonts/LICENSE-Liberation.txt.
+The vendored wheels retain their distribution metadata and bundled notices.
+Pyodide, CPython, OCP.wasm and OCCT license texts are in licenses/ in the image
+and webcad/licenses/ in this repository. OCP.wasm notice sourced from revision
+6be21f668a33c86fd58675d8e551dff8817b0e58 of yeicor/OCP.wasm.

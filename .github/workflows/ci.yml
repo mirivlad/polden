@@ -1,0 +1,155 @@
+name: Polden CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Native geometry and document tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 fonts-dejavu-core fonts-liberation xvfb xauth
+          pip install -r requirements.txt pytest
+          xvfb-run -a python -m pytest -q webcad/test*.py tests
+
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CAD_URL: http://127.0.0.1:8086
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build and start Polden
+        run: |
+          bash -n update-web.sh
+          docker compose -f webcad/compose.yaml config --quiet
+          docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -f webcad/Dockerfile -t polden:test .
+          docker run -d --name polden-ci -p 127.0.0.1:8086:8080 polden:test
+          curl --retry 20 --retry-all-errors --retry-delay 1 -fsS "$CAD_URL/healthz"
+          curl -fsS "$CAD_URL/manifest.webmanifest" | jq -e '.short_name == "Polden"'
+      - name: Install browser test dependencies
+        run: |
+          npm install --prefix webcad --no-save playwright@1.64.1
+          (cd webcad && npx playwright install --with-deps chromium firefox)
+          sudo apt-get install -y --no-install-recommends fonts-dejavu-core fonts-urw-base35 python3-fonttools
+          /usr/bin/python3 - <<'PY'
+          from pathlib import Path
+          from fontTools.ttLib import TTCollection, TTFont
+
+          directory = Path("/usr/share/fonts/truetype/dejavu")
+          collection = TTCollection()
+          collection.fonts = [TTFont(directory / name) for name in ("DejaVuSerif.ttf", "DejaVuSerif-Bold.ttf")]
+          collection.save("/tmp/polden-test-font.ttc")
+          collection.close()
+          PY
+      - name: Real CAD in Chromium and Firefox
+        env:
+          CAD_TEST_FONT: /usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf
+          CAD_TEST_FONT_COLLECTION: /tmp/polden-test-font.ttc
+          CAD_TEST_TYPE1_FONT: /usr/share/fonts/type1/urw-base35/NimbusRoman-Regular.t1
+        run: |
+          root="$PWD"
+          for browser in chromium firefox; do
+            mkdir -p "captures/$browser"
+            system_font=""
+            if [ "$browser" = chromium ]; then system_font="DejaVu Sans"; fi
+            (cd "captures/$browser" && CAD_BROWSER="$browser" CAD_TEST_SYSTEM_FONT="$system_font" node "$root/webcad/smoke.mjs")
+          done
+      - name: Sketch interactions and feature history
+        run: |
+          node webcad/audit/browser.mjs captures/sketch
+          CAD_EXAMPLES="$GITHUB_WORKSPACE/examples" node webcad/audit/browser.mjs captures/history --history-only
+      - name: Upload UI screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: polden-workbench
+          path: captures/
+          if-no-files-found: ignore
+      - name: Save tested release image
+        if: github.repository == 'mirivlad/polden' && startsWith(github.ref, 'refs/tags/v')
+        run: docker save polden:test | gzip -1 > polden-test-linux-amd64.tar.gz
+      - name: Transfer the tested image to the release job
+        if: github.repository == 'mirivlad/polden' && startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: polden-test-image
+          path: polden-test-linux-amd64.tar.gz
+          compression-level: 0
+          retention-days: 2
+
+  publish-image:
+    if: github.repository == 'mirivlad/polden' && startsWith(github.ref, 'refs/tags/v')
+    needs: [native, browser]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/mirivlad/polden
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the release tag belongs to main
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - uses: actions/download-artifact@v4
+        with:
+          name: polden-test-image
+      - name: Publish and pull back the tested image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ref="$IMAGE:$GITHUB_REF_NAME"
+          docker load < polden-test-linux-amd64.tar.gz
+          tested_id=$(docker image inspect -f '{{.Id}}' polden:test)
+          docker tag polden:test "$ref"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$ref"
+          docker image rm "$ref" polden:test
+          docker pull "$ref"
+          test "$(docker image inspect -f '{{.Id}}' "$ref")" = "$tested_id"
+          test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$ref")" = "$GITHUB_SHA"
+          docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$ref" | tee image-digest.txt
+          docker run -d --name polden-published -p 127.0.0.1:8086:8080 "$ref"
+          curl --retry 20 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:8086/healthz
+          curl -fsS http://127.0.0.1:8086/manifest.webmanifest | jq -e '.short_name == "Polden"'
+          docker save "$ref" | gzip -1 > polden-linux-amd64.tar.gz
+          sha256sum polden-linux-amd64.tar.gz > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: polden-release-image
+          path: |
+            polden-linux-amd64.tar.gz
+            SHA256SUMS
+            image-digest.txt
+          compression-level: 0
+          retention-days: 7
