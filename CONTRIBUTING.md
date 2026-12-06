@@ -13,7 +13,7 @@ docker build -f webcad/Dockerfile -t polden:test .
 docker run -d --name polden-test -p 127.0.0.1:8086:8080 polden:test
 (cd webcad && npm install --no-save playwright@1.64.1 && npx playwright install chromium firefox)
 node webcad/smoke.mjs
-CAD_BROWSER=firefox node webcad/smoke.mjs
+xvfb-run -a -s '-screen 0 1280x1024x24' env CAD_BROWSER=firefox node webcad/smoke.mjs
 CAD_URL=http://127.0.0.1:8086 node webcad/audit/browser.mjs captures/sketch
 CAD_URL=http://127.0.0.1:8086 CAD_EXAMPLES="$PWD/examples" node webcad/audit/browser.mjs captures/history --history-only
 ```

@@ -17,6 +17,8 @@ jobs:
     timeout-minutes: 20
     env:
       QT_QPA_PLATFORM: offscreen
+      OPENBLAS_NUM_THREADS: 1
+      OMP_NUM_THREADS: 1
     steps:
       - uses: actions/checkout@v4
         with:
@@ -55,7 +57,7 @@ jobs:
         run: |
           npm install --prefix webcad --no-save playwright@1.64.1
           (cd webcad && npx playwright install --with-deps chromium firefox)
-          sudo apt-get install -y --no-install-recommends fonts-dejavu-core fonts-urw-base35 python3-fonttools
+          sudo apt-get install -y --no-install-recommends fonts-dejavu-core fonts-urw-base35 python3-fonttools xvfb xauth
           /usr/bin/python3 - <<'PY'
           from pathlib import Path
           from fontTools.ttLib import TTCollection, TTFont
@@ -77,7 +79,15 @@ jobs:
             mkdir -p "captures/$browser"
             system_font=""
             if [ "$browser" = chromium ]; then system_font="DejaVu Sans"; fi
-            (cd "captures/$browser" && CAD_BROWSER="$browser" CAD_TEST_SYSTEM_FONT="$system_font" node "$root/webcad/smoke.mjs")
+            (
+              cd "captures/$browser"
+              export CAD_BROWSER="$browser" CAD_TEST_SYSTEM_FONT="$system_font"
+              if [ "$browser" = firefox ]; then
+                xvfb-run -a -s '-screen 0 1280x1024x24' node "$root/webcad/smoke.mjs"
+              else
+                node "$root/webcad/smoke.mjs"
+              fi
+            )
           done
       - name: Sketch interactions and feature history
         run: |
