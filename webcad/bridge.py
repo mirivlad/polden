@@ -1297,6 +1297,19 @@ def sketch_edit(req):
                 s.add_point_entity(fixed_point(s, item["uv"]))
             else:
                 add_fixed_model_curve(s, item, bool(req.get("construction")))
+        elif op == "sketch_use_intersect":
+            ref = req["ref"]
+            part = draft["model_parts"].get(ref["part"])
+            index = ref["index"]
+            if part is None or part.id in doc.hidden_parts or type(index) is not int:
+                raise ValueError("Выберите видимую грань модели / Select a visible model face")
+            faces = K.faces(part.shape)
+            if not 0 <= index < len(faces):
+                raise ValueError("Выберите видимую грань модели / Select a visible model face")
+            plane = K.Plane.from_dict(draft["frame"])
+            edges = K.plane_section(faces[index], plane)
+            if not OPS.add_section_edges(s, plane, edges):
+                raise ValueError("Грань не пересекает плоскость эскиза / No usable intersection with the sketch plane")
         elif op == "sketch_dimension_ref":
             picked_dimension_ref = dimension_ref(s, req["ref"])
         elif op == "sketch_dimension_pos":
@@ -2012,7 +2025,7 @@ def call(request):
         transaction(lambda: doc.replace_feature(f))
     elif op == "begin_sketch":
         return begin_sketch(request)
-    elif op in ("sketch_draw","sketch_delete","sketch_construction","sketch_constraint","sketch_drag","sketch_dimension","sketch_modify","sketch_offer_dimension","sketch_dimension_pos","sketch_dimension_ref","sketch_operation","sketch_use_edge"):
+    elif op in ("sketch_draw","sketch_delete","sketch_construction","sketch_constraint","sketch_drag","sketch_dimension","sketch_modify","sketch_offer_dimension","sketch_dimension_pos","sketch_dimension_ref","sketch_operation","sketch_use_edge","sketch_use_intersect"):
         return sketch_edit(request)
     elif op in ("sketch_undo","sketch_redo"):
         source,target = ("undo","redo") if op=="sketch_undo" else ("redo","undo")

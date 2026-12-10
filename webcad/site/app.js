@@ -454,7 +454,16 @@ function showHoverEdge(item){
  if(edge)outline(edge.v,hoverGroup,0xffe2a5);
  invalidate();
 }
-function pickSketchModelEdge(event){
+function pickSketchModel(event,face=false){
+ if(face){
+  let hit;
+  if(event&&renderer){
+   modelRay(event.clientX,event.clientY);
+   hit=raycaster.intersectObjects(pickables,false)[0];
+  }
+  showHoverFace(hit,false);
+  return hit ? modelFace(hit) : undefined;
+ }
  let hit;
  if(event&&renderer){
   const {clientX:x,clientY:y}=event;
@@ -969,7 +978,7 @@ async function run(op,args={},refit=false){try{const r=await request(op,args);if
 const diagnosticsPanel=$("errors").parentElement;
 const sketchEditor=new SketchEditor(request,(result,sketchView)=>{
  diagnosticsPanel.append($("errors"));renderModel(result);restoreSketchCamera(sketchView,sketchRotation);sketchRotation=null;buttons();
-},error,call,updateScaleBar,orbitSketch,()=>restoreSketchCamera(currentSketchView(),sketchRotation),drawSketchOrigin,pickSketchModelEdge,clearError);
+},error,call,updateScaleBar,orbitSketch,()=>restoreSketchCamera(currentSketchView(),sketchRotation),drawSketchOrigin,pickSketchModel,clearError);
 $("sk-normal").onclick=()=>{
  if(sketchEditor.active)orientSketch(null);
 };

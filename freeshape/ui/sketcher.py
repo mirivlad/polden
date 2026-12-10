@@ -2467,56 +2467,13 @@ class Sketcher:
             self._flash(vp, "That face doesn't cross the sketch plane")
             return 0
         self.push_undo()
-        n = sum(1 for edge in found if self._add_fixed_curve(edge, True) is not None)
+        n = OPS.add_section_edges(self.sk, self.plane, found)
         if not n:
             self.undo_stack.pop()
             self._flash(vp, "Nothing usable where that face crosses the sketch plane")
             return 0
         self.changed(True)
         return n
-
-    def _add_fixed_curve(self, edge, construction):
-        """A part edge lying in the sketch plane, as fixed sketch geometry. Returns the entity id or None."""
-        sk = self.sk
-        info = K.edge_info(edge)
-        poly = np.asarray(K.discretize_edge(edge), float)
-        if len(poly) < 2:
-            return None
-        uvs = np.array([self.plane.to_local(q) for q in poly])
-        closed = np.linalg.norm(uvs[0] - uvs[-1]) < 1e-6
-        n = np.asarray(self.plane.normal, float)
-
-        def fixed(q):
-            p_ = sk.add_point(*q)
-            sk.add_constraint("fix", p_, value=[float(q[0]), float(q[1])])
-            return p_
-        if "r" in info and abs(abs(np.asarray(info["axis"]) @ n) - 1) < 1e-6:
-            c = np.array(self.plane.to_local(info["center"]))
-            pc = fixed(c)
-            if closed:
-                out = sk.add_circle(pc, info["r"], construction)
-                sk.add_constraint("radius", out, value=info["r"])
-                return out
-            a, b = uvs[0], uvs[-1]
-            if not _ccw_contains(c, a, b, uvs[len(uvs) // 2]):
-                a, b = b, a
-            return sk.add_arc(pc, fixed(a), fixed(b), construction)
-        ctr = uvs.mean(axis=0)
-        _u, _sv, vt = np.linalg.svd(uvs - ctr)
-        d = vt[0]
-        off = np.abs((uvs - ctr) @ np.array([-d[1], d[0]]))
-        size = max(float(np.ptp(uvs, axis=0).max()), 1e-9)
-        if float(off.max()) <= 1e-4 * max(size, 1.0) + 1e-7:
-            t = (uvs - ctr) @ d
-            a, b = ctr + d * t.min(), ctr + d * t.max()
-            if np.linalg.norm(b - a) < 1e-7:
-                return None
-            return sk.add_line(fixed(a), fixed(b), construction)
-        pts = uvs[:-1] if closed else uvs                     # anything else: a spline through points along it
-        keep = pts[np.unique(np.linspace(0, len(pts) - 1, min(len(pts), 24)).round().astype(int))]
-        if len(keep) < (3 if closed else 2):
-            return None
-        return sk.add_spline([fixed(q) for q in keep], closed, construction)
 
     # ------------------------------------------------------------------ insert DXF / image
     def insert_dxf(self, path, scale=None):

@@ -9,6 +9,7 @@ import math
 
 import numpy as np
 
+from . import kernel as K
 from .sketch import Sketch, ORIGIN
 
 TOL = 1e-7
@@ -27,6 +28,54 @@ def _ccw_contains(c, p1, p2, p3):
 
 def _users(sk: Sketch, pid):
     return [eid for eid, e in sk.entities.items() if pid in sk.entity_points(eid) and e["type"] != "point"]
+
+
+def add_section_edges(sk, plane, edges):
+    """Add the kernel section to a sketch as fixed construction geometry."""
+    return sum(_add_fixed_section_edge(sk, plane, edge) is not None for edge in edges)
+
+
+def _add_fixed_section_edge(sk, plane, edge):
+    """A part edge lying in the sketch plane, as fixed sketch geometry. Returns the entity id or None."""
+    info = K.edge_info(edge)
+    poly = np.asarray(K.discretize_edge(edge), float)
+    if len(poly) < 2:
+        return None
+    uvs = np.array([plane.to_local(q) for q in poly])
+    closed = np.linalg.norm(uvs[0] - uvs[-1]) < 1e-6
+    n = np.asarray(plane.normal, float)
+
+    def fixed(q):
+        p_ = sk.add_point(*q)
+        sk.add_constraint("fix", p_, value=[float(q[0]), float(q[1])])
+        return p_
+    if "r" in info and abs(abs(np.asarray(info["axis"]) @ n) - 1) < 1e-6:
+        c = np.array(plane.to_local(info["center"]))
+        pc = fixed(c)
+        if closed:
+            out = sk.add_circle(pc, info["r"], True)
+            sk.add_constraint("radius", out, value=info["r"])
+            return out
+        a, b = uvs[0], uvs[-1]
+        if not _ccw_contains(c, a, b, uvs[len(uvs) // 2]):
+            a, b = b, a
+        return sk.add_arc(pc, fixed(a), fixed(b), True)
+    ctr = uvs.mean(axis=0)
+    _u, _sv, vt = np.linalg.svd(uvs - ctr)
+    d = vt[0]
+    off = np.abs((uvs - ctr) @ np.array([-d[1], d[0]]))
+    size = max(float(np.ptp(uvs, axis=0).max()), 1e-9)
+    if float(off.max()) <= 1e-4 * max(size, 1.0) + 1e-7:
+        t = (uvs - ctr) @ d
+        a, b = ctr + d * t.min(), ctr + d * t.max()
+        if np.linalg.norm(b - a) < 1e-7:
+            return None
+        return sk.add_line(fixed(a), fixed(b), True)
+    pts = uvs[:-1] if closed else uvs                     # anything else: a spline through points along it
+    keep = pts[np.unique(np.linspace(0, len(pts) - 1, min(len(pts), 24)).round().astype(int))]
+    if len(keep) < (3 if closed else 2):
+        return None
+    return sk.add_spline([fixed(q) for q in keep], closed, True)
 
 
 # --------------------------------------------------------------------------- fillet

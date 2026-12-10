@@ -512,6 +512,38 @@ try {
  await page.locator("#solid-apply").click();await volume(14400,.1);
  console.log("PASS Use projects model edges, survives native reload, and gives a 2400 mm³ extrusion");
 
+ await menuCommand("demo");await volume(12000);
+ await page.locator("#sketch").click();
+ await page.locator('[data-plane="Front"]').click();
+ await page.locator("#sketch-canvas").waitFor({state:"visible"});
+ await sketchTool("use_intersect");
+ await parityAt(20,5);await objects(4);await conCount("fix",8);
+ await page.locator("#sk-undo").click();await objects(0);
+ await page.locator("#sk-redo").click();await objects(4);
+ await page.locator("#sk-finish").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});
+ const sectionFile=await save();
+ const section=JSON.parse(sectionFile).features.at(-1).params.sketch;
+ assert.equal(Object.keys(section.entities).length,4);
+ assert(Object.values(section.entities).every(e=>e.type==="line"&&e.construction));
+ await open(sectionFile);await volume(12000);
+ await page.locator('#features button:has(img[src="icons/sketch.png"])').last().dblclick();
+ await page.locator("#sketch-canvas").waitFor({state:"visible"});await objects(4);
+ await page.locator("#sketch-canvas").focus();
+ const sectionRevision=Number(await page.locator("#sk-info").getAttribute("data-revision"));
+ await page.keyboard.press("Control+a");await page.keyboard.press("q");
+ await page.waitForFunction(revision=>Number(document.querySelector("#sk-info").dataset.revision)>revision,sectionRevision);
+ await objects(4);
+ await page.locator("#sk-finish").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});
+ await extrudeSketch();
+ const sectionRegion=page.locator("#solid-regions input:checked");
+ await sectionRegion.waitFor({state:"visible"});
+ assert.equal(await sectionRegion.count(),1);
+ assert(Math.abs(Number(await sectionRegion.getAttribute("data-area"))-400)<.1);
+ await page.locator('[data-solid-segment="solid-op:new"]').click();
+ await page.locator("#solid-value").fill("2");
+ await page.locator("#solid-apply").click();await volume(12800,.1);
+ console.log("PASS Use Intersect saves fixed section curves and gives an 800 mm³ extrusion");
+
  // Interaction parity: box selection, live native drag and dimensions with expressions.
  await menuCommand("new");await volume(0);
  await beginSketch();
