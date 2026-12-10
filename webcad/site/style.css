@@ -125,13 +125,13 @@
 #features .folder-suppressed .folder-select{color:#798495;text-decoration:line-through}
 #features .tree-folder .folder-toggle{width:17px;padding:0;justify-content:center;flex:none}
 #features [data-folder]{padding-left:44px}
-:is(#folder-name-dialog,#system-font-dialog,#datum-plane-dialog){width:min(360px,calc(100vw - 24px));border:1px solid var(--border);border-radius:5px;padding:14px;color:var(--ink);box-shadow:0 6px 24px #0003}
-:is(#folder-name-dialog,#system-font-dialog,#datum-plane-dialog)::backdrop{background:#26314028}
-:is(#folder-name-dialog,#system-font-dialog,#datum-plane-dialog) :is(form,label){display:grid;gap:8px}
-#folder-name-dialog form>div,:is(#system-font-dialog,#datum-plane-dialog) .dialog-actions{display:flex;justify-content:flex-end;gap:6px}
-#folder-name,#system-font-face,#datum-plane-base,#datum-plane-offset{padding:5px 7px;border:1px solid var(--border);border-radius:3px}
+:is(#folder-name-dialog,#system-font-dialog,#datum-plane-dialog,#hole-dialog){width:min(360px,calc(100vw - 24px));border:1px solid var(--border);border-radius:5px;padding:14px;color:var(--ink);box-shadow:0 6px 24px #0003}
+:is(#folder-name-dialog,#system-font-dialog,#datum-plane-dialog,#hole-dialog)::backdrop{background:#26314028}
+:is(#folder-name-dialog,#system-font-dialog,#datum-plane-dialog,#hole-dialog) :is(form,label){display:grid;gap:8px}
+#folder-name-dialog form>div,:is(#system-font-dialog,#datum-plane-dialog,#hole-dialog) .dialog-actions{display:flex;justify-content:flex-end;gap:6px}
+#folder-name,#system-font-face,#datum-plane-base,#datum-plane-offset,#hole-dialog :is(select,input:not([type=checkbox])){padding:5px 7px;border:1px solid var(--border);border-radius:3px}
 #system-font-face{min-width:0}
-#system-font-error,#datum-plane-error{margin:0;color:#a52323}
+#system-font-error,#datum-plane-error,#hole-error{margin:0;color:#a52323}
 .solid-pick-heading{display:flex;align-items:center;justify-content:space-between}
 #solid-edges-label{border:1px solid #2877d4;background:#f0f7ff;color:#4b5563;padding:5px 6px}
 #solid-edge-picks{max-height:124px;overflow:auto}
@@ -162,3 +162,5 @@
 #variable-result.invalid{color:#b42318}
 
 #font-notice{padding:7px 8px;color:#684c0f;background:#fff2cf;font-size:12px;overflow-wrap:anywhere}
+
+#hole-dialog{margin-right:12px;max-height:calc(100% - 24px);overflow:auto}

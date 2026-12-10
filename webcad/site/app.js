@@ -770,7 +770,7 @@ function openFeatureMenu(event,row,feature,message){
  event.preventDefault();
  if(!selectedFolder&&selectedRows.has(feature.id)){selected=feature.id;updateTreeSelection();}
  else selectTreeFeature(feature.id);
- const edit=feature.type==="sketch"?"edit-sketch":feature.type==="plane"?"edit-plane":"edit-solid";
+ const edit=feature.type==="sketch"?"edit-sketch":feature.type==="plane"?"edit-plane":feature.type==="hole"?"edit-hole":"edit-solid";
  const commands=[[edit,"Редактировать…",editableVariable(feature)?()=>openVariable(feature):null],["rename","Переименовать…"]];
  const position=current.features.findIndex(f=>f.id===feature.id)+1;
  commands.push(["copy-features",selectedRows.size>1?"Копировать операции ("+selectedRows.size+")":"Копировать",copyFeatures]);
@@ -934,7 +934,7 @@ function renderModel(result,refit=false){
   b.oncontextmenu=event=>openFeatureMenu(event,b,f,message);
   b.onpointerenter=()=>{treeHover=f.id;updateFeatureHighlight();};
   b.onpointerleave=()=>{if(treeHover===f.id){treeHover=null;updateFeatureHighlight();}};
-  b.ondblclick=()=>{if(f.type==="sketch")startSketch(f.id);else if(editableVariable(f))openVariable(f);else if(f.plane_type==="offset")openDatumPlane(f.id);else if(["extrude","revolve","fillet","chamfer"].includes(f.type))openSolid(f.type,f.id);};
+  b.ondblclick=()=>{if(f.type==="sketch")startSketch(f.id);else if(editableVariable(f))openVariable(f);else if(f.plane_type==="offset")openDatumPlane(f.id);else if(f.editable_hole)openHole(f.id);else if(["extrude","revolve","fillet","chamfer"].includes(f.type))openSolid(f.type,f.id);};
   $("features").append(b);
  }
  rollbackBar.setAttribute("aria-valuemax",result.features.length);
@@ -971,11 +971,11 @@ function filterTree(){
  }
 }
 function selectedFeature(){return current?.features.find(x=>x.id===selected);}
-function selectFeature(){const f=selectedFeature();$("feature-actions").hidden=!f;$("edit-sketch").hidden=f?.type!=="sketch";$("edit-plane").hidden=f?.plane_type!=="offset";$("edit-solid").hidden=!["extrude","revolve","fillet","chamfer"].includes(f?.type);$("suppress").textContent=f?.suppressed?"Восстановить":"Подавить";$("edit").hidden=sketchEditor.active||!(f?.type==="extrude"&&typeof f.depth==="number"&&(f.params?.end||"blind")==="blind")||!!solidKind||editingVariable();if(!$("edit").hidden){const factor=unitFactor(current.units);$("depth").value=Number((f.depth/factor).toFixed(8));$("depth").min=.001/factor;$("quick-depth-label").textContent="Глубина, "+displayUnit(current.units);}drawRegions();updateFeatureHighlight();buttons();}
+function selectFeature(){const f=selectedFeature();$("feature-actions").hidden=!f;$("edit-sketch").hidden=f?.type!=="sketch";$("edit-plane").hidden=f?.plane_type!=="offset";$("edit-hole").hidden=!f?.editable_hole;$("edit-solid").hidden=!["extrude","revolve","fillet","chamfer"].includes(f?.type);$("suppress").textContent=f?.suppressed?"Восстановить":"Подавить";$("edit").hidden=sketchEditor.active||!(f?.type==="extrude"&&typeof f.depth==="number"&&(f.params?.end||"blind")==="blind")||!!solidKind||editingVariable();if(!$("edit").hidden){const factor=unitFactor(current.units);$("depth").value=Number((f.depth/factor).toFixed(8));$("depth").min=.001/factor;$("quick-depth-label").textContent="Глубина, "+displayUnit(current.units);}drawRegions();updateFeatureHighlight();buttons();}
 function buttons(){const active=sketchEditor?.active;
- for(const id of ["new","demo","open","import-font","save","step","stl","rebuild","variable","datum-plane","fit","apply","sketch","extrude","revolve","fillet","chamfer","undo","redo"]){
+ for(const id of ["new","demo","open","import-font","save","step","stl","rebuild","variable","datum-plane","hole","fit","apply","sketch","extrude","revolve","fillet","chamfer","undo","redo"]){
   const needsDoc=!["new","demo","open"].includes(id);
-  $(id).disabled=!ready||busy||!!active||((choosingSketchPlane()||editingVariable())&&["variable","datum-plane","sketch","extrude","revolve","fillet","chamfer"].includes(id))||(needsDoc&&!current)||(id==="undo"&&!current?.undo)||(id==="redo"&&!current?.redo)||(["fillet","chamfer","step","stl"].includes(id)&&!current?.meshes.length)||(["extrude","revolve"].includes(id)&&!current?.features.some(f=>f.type==="sketch")&&!current?.meshes.length);
+  $(id).disabled=!ready||busy||!!active||((choosingSketchPlane()||editingVariable())&&["variable","datum-plane","hole","sketch","extrude","revolve","fillet","chamfer"].includes(id))||(needsDoc&&!current)||(id==="undo"&&!current?.undo)||(id==="redo"&&!current?.redo)||(["fillet","chamfer","step","stl"].includes(id)&&!current?.meshes.length)||(["extrude","revolve"].includes(id)&&!current?.features.some(f=>f.type==="sketch")&&!current?.meshes.length);
  }
  $("system-fonts").disabled=$("import-font").disabled||openingSystemFonts;
  $("main-tools").hidden=!!active;
@@ -1483,6 +1483,23 @@ function closeSolid(){
  buttons();
 }
 function schedulePreview(){if(!solidKind||$("solid-dialog").hidden||busy)return;clearTimeout(previewTimer);previewVersion++;previewQueued=true;previewTimer=setTimeout(renderPreview,120);}
+function showSolidPreview(result){
+ for(const m of result.meshes){
+  const g=lineGeometry(m.vertices);g.setIndex(m.triangles);
+  if(m.normals.length===m.vertices.length)g.setAttribute("normal",new THREE.Float32BufferAttribute(m.normals,3));else g.computeVertexNormals();
+  const color=m.color?new THREE.Color(...m.color.slice(0,3)):0xb9c8db;
+  const mesh=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color,roughness:.65,metalness:.05,side:THREE.DoubleSide}));
+  previewGroup.add(mesh);
+  previewGeometry?.meshes.push(mesh);
+  const edges=[];m.edges.forEach((v,index)=>{
+   segments(v,edges);
+   if(v.length>=6)previewGeometry?.edges.push({part:m.id,index,v});
+  });
+  if(edges.length)previewGroup.add(new THREE.LineSegments(lineGeometry(edges),new THREE.LineBasicMaterial({color:0x31465e})));
+ }
+ group.visible=false;$("preview-error").hidden=true;document.body.dataset.previewVolume=String(result.volume);document.body.dataset.previewArea=String(result.area);
+ invalidate();
+}
 async function renderPreview(){
  if(previewInFlight||!previewQueued||!solidKind||busy)return;
  previewQueued=false;const version=previewVersion,args=solidArgs();
@@ -1507,24 +1524,102 @@ async function renderPreview(){
    delete document.body.dataset.previewVolume;delete document.body.dataset.previewArea;$("preview-error").textContent=result.error;$("preview-error").hidden=false;invalidate();return;
   }
   if(args.kind==="fillet"||args.kind==="chamfer")previewGeometry={token:version,edges:[],meshes:[]};
-  for(const m of result.meshes){
-   const g=lineGeometry(m.vertices);g.setIndex(m.triangles);
-   if(m.normals.length===m.vertices.length)g.setAttribute("normal",new THREE.Float32BufferAttribute(m.normals,3));else g.computeVertexNormals();
-   const color=m.color?new THREE.Color(...m.color.slice(0,3)):0xb9c8db;
-   const mesh=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color,roughness:.65,metalness:.05,side:THREE.DoubleSide}));
-   previewGroup.add(mesh);
-   previewGeometry?.meshes.push(mesh);
-   const edges=[];m.edges.forEach((v,index)=>{
-    segments(v,edges);
-    if(v.length>=6)previewGeometry?.edges.push({part:m.id,index,v});
-   });
-   if(edges.length)previewGroup.add(new THREE.LineSegments(lineGeometry(edges),new THREE.LineBasicMaterial({color:0x31465e})));
-  }
-  group.visible=false;$("preview-error").hidden=true;document.body.dataset.previewVolume=String(result.volume);document.body.dataset.previewArea=String(result.area);
-  invalidate();
+  showSolidPreview(result);
  }catch(e){if(version===previewVersion&&solidKind&&!busy){dispose(previewGroup);group.visible=true;delete document.body.dataset.previewVolume;$("preview-error").textContent=e.message;$("preview-error").hidden=false;invalidate();}}
  finally{previewInFlight=false;if(previewQueued&&solidKind&&!busy)renderPreview();}
 }
+const holeDialog=$("hole-dialog"),holeForm=$("hole-form"),holeError=$("hole-error"),holeApply=$("hole-apply");
+const holeLengthFields={diameter:"diameter",depth:"depth",counterbore_dia:"counterbore-dia",counterbore_depth:"counterbore-depth",countersink_dia:"countersink-dia"};
+let holeSession=null;
+function holeValues(){
+ const value=key=>$("hole-"+key).value;
+ const args={id:holeSession.id,kind:"hole",sketch:value("sketch"),scope:JSON.parse(value("scope")),
+  standard:value("standard"),size:value("size"),fit:value("fit"),style:value("style"),end:value("end"),tip:$("hole-tip").checked};
+ for(const [key,field] of Object.entries(holeLengthFields))args[key]=value(field);
+ return args;
+}
+function updateHoleFields(){
+ const custom=["custom","sketch"].includes($("hole-standard").value),style=$("hole-style").value;
+ const blind=$("hole-end").value==="blind";
+ $("hole-diameter-label").hidden=$("hole-standard").value!=="custom";
+ $("hole-size-label").hidden=custom;
+ $("hole-fit-label").hidden=$("hole-standard").value!=="clearance";
+ $("hole-counterbore-dia-label").hidden=!(custom&&style==="counterbore");
+ $("hole-counterbore-depth-label").hidden=$("hole-counterbore-dia-label").hidden;
+ $("hole-countersink-dia-label").hidden=!(custom&&style==="countersink");
+ $("hole-depth-label").hidden=!blind;
+ $("hole-tip-label").hidden=!blind;
+}
+function scheduleHolePreview(){
+ const session=holeSession;
+ if(!session||session.applying)return;
+ updateHoleFields();holeApply.disabled=true;holeError.hidden=true;clearPreview();
+ clearTimeout(session.timer);
+ const revision=++session.revision;
+ if(!holeForm.checkValidity())return;
+ session.timer=setTimeout(async()=>{
+  try{
+   const result=await call("solid_preview",holeValues());
+   if(holeSession!==session||session.revision!==revision||!holeDialog.open)return;
+   showSolidPreview(result);holeApply.disabled=false;
+  }catch(e){
+   if(holeSession!==session||session.revision!==revision||!holeDialog.open)return;
+   holeError.textContent=e.message;holeError.hidden=false;
+  }
+ },140);
+}
+async function openHole(id=null){
+ if(busy||sketchEditor.active||choosingSketchPlane()||editingVariable())return;
+ let context;
+ try{context=await request("hole_context",{id});}catch{return;}
+ if(!context.sketches.length||!context.parts.length){
+  error("Добавьте точки или окружности в эскиз на детали / Add points or circles to a sketch on the part");return;
+ }
+ const p=context.params,sketch=$("hole-sketch"),scope=$("hole-scope");
+ holeSession={id,revision:0,timer:null,applying:false};
+ const placeholder=(text)=>{const option=new Option(text,"");option.disabled=true;return option;};
+ sketch.replaceChildren(placeholder("Выберите эскиз / Select a sketch"),...context.sketches.map(s=>new Option(`${s.name} (${s.centres})`,s.id)));
+ scope.replaceChildren(placeholder("Выберите тело / Select a body"),...context.parts.map(part=>new Option(part.name,j([part.id]))),new Option("Все тела / All bodies","[]"));
+ const defaultSketch=id?p.sketch:context.sketches.find(s=>s.id===selected)?.id||context.sketches.at(-1).id;
+ const automaticScope=()=>{
+  const host=context.sketches.find(s=>s.id===sketch.value)?.host;
+  const part=context.parts.find(part=>part.id===host)||(context.parts.length===1?context.parts[0]:null);
+  return part?j([part.id]):"";
+ };
+ sketch.value=context.sketches.some(s=>s.id===defaultSketch)?defaultSketch:"";
+ const defaultScope=id?j(p.scope||[]):automaticScope();
+ scope.value=[...scope.options].some(o=>o.value===defaultScope)?defaultScope:"";
+ let followSketch=!id;
+ holeForm.oninput=event=>{
+  if(event.target===scope)followSketch=false;
+  if(event.target===sketch&&followSketch)scope.value=automaticScope();
+  scheduleHolePreview();
+ };
+ $("hole-size").replaceChildren(...context.sizes.map(size=>new Option(size,size)));
+ $("hole-standard").value=id?p.standard:"custom";
+ for(const field of ["size","fit","style","end"])$("hole-"+field).value=p[field];
+ const factor=unitFactor(context.units);
+ for(const [key,field] of Object.entries(holeLengthFields))$("hole-"+field).value=typeof p[key]==="number"?p[key]/factor:p[key];
+ for(const label of holeDialog.querySelectorAll("[data-hole-unit]"))label.textContent=displayUnit(context.units);
+ $("hole-tip").checked=Boolean(p.tip);
+ holeDialog.showModal();scheduleHolePreview();
+}
+holeForm.onsubmit=async event=>{
+ event.preventDefault();
+ if(holeApply.disabled||!holeSession)return;
+ const session=holeSession,args=holeValues();
+ session.applying=true;holeApply.disabled=$("hole-cancel").disabled=true;
+ try{
+  const result=await run("solid",args);
+  if(result){holeDialog.close();return;}
+  holeError.textContent=$("errors").textContent;holeError.hidden=false;
+ }finally{session.applying=false;$("hole-cancel").disabled=false;}
+};
+holeDialog.oncancel=event=>{if(holeSession?.applying)event.preventDefault();};
+holeDialog.onclose=()=>{clearTimeout(holeSession?.timer);holeSession=null;clearPreview();};
+$("hole-cancel").onclick=()=>holeDialog.close();
+$("hole").onclick=()=>openHole();
+$("edit-hole").onclick=()=>openHole(selected);
 $("solid-sketch").onchange=()=>{saveRegionChecks();fillRegions();syncSolidHighlights();schedulePreview();};
 $("solid-end").onchange=()=>{fillTargets();solidAutoDirection=true;solidVisibility();if(["up_to_face","up_to_part","up_to_vertex"].includes($("solid-end").value))$("solid-pick").value="target";};
 $("solid-end2").onchange=()=>{fillTargets("2");solidAutoDirection=true;solidVisibility();if(["up_to_face","up_to_part","up_to_vertex"].includes($("solid-end2").value))$("solid-pick").value="target2";};

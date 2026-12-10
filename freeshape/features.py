@@ -1712,8 +1712,12 @@ def run_hole(state, f):
     centres, sizes = hole_centres(sk.sketch)
     if not centres:
         raise K.KernelError("Add sketch points or circles to place holes")
-    if not state.parts:
+    scope = p.get("scope") or list(state.parts)
+    if not scope:
         raise K.KernelError("There's no part to put holes in")
+    if any(pid not in state.parts for pid in scope):
+        raise K.KernelError("Missing part in hole scope")
+    shapes = [state.parts[pid].shape for pid in scope]
     dia, cb, cs, _label = hole_dims(p)
     if dia <= 0:
         raise K.KernelError("Hole diameter must be positive")
@@ -1722,11 +1726,10 @@ def run_hole(state, f):
     depth = float(p.get("depth", 10))
     n = np.asarray(sk.plane.normal, float)
     lo, hi = np.full(3, 1e18), np.full(3, -1e18)
-    for part in state.parts.values():
-        a_, b_ = K.bbox(part.shape)
+    for shape in shapes:
+        a_, b_ = K.bbox(shape)
         lo, hi = np.minimum(lo, a_), np.maximum(hi, b_)
     big = float(np.linalg.norm(hi - lo)) * 2 + 10
-    shapes = [pt.shape for pt in state.parts.values()]
     back = max(dia * 0.02, 1e-3)      # start a hair above the surface for clean cuts
 
     def material_on(direction):
@@ -1742,7 +1745,7 @@ def run_hole(state, f):
         depth = depths[0]
     modelled = p.get("standard") == "tapped" and p.get("model_thread") and p.get("size") in K.ISO_PITCH
     if modelled:
-        _model_hole_threads(state, f, p, sk, centres, d, through, depth, back, big)
+        _model_hole_threads(state, f, p, sk, centres, d, through, depth, back, big, scope)
     tools = []
     from_circles = p.get("standard") == "sketch"
     if from_circles and not any(sizes):
@@ -1775,7 +1778,7 @@ def run_hole(state, f):
             h = (cs - dia) / 2                       # 90° countersink
             tools.append(K.cone(c - d * back, d, cs / 2 + back, dia / 2, h + back))
     if tools:
-        apply_body(state, K.fuse_all(tools), "remove", f["id"])
+        apply_body(state, K.fuse_all(tools), "remove", f["id"], scope)
 
 
 def _hole_depth_up_to(state, p, c, d, shapes):
@@ -1825,20 +1828,21 @@ def _material_range(shapes, origin, axis, radius, big):
     return (min(zs), max(zs)) if zs else None
 
 
-def _model_hole_threads(state, f, p, sk, centres, d, through, depth, back, big):
+def _model_hole_threads(state, f, p, sk, centres, d, through, depth, back, big, scope):
     """Tapped holes with real ISO thread geometry, cut straight into the parts."""
     size = p.get("size")
     major, pitch = float(size[1:]), K.ISO_PITCH[size]
     clearance = float(p.get("thread_clearance", 0) or 0)
     for (u, v) in centres:
         c = np.asarray(sk.plane.to_world(u, v), float)
-        rng = _material_range([pt.shape for pt in state.parts.values()], c, d, major / 2 + pitch, big)
+        parts = [state.parts[pid] for pid in scope if pid in state.parts]
+        rng = _material_range([part.shape for part in parts], c, d, major / 2 + pitch, big)
         if rng is None:
             continue
         z0, z1 = (rng[0], rng[1]) if through else (max(rng[0], -back), min(rng[1], depth))
         if z1 - z0 < 1e-6:
             continue
-        for part in list(state.parts.values()):
+        for part in parts:
             probe = K.cylinder(c + d * z0, d, major / 2 + pitch, z1 - z0)
             if not K.intersects(part.shape, probe):
                 continue

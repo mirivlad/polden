@@ -594,6 +594,49 @@ try {
  await page.locator("#undo").click();await volume(1000,.1);
  console.log("PASS offset planes preserve dependent sketches through editing, history, and native reload");
 
+ await menuCommand("demo");await volume(12000);
+ await menuCommand("view-top");
+ await page.waitForFunction(()=>{
+  const {position,target}=JSON.parse(document.body.dataset.camera);
+  return Math.hypot(position[0]-target[0],position[1]-target[1])<.001&&position[2]>target[2];
+ });
+ const faceView=await page.locator("#view > canvas").first().boundingBox();
+ await page.mouse.click(faceView.x+faceView.width/2,faceView.y+faceView.height/2);
+ await page.waitForFunction(()=>document.querySelector("#selection-info").textContent.startsWith("Грань"));
+ await beginSketch();await sketchTool("point");
+ const holeSketch=await page.locator("#sketch-canvas").boundingBox();
+ await page.mouse.click(holeSketch.x+holeSketch.width/2,holeSketch.y+holeSketch.height/2);await objects(1);
+ await page.locator("#sk-finish").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});
+ const holeDialog=page.locator("#hole-dialog");
+ const throughHoleVolume=12000-90*Math.PI,blindHoleVolume=12000-36*Math.PI;
+ async function holePreview(v){
+  await page.waitForFunction(v=>Math.abs(Number(document.body.dataset.previewVolume)-v)<.1||!document.querySelector("#hole-error").hidden,v);
+  assert(await page.locator("#hole-error").isHidden(),await page.locator("#hole-error").textContent());
+ }
+ await page.locator("#hole").click();await holeDialog.waitFor({state:"visible"});
+ assert.equal(JSON.parse(await page.locator("#hole-scope").inputValue()).length,1);
+ await page.locator("#hole-diameter").fill("6");await holePreview(throughHoleVolume);
+ await page.locator("#hole-cancel").click();await holeDialog.waitFor({state:"hidden"});await volume(12000);
+ assert.equal(await page.locator('#features img[src="icons/hole.png"]').count(),0);
+ await page.locator("#hole").click();await holeDialog.waitFor({state:"visible"});
+ await page.locator("#hole-diameter").fill("6");await holePreview(throughHoleVolume);
+ await page.locator("#hole-apply").click();await holeDialog.waitFor({state:"hidden"});await volume(throughHoleVolume,.1);
+ const holeFeature=page.locator('#features button:has(img[src="icons/hole.png"])');
+ await holeFeature.dblclick();await holeDialog.waitFor({state:"visible"});
+ assert.equal(await page.locator("#hole-diameter").inputValue(),"6");
+ await page.locator("#hole-end").selectOption("blind");
+ await page.locator("#hole-depth").fill("4");await page.locator("#hole-tip").uncheck();
+ await holePreview(blindHoleVolume);
+ await page.locator("#hole-apply").click();await holeDialog.waitFor({state:"hidden"});await volume(blindHoleVolume,.1);
+ await page.locator("#undo").click();await volume(throughHoleVolume,.1);
+ await page.locator("#redo").click();await volume(blindHoleVolume,.1);
+ const drilledFile=await save(),drilled=JSON.parse(drilledFile).features.at(-1);
+ assert.equal(drilled.type,"hole");assert.equal(drilled.params.depth,4);assert.equal(drilled.params.scope.length,1);
+ await open(drilledFile);await volume(blindHoleVolume,.1);
+ const drilledStep=page.waitForEvent("download",{timeout:90000});await menuCommand("step");
+ assert.match(await fs.readFile(await (await drilledStep).path(),"utf8"),/CYLINDRICAL_SURFACE/);
+ console.log("PASS scoped through and blind holes preview, edit, rebuild, and export STEP");
+
  // Interaction parity: box selection, live native drag and dimensions with expressions.
  await menuCommand("new");await volume(0);
  await beginSketch();

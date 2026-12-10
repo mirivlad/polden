@@ -96,11 +96,19 @@ def missing_web_fonts(state):
     return sorted(missing)
 
 
+def editable_web_hole(params):
+    return (params.get("end", "through") in ("through", "blind")
+            and params.get("standard", "custom") in ("custom", "clearance", "sketch", "tapped")
+            and params.get("style", "simple") in ("simple", "counterbore", "countersink")
+            and not params.get("model_thread") and len(params.get("scope") or ()) <= 1)
+
+
 def summary(d):
     meshes = state_meshes(d.state, d.hidden_parts)
     return {"name": d.name, "units": d.units, "parts": [{"id": p.id, "name": p.name} for p in d.state.parts.values()], "undo": d.can_undo(), "redo": d.can_redo(), "active_features": d.active_count(), "features": [{"id": f["id"], "name": f.get("name", f["type"]),
             "type": f["type"], "depth": f.get("params", {}).get("depth"),
             "plane_type": F.plane_type(f.get("params", {})) if f["type"] == "plane" else None,
+            "editable_hole": f["type"] == "hole" and editable_web_hole(f.get("params", {})),
             "params": {k: v for k, v in f.get("params", {}).items() if k in ("depth", "radius", "distance", "op", "end", "flip", "angle", "name", "expr", "mtype", "unit", "aunit", "creation")},
             "regions": len(d.state.sketches[f["id"]].regions) if f["id"] in d.state.sketches else 0,
             "suppressed": f.get("suppressed", False), "folder": f.get("folder"),
@@ -1431,14 +1439,14 @@ def finish_sketch():
     draft = None
 
 
-SOLID_KINDS=("extrude","revolve","fillet","chamfer")
+SOLID_KINDS=("extrude","revolve","fillet","chamfer","hole")
 
 
 def solid_base(req):
     fid=req.get("id")
     if fid:
         f=doc.feature(fid)
-        if f["type"] not in SOLID_KINDS or f["type"]!=req.get("kind",f["type"]):
+        if f is None or f["type"] not in SOLID_KINDS or f["type"]!=req.get("kind",f["type"]):
             raise ValueError("Invalid operation to edit")
         index=next(i for i,x in enumerate(doc.features) if x["id"]==fid)
         return doc.state_before(index),index,f
@@ -1605,6 +1613,25 @@ def solid_context(req):
     return result
 
 
+def hole_context(req):
+    state, _, old = solid_base({**req, "kind": "hole"})
+    if old and not editable_web_hole(old["params"]):
+        raise ValueError("Этот тип отверстия пока редактируется только в FreeShape / Edit these hole parameters in FreeShape")
+    sketches = []
+    for fid, result in state.sketches.items():
+        centres, _ = F.hole_centres(result.sketch)
+        if centres:
+            feature = doc.feature(fid)
+            host = feature["params"]["plane"].get("face", {}).get("part")
+            sketches.append({"id": fid, "name": feature["name"], "host": host,
+                             "centres": len(centres)})
+    params = F.default_params("hole", state)
+    if old:
+        params.update(old["params"])
+    return {"params": params, "sketches": sketches, "sizes": F.HOLE_SIZES, "units": doc.units,
+            "parts": [{"id": p.id, "name": p.name} for p in state.parts.values() if K.solids(p.shape)]}
+
+
 def solid_pending(state,req):
     state=state.copy();extra=[]
     for item in req.get("new_variables",[]):
@@ -1646,6 +1673,33 @@ def build_solid(req,base=None):
         sr=state.sketches[pick["sketch"]];i=int(pick["index"])
         if not 0<=i<len(sr.regions):raise ValueError("Invalid sketch region")
         return F.region_ref(sr,pick["sketch"],sr.regions[i])
+    if kind == "hole":
+        if old and not editable_web_hole(p):
+            raise ValueError("Этот тип отверстия пока редактируется только в FreeShape / Edit these hole parameters in FreeShape")
+        sketch = req.get("sketch")
+        if not isinstance(sketch, str) or sketch not in state.sketches or not F.hole_centres(state.sketches[sketch].sketch)[0]:
+            raise ValueError("Выберите эскиз с точками или окружностями / Select a sketch with points or circles")
+        scope = req.get("scope")
+        if not isinstance(scope, list) or len(scope) > 1 or any(not isinstance(pid, str) or pid not in state.parts for pid in scope):
+            raise ValueError("Выберите тело для отверстия / Select a body for the hole")
+        standard = choice("standard", ("custom", "clearance", "sketch", "tapped"), "custom")
+        style = choice("style", ("simple", "counterbore", "countersink"), "simple")
+        end = choice("end", ("through", "blind"), "through")
+        p.update(sketch=sketch, scope=scope, standard=standard, style=style, end=end,
+                 model_thread=False, tip=bool(req.get("tip", True)))
+        if standard == "custom":
+            p["diameter"] = val("diameter", 5, 1e-8)
+        elif standard in ("clearance", "tapped"):
+            p["size"] = choice("size", F.HOLE_SIZES, "M4")
+            p["fit"] = choice("fit", ("close", "normal", "loose"), "normal")
+        if end == "blind":
+            p["depth"] = val("depth", 10, 1e-8)
+        if standard in ("custom", "sketch") and style == "counterbore":
+            p["counterbore_dia"] = val("counterbore_dia", 9, 1e-8)
+            p["counterbore_depth"] = val("counterbore_depth", 3, 1e-8)
+        elif standard in ("custom", "sketch") and style == "countersink":
+            p["countersink_dia"] = val("countersink_dia", 10, 1e-8)
+        return f
     if kind in ("extrude","revolve"):
         creation=choice("creation",("solid","surface","thin"),"solid")
         profiles=req.get("profiles",[{"sketch":req.get("sketch"),"index":i} for i in req.get("regions",[])])
@@ -2060,6 +2114,8 @@ def call(request):
         if index is not None and (type(index) is not int or not 0 <= index <= len(doc.features)):
             raise ValueError("Invalid paste position")
         FC.paste(doc, payload, index)
+    elif op == "hole_context":
+        return hole_context(request)
     elif op == "datum_plane_context":
         return offset_plane_context(request)
     elif op == "datum_plane":
