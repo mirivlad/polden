@@ -357,24 +357,26 @@ def fixed_point(s, uv):
     return pid
 
 
-def model_curve(s, item):
-    eid=next((i for i,e in s.entities.items() if e.get("model_snap")==item["id"]),None)
-    if eid is not None:
-        return eid
-    if item.get("kind")=="line":
-        eid=s.add_line(fixed_point(s,item["a"]),fixed_point(s,item["b"]),True)
-    elif item.get("kind")=="circle":
-        c=fixed_point(s,item["c"])
+def add_fixed_model_curve(s, item, construction):
+    if item.get("kind") == "line":
+        return s.add_line(fixed_point(s, item["a"]), fixed_point(s, item["b"]), construction)
+    if item.get("kind") == "circle":
+        center = fixed_point(s, item["c"])
         if "arc" in item:
-            eid=s.add_arc(c,fixed_point(s,item["a"]),fixed_point(s,item["b"]),True)
-        else:
-            eid=s.add_circle(c,item["r"],True)
-            s.add_constraint("radius",eid,value=item["r"])
-    else:
-        return None
-    s.entities[eid].update(helper=True,model_snap=item["id"])
-    return eid
+            return s.add_arc(center, fixed_point(s, item["a"]), fixed_point(s, item["b"]), construction)
+        eid = s.add_circle(center, item["r"], construction)
+        s.add_constraint("radius", eid, value=item["r"])
+        return eid
+    return None
 
+
+def model_curve(s, item):
+    eid = next((i for i, e in s.entities.items() if e.get("model_snap") == item["id"]), None)
+    if eid is None:
+        eid = add_fixed_model_curve(s, item, True)
+        if eid is not None:
+            s.entities[eid].update(helper=True, model_snap=item["id"])
+    return eid
 
 def model_item(ref):
     item=next((e for e in draft["model_edges"] if e["id"]==ref["id"]),None)
@@ -398,7 +400,7 @@ def model_ref(s, ref, uv):
     return pid
 
 
-def projected_dimension_ref(s, ref):
+def projected_model_geometry(ref):
     part = draft["model_parts"].get(ref["part"])
     index = ref["index"]
     if part is None or part.id in doc.hidden_parts or type(index) is not int:
@@ -417,7 +419,7 @@ def projected_dimension_ref(s, ref):
     info = K.edge_info(edge)
     circle = circular_model_geometry(info, plane, uv, closed)
     if circle:
-        return model_curve(s, {"id": key, **circle})
+        return {"id": key, **circle}
 
     if "p0" in info:
         a, b = uv[0], uv[-1]
@@ -432,11 +434,20 @@ def projected_dimension_ref(s, ref):
         t = (uv-center) @ axis
         a, b = center + axis*t.min(), center + axis*t.max()
     if np.linalg.norm(b-a) < 1e-7:
-        return fixed_point(s, a.tolist())
+        return {"kind": "point", "uv": a.tolist()}
+    return {"id": key, "kind": "line", "a": a.tolist(), "b": b.tolist()}
+
+
+def projected_dimension_ref(s, ref):
+    item = projected_model_geometry(ref)
+    if item["kind"] == "point":
+        return fixed_point(s, item["uv"])
+    if item["kind"] == "circle":
+        return model_curve(s, item)
 
     cursor = np.array([number(q) for q in ref["uv"]])
     pixels = np.array([number(v) for v in ref["pixels"]]).reshape(2, 2)
-    eid = model_curve(s, {"id": key, "kind": "line", "a": a.tolist(), "b": b.tolist()})
+    eid = model_curve(s, item)
     line = s.entities[eid]
     for pid in (line["p2"], line["p1"]):
         if np.linalg.norm(pixels @ (s.P(pid)-cursor)) < 10:
@@ -1280,6 +1291,12 @@ def sketch_edit(req):
                 raise ValueError("Unknown modification tool")
         elif op == "sketch_drag":
             drag_geometry(s,req,old_bad)
+        elif op == "sketch_use_edge":
+            item = projected_model_geometry(req["ref"])
+            if item["kind"] == "point":
+                s.add_point_entity(fixed_point(s, item["uv"]))
+            else:
+                add_fixed_model_curve(s, item, bool(req.get("construction")))
         elif op == "sketch_dimension_ref":
             picked_dimension_ref = dimension_ref(s, req["ref"])
         elif op == "sketch_dimension_pos":
@@ -1995,7 +2012,7 @@ def call(request):
         transaction(lambda: doc.replace_feature(f))
     elif op == "begin_sketch":
         return begin_sketch(request)
-    elif op in ("sketch_draw","sketch_delete","sketch_construction","sketch_constraint","sketch_drag","sketch_dimension","sketch_modify","sketch_offer_dimension","sketch_dimension_pos","sketch_dimension_ref","sketch_operation"):
+    elif op in ("sketch_draw","sketch_delete","sketch_construction","sketch_constraint","sketch_drag","sketch_dimension","sketch_modify","sketch_offer_dimension","sketch_dimension_pos","sketch_dimension_ref","sketch_operation","sketch_use_edge"):
         return sketch_edit(request)
     elif op in ("sketch_undo","sketch_redo"):
         source,target = ("undo","redo") if op=="sketch_undo" else ("redo","undo")
