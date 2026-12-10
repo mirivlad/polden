@@ -487,6 +487,31 @@ try {
  await page.locator("#sk-cancel").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});
  console.log("PASS trim removes a whole circular curve and Undo restores it");
 
+ await menuCommand("demo");await volume(12000);
+ await beginSketch();await sketchTool("use");
+ const projectedEdges=[[40,15],[20,30],[0,15],[20,0]];
+ for(const [index,[x,y]] of projectedEdges.entries()){
+  await parityAt(x,y);await objects(index+1);
+ }
+ await conCount("fix",8);
+ await page.locator("#sk-undo").click();await objects(3);
+ await page.locator("#sk-redo").click();await objects(4);
+ await page.locator("#sk-finish").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});
+ const projectedFile=await save();
+ const projected=JSON.parse(projectedFile).features.at(-1).params.sketch;
+ assert.equal(Object.keys(projected.entities).length,4);
+ assert(Object.values(projected.entities).every(e=>e.type==="line"&&!e.construction&&!e.helper));
+ await open(projectedFile);await volume(12000);
+ await extrudeSketch();
+ const projectedRegion=page.locator("#solid-regions input:checked");
+ await projectedRegion.waitFor({state:"visible"});
+ assert.equal(await projectedRegion.count(),1);
+ assert(Math.abs(Number(await projectedRegion.getAttribute("data-area"))-1200)<.1);
+ await page.locator('[data-solid-segment="solid-op:new"]').click();
+ await page.locator("#solid-value").fill("2");
+ await page.locator("#solid-apply").click();await volume(14400,.1);
+ console.log("PASS Use projects model edges, survives native reload, and gives a 2400 mm³ extrusion");
+
  // Interaction parity: box selection, live native drag and dimensions with expressions.
  await menuCommand("new");await volume(0);
  await beginSketch();

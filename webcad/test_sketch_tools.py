@@ -888,6 +888,45 @@ class SketchTools(unittest.TestCase):
         self.assertAlmostEqual(saved["points"][point][0],-12)
         self.assertTrue(saved["entities"][helper]["construction"])
 
+    def test_use_model_edges_as_a_fixed_closed_profile(self):
+        bridge.call({"op": "demo"})
+        bridge.call({"op": "begin_sketch", "plane": "Top"})
+        part = next(iter(bridge.draft["model_parts"].values()))
+        indices = []
+        for index, edge in enumerate(bridge.K.edges(part.shape)):
+            info = bridge.K.edge_info(edge)
+            if "p0" in info and info["p0"][2] == info["p1"][2] == 10:
+                indices.append(index)
+        self.assertEqual(len(indices), 4)
+
+        def use(index, construction=False):
+            return bridge.call({"op": "sketch_use_edge", "ref": {"part": part.id, "index": index},
+                                "construction": construction})
+
+        draft = use(indices[0], construction=True)["draft"]
+        self.assertTrue(next(iter(draft["entities"].values()))["construction"])
+        bridge.call({"op": "sketch_undo"})
+        for index in indices:
+            result = use(index)
+        self.assertEqual(result["dof"], 0)
+        self.assertEqual(len(result["regions"]), 1)
+        self.assertAlmostEqual(result["regions"][0]["area"], 1200)
+        self.assertTrue(all(not e.get("helper") and not e["construction"]
+                            for e in result["draft"]["entities"].values()))
+        before = bridge.sketch_snapshot(), len(bridge.draft["undo"])
+        with self.assertRaisesRegex(ValueError, "Выберите видимое ребро"):
+            use(-1)
+        self.assertEqual((bridge.sketch_snapshot(), len(bridge.draft["undo"])), before)
+        self.assertFalse(bridge.call({"op": "sketch_undo"})["regions"])
+        self.assertAlmostEqual(bridge.call({"op": "sketch_redo"})["regions"][0]["area"], 1200)
+        bridge.call({"op": "sketch_finish"})
+        saved = bridge.doc.to_json()
+        bridge.call({"op": "open", "content": saved})
+        feature = bridge.doc.features[-1]
+        rebuilt = bridge.doc.state.sketches[feature["id"]]
+        self.assertEqual(len(rebuilt.regions), 1)
+        self.assertAlmostEqual(bridge.K.face_info(rebuilt.regions[0])["area"], 1200)
+
     def test_projected_model_dimension_references(self):
         bridge.call({"op":"sketch_cancel"})
         bridge.call({"op":"demo"})
