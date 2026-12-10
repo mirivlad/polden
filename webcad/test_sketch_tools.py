@@ -927,6 +927,53 @@ class SketchTools(unittest.TestCase):
         self.assertEqual(len(rebuilt.regions), 1)
         self.assertAlmostEqual(bridge.K.face_info(rebuilt.regions[0])["area"], 1200)
 
+    def test_use_intersect_rebuilds_a_profile_on_a_tilted_plane(self):
+        bridge.call({"op": "demo"})
+        document = bridge.doc
+        part = next(iter(document.state.parts.values()))
+        axis = next(edge for edge in bridge.K.edges(part.shape)
+                    if (info := bridge.K.edge_info(edge)).get("p0") == [0, 0, 0]
+                    and info.get("p1") == [40, 0, 0])
+        plane = document.make_feature("plane")
+        plane["params"].update(type="line_angle", angle=10,
+                               refs=[{"k": "edge", "ref": bridge.F.make_ref(part.id, axis, "edge", part.shape)},
+                                     {"k": "plane", "ref": {"kind": "std", "name": "Top"}}])
+        document.add_feature(plane)
+        feature = document.make_feature("sketch")
+        feature["params"]["plane"] = {"kind": "plane", "fid": plane["id"]}
+        document.add_feature(feature)
+        view = bridge.call({"op": "begin_sketch", "id": feature["id"]})
+        self.assertAlmostEqual(abs(view["frame"]["n"][1]), math.sin(math.radians(10)))
+
+        def intersect(index):
+            return bridge.call({"op": "sketch_use_intersect", "ref": {"part": part.id, "index": index}})
+
+        faces = [(i, bridge.K.face_info(face)["c"][2]) for i, face in enumerate(bridge.K.faces(part.shape))]
+        for index, height in faces:
+            if math.isclose(height, 5):
+                view = intersect(index)
+        entities = view["draft"]["entities"]
+        self.assertEqual(len(entities), 4)
+        self.assertTrue(all(entity["type"] == "line" and entity["construction"] for entity in entities.values()))
+        self.assertEqual(view["dof"], 0)
+        self.assertFalse(view["regions"])
+        before = bridge.sketch_snapshot(), len(bridge.draft["undo"])
+        top = next(index for index, height in faces if math.isclose(height, 10))
+        with self.assertRaisesRegex(ValueError, "не пересекает плоскость"):
+            intersect(top)
+        self.assertEqual((bridge.sketch_snapshot(), len(bridge.draft["undo"])), before)
+        view = bridge.call({"op": "sketch_undo"})
+        self.assertEqual(len(view["draft"]["entities"]), 3)
+        self.assertEqual(bridge.call({"op": "sketch_redo"})["draft"]["entities"], entities)
+        view = bridge.call({"op": "sketch_construction", "ids": list(entities)})
+        expected_area = 1200 / math.cos(math.radians(10))
+        self.assertEqual(len(view["regions"]), 1)
+        self.assertAlmostEqual(view["regions"][0]["area"], expected_area, places=4)
+        bridge.call({"op": "sketch_finish"})
+        bridge.call({"op": "open", "content": document.to_json()})
+        reopened = bridge.doc.state.sketches[feature["id"]]
+        self.assertAlmostEqual(bridge.K.face_info(reopened.regions[0])["area"], expected_area, places=4)
+
     def test_projected_model_dimension_references(self):
         bridge.call({"op":"sketch_cancel"})
         bridge.call({"op":"demo"})
