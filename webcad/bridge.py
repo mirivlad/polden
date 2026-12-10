@@ -100,6 +100,7 @@ def summary(d):
     meshes = state_meshes(d.state, d.hidden_parts)
     return {"name": d.name, "units": d.units, "parts": [{"id": p.id, "name": p.name} for p in d.state.parts.values()], "undo": d.can_undo(), "redo": d.can_redo(), "active_features": d.active_count(), "features": [{"id": f["id"], "name": f.get("name", f["type"]),
             "type": f["type"], "depth": f.get("params", {}).get("depth"),
+            "plane_type": F.plane_type(f.get("params", {})) if f["type"] == "plane" else None,
             "params": {k: v for k, v in f.get("params", {}).items() if k in ("depth", "radius", "distance", "op", "end", "flip", "angle", "name", "expr", "mtype", "unit", "aunit", "creation")},
             "regions": len(d.state.sketches[f["id"]].regions) if f["id"] in d.state.sketches else 0,
             "suppressed": f.get("suppressed", False), "folder": f.get("folder"),
@@ -107,6 +108,7 @@ def summary(d):
             for f in d.features],
             "folders": d.folders, "variable_names": sorted(d.state.vars), "next_variable_title": d.next_name("measure_value"),
             "errors": d.errors, "missing_fonts": missing_web_fonts(d.state), "meshes": meshes,
+            "datum_planes": {fid: plane.to_dict() for fid, plane in d.state.planes.items()},
             "hidden_sketches":sorted(d.hidden_features & d.state.sketches.keys()),
             "sketch_regions": {fid: sketch_regions_view(sr) for fid, sr in d.state.sketches.items()},"sketch_curves":model_sketch_curves(d.state),
             "volume": sum(abs(float(K.volume(sol))) for p in d.state.parts.values() for sol in K.solids(p.shape))}
@@ -316,6 +318,8 @@ def begin_sketch(req):
             if pl is None:
                 raise ValueError("Sketch needs a planar face")
             plane = {"kind": "face", "face": ref, "origin": pl.origin.tolist(), "xdir": pl.xdir.tolist()}
+        elif req.get("datum"):
+            plane = {"kind": "plane", "fid": req["datum"]}
         else:
             name = req.get("plane", "Top")
             if name not in ("Top", "Front", "Right"):
@@ -1922,6 +1926,62 @@ def reorder_history(request):
     doc.rebuild()
 
 
+def offset_plane_base(req):
+    fid = req.get("id")
+    feature = doc.feature(fid) if fid else None
+    if fid and (feature is None or feature["type"] != "plane" or F.plane_type(feature.get("params", {})) != "offset"):
+        raise ValueError("Выберите смещённую плоскость / Select an offset plane")
+    index = doc.feature_index(fid) if feature else doc.insert_index()
+    return doc.state_before(index), feature
+
+
+def offset_plane_context(req):
+    state, feature = offset_plane_base(req)
+    bases = [{"key": name, "label": name, "ref": {"k": "plane", "ref": {"kind": "std", "name": name}}}
+             for name in ("Top", "Front", "Right")]
+    bases.extend({"key": f["id"], "label": f["name"],
+                  "ref": {"k": "plane", "ref": {"kind": "plane", "fid": f["id"]}}}
+                 for f in doc.features if f["id"] in state.planes)
+    offset = 10
+    key = req.get("base") or "Top"
+    face = None
+    if feature:
+        params = feature["params"]
+        offset = params.get("offset", 10) * (-1 if params.get("flip") else 1)
+        items = [(kind, ref) for kind, ref in F.plane_items(params) if F.plane_role(kind, ref) == "plane"]
+        if items:
+            kind, ref = items[0]
+            if kind == "face":
+                face = ref
+            else:
+                key = ref.get("fid", ref.get("name"))
+    elif req.get("face"):
+        _, shape, ref = subref(req["face"], "face")
+        if K.planar_face_plane(shape) is None:
+            raise ValueError("Выберите плоскую грань / Select a planar face")
+        face = ref
+    if face is not None:
+        key = "face"
+        bases.append({"key": key, "label": "Плоская грань / Planar face", "ref": {"k": "face", "ref": face}})
+    return {"bases": bases, "base": key, "offset": offset, "units": doc.units}
+
+
+def apply_offset_plane(req):
+    state, old = offset_plane_base(req)
+    base = req["base"]
+    kind, ref = base["k"], base["ref"]
+    if kind == "plane" and ref.get("kind") in ("std", "plane"):
+        F.resolve_plane(state, ref)
+    elif kind == "face":
+        F.resolve_plane(state, {"kind": "face", "face": ref})
+    else:
+        raise ValueError("Выберите плоскость или плоскую грань / Select a plane or planar face")
+    offset = number(req["offset"])
+    feature = copy.deepcopy(old) if old else doc.make_feature("plane", state)
+    feature["params"].update(type="offset", refs=[base], offset=offset, flip=False)
+    transaction(lambda: doc.replace_feature(feature) if old else doc.add_feature(feature), (feature["id"],))
+
+
 def fixed_variable_feature(request):
     name = str(request["name"]).strip().lstrip("#")
     expr = str(request["expr"]).strip()
@@ -2000,6 +2060,10 @@ def call(request):
         if index is not None and (type(index) is not int or not 0 <= index <= len(doc.features)):
             raise ValueError("Invalid paste position")
         FC.paste(doc, payload, index)
+    elif op == "datum_plane_context":
+        return offset_plane_context(request)
+    elif op == "datum_plane":
+        apply_offset_plane(request)
     elif op in ("variable", "variable_preview"):
         f, state = fixed_variable_feature(request)
         name = f["params"]["name"]

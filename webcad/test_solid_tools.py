@@ -25,6 +25,61 @@ class SolidTools(unittest.TestCase):
         self.assertEqual(b.doc._counter,counter)
         return r
 
+    def test_offset_plane_rebuilds_dependent_shapes_and_preserves_history(self):
+        create = {"op": "datum_plane", "base": {"k": "plane", "ref": {"kind": "std", "name": "Top"}},
+                  "offset": 15}
+        result = b.call(create)
+        datum = result["features"][-1]["id"]
+        self.assertEqual(result["datum_planes"][datum]["o"], [0, 0, 15])
+        view = b.call({"op": "begin_sketch", "datum": datum})
+        self.assertEqual(view["plane"], {"kind": "plane", "fid": datum})
+        b.call({"op": "sketch_draw", "tool": "rect", "points": [{"uv": [0, 0]}, {"uv": [20, 10]}]})
+        b.call({"op": "sketch_finish"})
+        sketch = b.doc.features[-1]["id"]
+        self.assertAlmostEqual(self.op("extrude", sketch=sketch, regions=[0], value=5)["volume"], 1000)
+
+        def heights():
+            return [point[2] for point in K.bbox(next(iter(b.doc.state.parts.values())).shape)]
+
+        self.assertAlmostEqual(heights()[0], 15, places=5)
+        self.assertAlmostEqual(heights()[1], 20, places=5)
+        edit = b.call({"op": "datum_plane_context", "id": datum})
+        self.assertEqual(edit["base"], "Top")
+        self.assertEqual(edit["offset"], 15)
+        b.call({**create, "id": datum, "offset": 25})
+        self.assertAlmostEqual(heights()[0], 25, places=5)
+        self.assertAlmostEqual(heights()[1], 30, places=5)
+        b.call({"op": "undo"})
+        self.assertAlmostEqual(heights()[0], 15, places=5)
+        b.call({"op": "redo"})
+        self.assertAlmostEqual(heights()[0], 25, places=5)
+        b.call({"op": "open", "content": b.doc.to_json()})
+        self.assertAlmostEqual(heights()[1], 30, places=5)
+
+        context = b.call({"op": "datum_plane_context", "base": datum})
+        source = next(item["ref"] for item in context["bases"] if item["key"] == datum)
+        result = b.call({**create, "base": source, "offset": -5})
+        child = result["features"][-1]["id"]
+        self.assertEqual(result["datum_planes"][child]["o"], [0, 0, 20])
+        history = b.doc.to_json(), len(b.doc._undo)
+        with self.assertRaisesRegex(K.KernelError, "Missing plane"):
+            b.call({**create, "id": datum, "base": {"k": "plane", "ref": {"kind": "plane", "fid": child}}})
+        self.assertEqual((b.doc.to_json(), len(b.doc._undo)), history)
+
+    def test_offset_plane_from_a_selected_model_face(self):
+        b.call({"op": "demo"})
+        part = next(iter(b.doc.state.parts.values()))
+        faces = K.faces(part.shape)
+        index = next(i for i, face in enumerate(faces) if math.isclose(K.face_info(face)["c"][2], 10))
+        context = b.call({"op": "datum_plane_context", "face": {"part": part.id, "index": index}})
+        self.assertEqual(context["base"], "face")
+        source = next(item["ref"] for item in context["bases"] if item["key"] == "face")
+        result = b.call({"op": "datum_plane", "base": source, "offset": 5})
+        fid = result["features"][-1]["id"]
+        expected = K.planar_face_plane(faces[index]).offset(5)
+        self.assertEqual(result["datum_planes"][fid], expected.to_dict())
+        self.assertEqual(b.call({"op": "datum_plane_context", "id": fid})["base"], "face")
+
     def test_extrude_end_modes_and_edit(self):
         sid,_=self.sketch("rect",[(10,0),(30,10)])
         kw=dict(sketch=sid,regions=[0],value=5)
