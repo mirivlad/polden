@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -21,11 +20,10 @@ import (
 )
 
 type config struct {
-	assets     string
-	listen     string
-	dataDir    string
-	owner      *url.URL
-	ownerToken [sha256.Size]byte
+	assets  string
+	listen  string
+	dataDir string
+	owner   *url.URL
 }
 
 func loopback(host string) bool {
@@ -40,22 +38,32 @@ func configFromEnv(getenv func(string) string) (config, error) {
 	if c.assets == "" {
 		c.assets = "/usr/share/polden"
 	}
-	if c.listen == "" {
-		c.listen = ":8080"
-	}
 	if mode := getenv("REGISTRATION_MODE"); mode != "" && mode != "disabled" {
 		return c, errors.New("set REGISTRATION_MODE=disabled for this version")
 	}
-	origin, token := getenv("POLDEN_OWNER_ORIGIN"), getenv("POLDEN_OWNER_TOKEN")
+	origin := getenv("POLDEN_OWNER_ORIGIN")
 	if c.dataDir == "" {
-		if origin != "" || token != "" {
+		if origin != "" {
 			return c, errors.New("set POLDEN_DATA_DIR to enable personal projects")
+		}
+		if c.listen == "" {
+			c.listen = ":8080"
 		}
 		return c, nil
 	}
+	if c.listen == "" {
+		c.listen = "127.0.0.1:8080"
+	}
+	host, _, err := net.SplitHostPort(c.listen)
+	if err != nil {
+		return c, fmt.Errorf("invalid POLDEN_LISTEN: %w", err)
+	}
 	bind := getenv("POLDEN_BIND")
-	if bind != "" && !loopback(bind) {
+	if (bind != "" || host == "") && !loopback(bind) {
 		return c, errors.New("personal projects require a loopback POLDEN_BIND")
+	}
+	if host != "" && !loopback(host) {
+		return c, errors.New("use a loopback POLDEN_LISTEN or forward a container port through a loopback POLDEN_BIND")
 	}
 	u, err := url.Parse(origin)
 	if err != nil || u.Host == "" || !loopback(u.Hostname()) || u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || (u.Scheme != "http" && u.Scheme != "https") {
@@ -67,10 +75,7 @@ func configFromEnv(getenv func(string) string) (config, error) {
 			return c, errors.New("POLDEN_OWNER_ORIGIN has an invalid port")
 		}
 	}
-	if len(token) < 32 || len(token) > 256 || strings.IndexFunc(token, func(r rune) bool { return r < '!' || r > '~' }) >= 0 {
-		return c, errors.New("personal projects require a generated POLDEN_OWNER_TOKEN (for example openssl rand -hex 32)")
-	}
-	c.owner, c.ownerToken = u, sha256.Sum256([]byte(token))
+	c.owner = u
 	return c, nil
 }
 
@@ -92,7 +97,15 @@ func handler(c config, s *store, assets fs.FS) http.Handler {
 		mux.Handle("/api/v1/", projectAPI{store: s}.routes(c))
 	}
 	mux.HandleFunc("/api/", http.NotFound)
-	mux.Handle("/", http.FileServerFS(assets))
+	files := http.FileServerFS(assets)
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/index.html" {
+			// The service worker caches this URL as the offline navigation fallback.
+			r = r.Clone(r.Context())
+			r.URL.Path, r.URL.RawPath = "/", ""
+		}
+		files.ServeHTTP(w, r)
+	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")

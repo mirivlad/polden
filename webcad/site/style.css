@@ -162,7 +162,6 @@
 #projects-dialog label{display:grid;flex:1;min-width:160px;gap:4px}
 #projects-dialog input,#projects-dialog select{width:100%;padding:5px 7px;border:1px solid var(--border);border-radius:3px;background:white}
 #projects-new-project{border-top:1px solid var(--border);padding-top:10px}
-#projects-logout{justify-self:end}
 #projects-message{margin:8px 0 0;color:#354c6a}
 #projects-message:empty{display:none}
 #rollback-line{position:relative;height:12px;margin:0 9px;padding:0;border:0;background:none;cursor:ns-resize;touch-action:none}

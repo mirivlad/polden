@@ -73,11 +73,7 @@
  <button id="measure-clear" type="button" hidden>Очистить выбор</button>
 </section></section></main><div class="document-tabs"><div class="document-tab"><img src="icons/part.png" alt=""><span id="tab-name">Part Studio 1</span></div><span id="status" role="status"></span><span id="selection-info"></span><label class="units">Единицы <select id="units" disabled><option value="mm">мм</option><option value="cm">см</option><option value="m">м</option><option value="in">in</option><option value="ft">ft</option></select></label></div><dialog id="projects-dialog" aria-labelledby="projects-title">
  <header><h2 id="projects-title">Личные проекты</h2><button type="button" id="projects-close" aria-label="Закрыть проекты">×</button></header>
- <form id="projects-login">
-  <label>Ключ владельца<input type="password" id="projects-token" required autocomplete="off"></label>
-  <button type="submit" id="projects-connect">Войти</button>
- </form>
- <div id="projects-workspace" hidden>
+ <div id="projects-workspace">
   <form id="projects-new-folder">
    <label>Новая папка<input id="projects-folder-name" maxlength="128" required></label>
    <button type="submit" id="projects-create-folder">Создать папку</button>
@@ -96,7 +92,6 @@
    <label>Название нового проекта<input id="projects-project-name" maxlength="128" required></label>
    <button type="submit" id="projects-create">Сохранить текущую модель</button>
   </form>
-  <button type="button" id="projects-logout">Выйти</button>
  </div>
  <p id="projects-message" role="status"></p>
 </dialog>

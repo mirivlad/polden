@@ -47,6 +47,7 @@ COPY --from=server /polden /usr/local/bin/polden
 COPY --from=vendor /site/ /usr/share/polden/
 COPY --from=server /go-licenses/ /usr/share/polden/licenses/go/
 USER 10001:10001
+ENV POLDEN_LISTEN=:8080
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1
 ENTRYPOINT ["/usr/local/bin/polden"]

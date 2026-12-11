@@ -1,13 +1,12 @@
 export function setupProjects({saveModel, openModel, modelName, canOpen}) {
  const $=id=>document.getElementById("projects-"+id);
- const button=$("menu"),dialog=$("dialog"),login=$("login"),workspace=$("workspace");
+ const button=$("menu"),dialog=$("dialog");
  const folders=$("folders"),projectList=$("list"),versionList=$("versions");
- let token="",projects=[],busy=false;
+ let projects=[],busy=false;
 
  async function api(path,options={}){
-  const response=await fetch("./api/v1"+path,{...options,cache:"no-store",headers:{...options.headers,Authorization:"Bearer "+token}});
+  const response=await fetch("./api/v1"+path,{...options,cache:"no-store"});
   if(response.ok)return response;
-  if(response.status===401){token="";throw Error("Проверьте ключ доступа.");}
   if(response.status===403)throw Error("Откройте Polden по настроенному локальному адресу.");
   if(response.status===404)throw Error("Проект или версия больше недоступны.");
   if(response.status===413)throw Error("Файл больше 100 МиБ.");
@@ -21,7 +20,6 @@ export function setupProjects({saveModel, openModel, modelName, canOpen}) {
  }
  function currentProject(){return projects.find(project=>project.id===projectList.value);}
  function render(){
-  login.hidden=!!token;workspace.hidden=!token;
   for(const control of dialog.querySelectorAll("button,input,select"))control.disabled=busy;
   if(busy)return;
   const project=currentProject(),readable=project&&!project.deleted;
@@ -66,22 +64,10 @@ export function setupProjects({saveModel, openModel, modelName, canOpen}) {
   $("message").textContent="";
   $("project-name").value=modelName();
   dialog.showModal();render();
-  if(token)perform(()=>refreshFolders());
+  perform(()=>refreshFolders());
  };
  $("close").onclick=()=>dialog.close();
  dialog.oncancel=event=>{if(busy)event.preventDefault();};
- login.onsubmit=event=>{
-  event.preventDefault();
-  perform(async()=>{
-   token=$("token").value.trim();$("token").value="";
-   try{await refreshFolders();}
-   catch(error){token="";throw error;}
-  });
- };
- $("logout").onclick=()=>{
-  token="";projects=[];selectOptions(folders,[],"Выберите папку");selectOptions(projectList,[],"Проект");selectOptions(versionList,[],"Версия");render();
-  $("token").focus();
- };
  $("new-folder").onsubmit=event=>{
   event.preventDefault();
   perform(async()=>{

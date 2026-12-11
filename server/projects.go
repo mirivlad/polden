@@ -1,8 +1,6 @@
 package main
 
 import (
-	"crypto/sha256"
-	"crypto/subtle"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -23,8 +21,18 @@ type projectAPI struct {
 }
 
 func ownerOrigin(c config, r *http.Request) bool {
+	if !strings.EqualFold(r.Host, c.owner.Host) {
+		return false
+	}
+	site := r.Header.Get("Sec-Fetch-Site")
+	if site != "" && site != "same-origin" && site != "none" {
+		return false
+	}
 	origin := r.Header.Get("Origin")
-	return strings.EqualFold(r.Host, c.owner.Host) && (origin == "" || origin == c.owner.String())
+	if origin != "" {
+		return origin == c.owner.String()
+	}
+	return r.Method == http.MethodGet || r.Method == http.MethodHead
 }
 
 func (a projectAPI) routes(c config) http.Handler {
@@ -42,12 +50,6 @@ func (a projectAPI) routes(c config) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		if !ownerOrigin(c, r) {
 			replyError(w, http.StatusForbidden, "Use the configured loopback address")
-			return
-		}
-		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		provided := sha256.Sum256([]byte(token))
-		if !ok || subtle.ConstantTimeCompare(c.ownerToken[:], provided[:]) != 1 {
-			replyError(w, http.StatusUnauthorized, "Owner token required")
 			return
 		}
 		mux.ServeHTTP(w, r)

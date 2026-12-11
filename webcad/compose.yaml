@@ -9,7 +9,6 @@ services:
       POLDEN_BIND: "${POLDEN_BIND:-127.0.0.1}"
       POLDEN_DATA_DIR: "${POLDEN_DATA_DIR:-}"
       POLDEN_OWNER_ORIGIN: "${POLDEN_OWNER_ORIGIN:-}"
-      POLDEN_OWNER_TOKEN: "${POLDEN_OWNER_TOKEN:-}"
     volumes:
       - polden-projects:/data
 

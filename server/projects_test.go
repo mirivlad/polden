@@ -14,12 +14,11 @@ import (
 	"testing/fstest"
 )
 
-const testToken = "local-test-token-0123456789-abcdefghij"
 const testOrigin = "http://127.0.0.1:8086"
 
 func ownerConfig(t *testing.T, dir string, overrides map[string]string) config {
 	t.Helper()
-	values := map[string]string{"POLDEN_DATA_DIR": dir, "POLDEN_OWNER_ORIGIN": testOrigin, "POLDEN_OWNER_TOKEN": testToken}
+	values := map[string]string{"POLDEN_DATA_DIR": dir, "POLDEN_OWNER_ORIGIN": testOrigin}
 	for key, value := range overrides {
 		values[key] = value
 	}
@@ -44,7 +43,6 @@ func request(t *testing.T, h http.Handler, method, path, body string, status int
 	t.Helper()
 	r := httptest.NewRequest(method, testOrigin+"/api/v1"+path, strings.NewReader(body))
 	r.Header.Set("Origin", testOrigin)
-	r.Header.Set("Authorization", "Bearer "+testToken)
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	if w.Code != status {
@@ -128,20 +126,23 @@ func TestProjectAccessBoundary(t *testing.T) {
 	c := ownerConfig(t, t.TempDir(), nil)
 	h := handler(c, openTestStore(t, c.dataDir), fstest.MapFS{})
 	for _, tc := range []struct {
-		name, host, origin, token string
-		status                    int
+		name, method, host, origin, site string
+		status                           int
 	}{
-		{"owner", "127.0.0.1:8086", testOrigin, testToken, 200},
-		{"absent token", "127.0.0.1:8086", testOrigin, "", 401},
-		{"wrong token", "127.0.0.1:8086", testOrigin, "wrong", 401},
-		{"wrong host", "remote.example", testOrigin, testToken, 403},
-		{"wrong origin", "127.0.0.1:8086", "http://other.example", testToken, 403},
+		{"browser read", "GET", "127.0.0.1:8086", "", "same-origin", 200},
+		{"local API read", "GET", "127.0.0.1:8086", "", "", 200},
+		{"browser write", "POST", "127.0.0.1:8086", testOrigin, "same-origin", 201},
+		{"wrong host", "GET", "remote.example", "", "", 403},
+		{"wrong origin", "POST", "127.0.0.1:8086", "http://127.0.0.1:4000", "same-site", 403},
+		{"cross-site read", "GET", "127.0.0.1:8086", "", "cross-site", 403},
+		{"write without origin", "POST", "127.0.0.1:8086", "", "", 403},
+		{"sandboxed origin", "POST", "127.0.0.1:8086", "null", "", 403},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := httptest.NewRequest("GET", testOrigin+"/api/v1/folders", nil)
+			r := httptest.NewRequest(tc.method, testOrigin+"/api/v1/folders", strings.NewReader(`{"name":"Allowed"}`))
 			r.Host = tc.host
 			r.Header.Set("Origin", tc.origin)
-			r.Header.Set("Authorization", "Bearer "+tc.token)
+			r.Header.Set("Sec-Fetch-Site", tc.site)
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, r)
 			if w.Code != tc.status || w.Header().Get("Cache-Control") != "no-store" {
@@ -149,23 +150,38 @@ func TestProjectAccessBoundary(t *testing.T) {
 			}
 		})
 	}
-	for key, value := range map[string]string{"POLDEN_BIND": "0.0.0.0", "REGISTRATION_MODE": "open", "POLDEN_OWNER_ORIGIN": "http://other.example", "POLDEN_OWNER_TOKEN": ""} {
-		values := map[string]string{"POLDEN_DATA_DIR": c.dataDir, "POLDEN_OWNER_ORIGIN": testOrigin, "POLDEN_OWNER_TOKEN": testToken}
-		values[key] = value
+	for _, options := range []map[string]string{
+		{"POLDEN_BIND": "0.0.0.0"},
+		{"POLDEN_LISTEN": ":8080"},
+		{"POLDEN_LISTEN": "0.0.0.0:8080", "POLDEN_BIND": "127.0.0.1"},
+		{"REGISTRATION_MODE": "open"},
+		{"POLDEN_OWNER_ORIGIN": "http://other.example"},
+		{"POLDEN_OWNER_ORIGIN": ""},
+	} {
+		values := map[string]string{"POLDEN_DATA_DIR": c.dataDir, "POLDEN_OWNER_ORIGIN": testOrigin}
+		for key, value := range options {
+			values[key] = value
+		}
 		if _, err := configFromEnv(func(key string) string { return values[key] }); err == nil {
-			t.Fatalf("unsafe configuration accepted: %s", key)
+			t.Fatalf("unsafe configuration accepted: %+v", options)
 		}
 	}
+	if c.listen != "127.0.0.1:8080" {
+		t.Fatalf("expected loopback listener, got %s", c.listen)
+	}
+	ownerConfig(t, c.dataDir, map[string]string{"POLDEN_LISTEN": ":8080", "POLDEN_BIND": "127.0.0.1"})
 	const index = "<html>editor</html>"
 	assets := t.TempDir()
 	if err := os.WriteFile(filepath.Join(assets, "index.html"), []byte(index), 0600); err != nil {
 		t.Fatal(err)
 	}
 	static := handler(config{}, nil, os.DirFS(assets))
-	w := httptest.NewRecorder()
-	static.ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
-	if w.Code != 200 || w.Body.String() != index || w.Header().Get("Cross-Origin-Embedder-Policy") != "require-corp" {
-		t.Fatalf("static response %d %q %+v", w.Code, w.Body, w.Header())
+	for _, path := range []string{"/", "/index.html"} {
+		w := httptest.NewRecorder()
+		static.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != 200 || w.Body.String() != index || w.Header().Get("Cross-Origin-Embedder-Policy") != "require-corp" {
+			t.Fatalf("static response for %s: %d %q %+v", path, w.Code, w.Body, w.Header())
+		}
 	}
 	request(t, static, "GET", "/folders", "", 404)
 }
