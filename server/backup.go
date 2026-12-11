@@ -57,8 +57,31 @@ func snapshotDatabase(ctx context.Context, source, destination string) error {
 	if _, err := db.ExecContext(ctx, "VACUUM INTO ?", file.Name()); err != nil {
 		return err
 	}
+	if err := stripSnapshotSessions(ctx, file.Name()); err != nil {
+		return err
+	}
 	// Publish a completed snapshot without replacing any file created concurrently.
 	return os.Link(file.Name(), destination)
+}
+
+func stripSnapshotSessions(ctx context.Context, path string) (err error) {
+	dsn, err := sqliteURI(path, "rw")
+	if err != nil {
+		return err
+	}
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, db.Close()) }()
+	var schema int
+	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&schema); err != nil || schema < 4 {
+		return err
+	}
+	// Copy accounts and projects without reviving old cookies or links on restore.
+	_, err = db.ExecContext(ctx, `PRAGMA journal_mode = DELETE;
+		BEGIN IMMEDIATE; DELETE FROM sessions; DELETE FROM account_tokens; COMMIT;`)
+	return err
 }
 
 func restoreDatabase(ctx context.Context, source, dir string) error {

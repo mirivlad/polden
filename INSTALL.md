@@ -14,6 +14,8 @@ docker run --rm -p 127.0.0.1:8086:8080 ghcr.io/mirivlad/polden:v0.1.0
 
 [Личные проекты](docs/POLDEN_PROJECTS.md) доступны в сборке из текущих исходников. В руководстве описаны локальный доступ, постоянный том, резервная копия и восстановление.
 
+[Аккаунты и режимы регистрации](docs/POLDEN_ACCOUNTS.md) используют тот же образ и том. В руководстве приведены настройки Compose, HTTPS, SMTP и первичного администратора.
+
 ## Installation
 
 Start the image with the Docker command above and open <http://localhost:8086>. The prebuilt image targets Linux `amd64`. Compose defaults to the loopback interface and accepts `POLDEN_BIND`, `POLDEN_PORT` and `POLDEN_IMAGE`. For a managed standalone container, `./update-web.sh` pulls the selected image, checks it, and rolls back on a failed start.

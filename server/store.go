@@ -18,7 +18,7 @@ import (
 
 const databaseName = "polden.sqlite"
 const applicationID = 0x504f4c44 // POLD
-const schemaVersion = 3
+const schemaVersion = 4
 const localProjectOwner = ""
 
 //go:embed migrations/001_projects.sql
@@ -30,7 +30,10 @@ var projectOwnersMigration string
 //go:embed migrations/003_accounts.sql
 var accountsMigration string
 
-var migrations = [schemaVersion]string{projectsMigration, projectOwnersMigration, accountsMigration}
+//go:embed migrations/004_account_access.sql
+var accountAccessMigration string
+
+var migrations = [schemaVersion]string{projectsMigration, projectOwnersMigration, accountsMigration, accountAccessMigration}
 
 type store struct {
 	db *sql.DB
@@ -141,12 +144,13 @@ func supportedDatabase(app, schema int) bool {
 
 func (s *store) requireLocalProjects(ctx context.Context) error {
 	var hasAccounts bool
-	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM folders WHERE owner_id <> ?)`, localProjectOwner).Scan(&hasAccounts)
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM accounts)
+		OR EXISTS (SELECT 1 FROM folders WHERE owner_id <> ?)`, localProjectOwner).Scan(&hasAccounts)
 	if err != nil {
 		return err
 	}
 	if hasAccounts {
-		return errors.New("REGISTRATION_MODE=disabled cannot open a database containing account-owned projects")
+		return errors.New("REGISTRATION_MODE=disabled cannot open a database containing accounts or account-owned projects")
 	}
 	return nil
 }

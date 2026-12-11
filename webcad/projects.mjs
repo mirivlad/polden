@@ -47,6 +47,10 @@ try{
   "-e",`POLDEN_OWNER_ORIGIN=${origin}`,image]),error=>error.status!==0&&error.stderr.includes("loopback POLDEN_BIND"));
  start(volumes[0]);await waitServer();
  assert.deepEqual(await (await fetch(origin+"/api/v1/folders")).json(),[]);
+ const accountMode=await (await fetch(origin+"/api/v1/status")).json();
+ assert.equal(accountMode.accounts,false);
+ const disabledRegistration=await fetch(origin+"/api/v1/account/register",{method:"POST",headers:{Origin:origin},body:"{}"});
+ assert.equal(disabledRegistration.status,404);
  const forbidden=await fetch(origin+"/api/v1/folders",{method:"POST",headers:{Origin:"https://other.example"},body:'{"name":"Forbidden"}'});
  assert.equal(forbidden.status,403);
  browser=engine==="firefox" ? await firefox.launch({headless:false}) : await chromium.launch({args:["--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
@@ -78,6 +82,7 @@ try{
  await page.goto(origin);await ready();
  await menu("demo");await volume(12000);
  await openProjects();
+ assert(await page.locator("#projects-account").isHidden());
  await page.locator("#projects-folder-name").fill("Пробные детали");await page.locator("#projects-create-folder").click();
  await page.locator("#projects-project-name").fill("Кронштейн");await page.locator("#projects-create").click();
  await page.getByText("Проект сохранён.",{exact:true}).waitFor();

@@ -23,7 +23,7 @@ func TestProjectOwnersAreIsolated(t *testing.T) {
 	}
 	c := ownerConfig(t, t.TempDir(), nil)
 	for _, ownerID := range []string{"second", localProjectOwner} {
-		a := projectAPI{store: s, ownerID: ownerID}.routes(c)
+		a := projectAPI{store: s, ownerID: ownerID}.routes(c, nil)
 		if folders := decode[[]folder](t, request(t, a, "GET", "/folders", "", 200)); len(folders) != 0 {
 			t.Fatalf("folders exposed to owner %q: %+v", ownerID, folders)
 		}

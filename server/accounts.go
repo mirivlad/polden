@@ -20,10 +20,22 @@ func passwordKey(password, salt []byte) []byte {
 	return argon2.IDKey(password, salt, 3, 64*1024, 4, 32)
 }
 
-func bootstrapAdmin(ctx context.Context, dir, email string, input io.Reader) error {
+func normalizeEmail(email string) (string, bool) {
 	email = strings.ToLower(strings.TrimSpace(email))
+	if len(email) > 254 || strings.IndexFunc(email, func(r rune) bool { return r < '!' || r > '~' }) >= 0 {
+		return "", false
+	}
 	address, err := mail.ParseAddress(email)
-	if err != nil || len(email) > 254 || address.Name != "" || address.Address != email {
+	return email, err == nil && address.Name == "" && address.Address == email
+}
+
+func validPassword(password []byte) bool {
+	return len(password) <= passwordLimit && utf8.Valid(password) && utf8.RuneCount(password) >= 12
+}
+
+func bootstrapAdmin(ctx context.Context, dir, email string, input io.Reader) error {
+	email, ok := normalizeEmail(email)
+	if !ok {
 		return errors.New("enter an email address without a display name")
 	}
 	password, err := io.ReadAll(io.LimitReader(input, passwordLimit+3))
@@ -34,7 +46,7 @@ func bootstrapAdmin(ctx context.Context, dir, email string, input io.Reader) err
 	if bytes.HasSuffix(password, []byte("\n")) {
 		password = bytes.TrimSuffix(password[:len(password)-1], []byte("\r"))
 	}
-	if len(password) > passwordLimit || !utf8.Valid(password) || utf8.RuneCount(password) < 12 {
+	if !validPassword(password) {
 		return errors.New("provide a password of at least 12 characters and at most 1024 bytes on standard input")
 	}
 	var salt [passwordSaltSize]byte
