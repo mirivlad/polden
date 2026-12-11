@@ -637,6 +637,79 @@ try {
  assert.match(await fs.readFile(await (await drilledStep).path(),"utf8"),/CYLINDRICAL_SURFACE/);
  console.log("PASS scoped through and blind holes preview, edit, rebuild, and export STEP");
 
+ const threadTool=page.locator("#thread"),solidDialog=page.locator("#solid-dialog");
+ const threadFeature=page.locator('#features button:has(img[src="icons/thread.png"])');
+ const threadApply=page.locator("#solid-apply"),threadFaces=page.locator("#solid-faces");
+ async function threadPreview(){
+  await page.waitForFunction(()=>Number.isFinite(Number(document.body.dataset.previewVolume))||!document.querySelector("#preview-error").hidden);
+  assert(await page.locator("#preview-error").isHidden(),await page.locator("#preview-error").textContent());
+  assert(await threadApply.isEnabled());
+  return Number(await page.locator("body").getAttribute("data-preview-volume"));
+ }
+ await holeFeature.dblclick();await holeDialog.waitFor({state:"visible"});
+ await page.locator("#hole-diameter").fill("5");await holePreview(12000-25*Math.PI);
+ await page.locator("#hole-apply").click();await holeDialog.waitFor({state:"hidden"});await volume(12000-25*Math.PI,.1);
+ await threadTool.click();await solidDialog.waitFor({state:"visible"});
+ assert(await threadApply.isDisabled());
+ assert.equal(await threadFaces.locator("option").count(),1);
+ await threadFaces.selectOption({index:0});
+ await page.locator("#solid-thread-size").selectOption("M6");
+ const tappedVolume=await threadPreview();
+ assert(tappedVolume<12000-25*Math.PI-5&&tappedVolume>12000-36*Math.PI-1,tappedVolume);
+ await page.locator("#solid-cancel").click();await volume(12000-25*Math.PI,.1);
+ assert.equal(await threadFeature.count(),0);
+ await threadTool.click();await threadFaces.selectOption({index:0});
+ await page.locator("#solid-thread-size").selectOption("M6");
+ assert(Math.abs(await threadPreview()-tappedVolume)<.01);
+ await threadApply.click();await volume(tappedVolume,.01);
+ assert.equal(await threadFeature.count(),1);
+ console.log("PASS internal M6 thread on a drilled hole with preview and cancel");
+
+ await menuCommand("new");await volume(0);
+ await beginSketch();await sketchTool("circle");await conAt(0,0,true);await conAt(3,0,true);await objects(1);
+ await page.locator("#sk-offer-value").fill("6");await page.locator("#sk-offer-value").press("Enter");
+ await page.waitForFunction(()=>document.querySelector("#sk-draw-dims").hidden&&document.querySelector('[data-constraint-type=diameter] input')?.value==="6");
+ await page.locator("#sk-finish").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});
+ await extrudeSketch();await page.locator("#solid-value").fill("4");await page.locator("#solid-apply").click();await volume(36*Math.PI,.01);
+ await menuCommand("fit-menu");await menuCommand("view-front");
+ await page.waitForFunction(()=>{
+  const {position,target}=JSON.parse(document.body.dataset.camera);
+  return Math.hypot(position[0]-target[0],position[2]-target[2])<.001;
+ });
+ await threadTool.click();await solidDialog.waitFor({state:"visible"});
+ const shaftView=await page.locator("#view > canvas").first().boundingBox();
+ await page.mouse.click(shaftView.x+shaftView.width/2,shaftView.y+shaftView.height/2);
+ assert.equal(await threadFaces.locator("option:checked").count(),1);
+ const fullThread=await threadPreview();
+ assert(Math.abs(fullThread-91.8277)<.5,fullThread);
+ await threadApply.click();await volume(fullThread,.01);
+ await threadFeature.dblclick();await solidDialog.waitFor({state:"visible"});
+ assert.equal(await threadFaces.locator("option:checked").count(),1);
+ await page.locator("#solid-thread-size").selectOption("M4");
+ await page.locator("#preview-error").waitFor({state:"visible"});
+ assert(await threadApply.isDisabled());await volume(fullThread,.01);
+ await page.locator("#solid-thread-size").selectOption("custom");
+ await page.locator("#solid-thread-major").fill("6");await page.locator("#solid-thread-pitch").fill("1");
+ await page.locator("#solid-thread-length-mode").selectOption("length");
+ await page.locator("#solid-thread-length").fill("2");
+ await page.locator("#solid-thread-left-hand").check();await page.locator("#solid-thread-clearance").fill("0.1");
+ const partialThread=await threadPreview();
+ assert(partialThread>fullThread&&partialThread<36*Math.PI,partialThread);
+ const modelRender=Number(await page.locator("body").getAttribute("data-renders"));
+ await menuCommand("view-iso");
+ await page.waitForFunction(count=>Number(document.body.dataset.renders)>count,modelRender);
+ await threadPreview();
+ await page.screenshot({path:"webcad-thread-preview.png"});
+ await threadApply.click();await volume(partialThread,.01);
+ await page.locator("#undo").click();await volume(fullThread,.01);
+ await page.locator("#redo").click();await volume(partialThread,.01);
+ const threadedFile=await save(),threadParams=JSON.parse(threadedFile).features.at(-1).params;
+ assert.equal(threadParams.length,2);assert.equal(threadParams.clearance,.1);assert.equal(threadParams.left_hand,true);
+ await open(threadedFile);await volume(partialThread,.01);
+ const threadedStep=page.waitForEvent("download",{timeout:90000});await menuCommand("step");
+ assert.match(await fs.readFile(await (await threadedStep).path(),"utf8"),/B_SPLINE_SURFACE_WITH_KNOTS/);
+ console.log("PASS external thread on a picked shaft, editing, invalid size, undo, reload and STEP");
+
  // Interaction parity: box selection, live native drag and dimensions with expressions.
  await menuCommand("new");await volume(0);
  await beginSketch();

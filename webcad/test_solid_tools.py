@@ -106,6 +106,54 @@ class SolidTools(unittest.TestCase):
             self.op("hole", **{**request, "scope": ["missing"]}, id=fid)
         self.assertEqual((b.doc.to_json(), len(b.doc._undo)), before)
 
+    def test_external_thread_preview_edit_and_history(self):
+        profile, _ = self.sketch("circle", [(0, 0), (3, 0)])
+        unthreaded = self.op("extrude", sketch=profile, regions=[0], value=4)["volume"]
+        context = b.call({"op": "solid_context", "kind": "thread"})
+        part = context["catalog"]["parts"][0]
+        cylinder, = part["thread_faces"]
+        self.assertAlmostEqual(cylinder["diameter"], 6)
+        faces = [{"part": part["id"], "index": cylinder["index"]}]
+        full = self.preview("thread", faces=faces)["volume"]
+        self.assertAlmostEqual(full, 91.8277, places=3)
+        self.assertAlmostEqual(self.op("thread", faces=faces)["volume"], full, places=5)
+        fid = b.doc.features[-1]["id"]
+        ctx = b.call({"op": "solid_context", "kind": "thread", "id": fid})
+        self.assertEqual(ctx["picks"]["faces"], faces)
+        self.assertFalse(ctx["picks"]["missing"])
+        edit = dict(id=fid, faces=faces, size="custom", major=6, pitch=1, length_mode="length",
+                    length=2, left_hand=True, clearance=0.1)
+        partial = self.preview("thread", **edit)["volume"]
+        self.assertLess(full, partial)
+        self.assertLess(partial, unthreaded)
+        self.assertAlmostEqual(self.op("thread", **edit)["volume"], partial, places=5)
+        self.assertTrue(K.is_valid(b.doc.state.parts[part["id"]].shape))
+        self.assertAlmostEqual(b.call({"op": "undo"})["volume"], full, places=5)
+        self.assertAlmostEqual(b.call({"op": "redo"})["volume"], partial, places=5)
+        self.assertAlmostEqual(b.call({"op": "open", "content": b.doc.to_json()})["volume"], partial, places=5)
+        params = b.doc.feature(fid)["params"]
+        self.assertEqual((params["size"], params["length"], params["clearance"], params["left_hand"]),
+                         ("custom", 2, 0.1, True))
+
+    def test_internal_thread_accepts_a_bore_and_rejects_flat_faces(self):
+        profile, _ = self.sketch("rect", [(-6, -6), (6, 6)])
+        self.op("extrude", sketch=profile, regions=[0], value=4)
+        centre, _ = self.sketch("point", [(0, 0)])
+        pid = next(iter(b.doc.state.parts))
+        base = self.op("hole", sketch=centre, scope=[pid], diameter=5)["volume"]
+        part = b.call({"op": "solid_context", "kind": "thread"})["catalog"]["parts"][0]
+        planar = next(face["index"] for face in part["faces"] if face["planar"])
+        baseline = b.doc.to_json(), len(b.doc._undo)
+        with self.assertRaisesRegex(ValueError, "цилиндрическую грань твёрдого тела"):
+            self.op("thread", faces=[{"part": pid, "index": planar}], size="M6")
+        self.assertEqual((b.doc.to_json(), len(b.doc._undo)), baseline)
+        cylinder, = part["thread_faces"]
+        faces = [{"part": pid, "index": cylinder["index"]}]
+        threaded = self.op("thread", faces=faces, size="M6")["volume"]
+        self.assertLess(threaded, base)
+        self.assertAlmostEqual(threaded, 482.7411, places=3)
+        self.assertTrue(K.is_valid(b.doc.state.parts[pid].shape))
+
     def test_sketch_sized_holes_and_counterbore(self):
         b.call({"op": "demo"})
         part = next(iter(b.doc.state.parts))

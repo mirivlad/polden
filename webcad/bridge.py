@@ -1439,7 +1439,7 @@ def finish_sketch():
     draft = None
 
 
-SOLID_KINDS=("extrude","revolve","fillet","chamfer","hole")
+SOLID_KINDS=("extrude","revolve","fillet","chamfer","hole","thread")
 
 
 def solid_base(req):
@@ -1484,7 +1484,7 @@ def target_ref(state,pick,end):
     raise ValueError("Invalid end target")
 
 
-def solid_catalog(state):
+def solid_catalog(state, *, thread=False):
     result={"sketches":{},"parts":[],"planes":[]}
     for fid,sr in state.sketches.items():
         curves=[]
@@ -1508,10 +1508,19 @@ def solid_catalog(state):
             curves.append({"id":eid,"type":e["type"],"construction":bool(e.get("construction")),"paths":paths,"chain":connected,"ends":list(ends or [])})
         result["sketches"][fid]={"curves":curves,"points":{i:list(map(float,sr.plane.to_world(*q))) for i,q in sr.sketch.points.items()},"regions":len(sr.regions),"region_edges":[len(K.edges(f)) for f in sr.regions]}
     for p in state.parts.values():
-        result["parts"].append({"id":p.id,"name":p.name,
-             "faces":[{"index":i,"planar":K.planar_face_plane(f) is not None,"edges":[j for j,e in enumerate(K.edges(p.shape)) if any(e.IsSame(x) for x in K.edges(f))]} for i,f in enumerate(K.faces(p.shape))],
+        faces = K.faces(p.shape)
+        part = {"id":p.id,"name":p.name,
+             "faces":[{"index":i,"planar":K.planar_face_plane(f) is not None,"edges":[j for j,e in enumerate(K.edges(p.shape)) if any(e.IsSame(x) for x in K.edges(f))]} for i,f in enumerate(faces)],
              "edges":[{"index":i,"axis":K.edge_line(e) is not None or "axis" in K.edge_info(e)} for i,e in enumerate(K.edges(p.shape))],
-             "vertices":len(K.vertex_points(p.shape))})
+             "vertices":len(K.vertex_points(p.shape))}
+        if thread:
+            part["thread_faces"] = []
+            if K.solids(p.shape):
+                for i, face in enumerate(faces):
+                    radius = K.face_info(face).get("r")
+                    if radius is not None:
+                        part["thread_faces"].append({"index": i, "diameter": 2 * radius})
+        result["parts"].append(part)
     planes={**{name:K.std_plane(name) for name in ("Top","Front","Right")},**state.planes}
     result["planes"]={key:[list(map(float,p)) for p in (plane.origin,plane.xdir,plane.ydir)]
                       for key,plane in planes.items()}
@@ -1603,8 +1612,10 @@ def saved_solid_picks(state,p):
 def solid_context(req):
     state,index,f=solid_base(req)
     kind=req.get("kind")
-    result={"catalog":solid_catalog(state),"variables":dict(state.vars),"variable_kinds":dict(state.var_kinds),"units":doc.units,
+    result={"catalog":solid_catalog(state, thread=kind=="thread"),"variables":dict(state.vars),"variable_kinds":dict(state.var_kinds),"units":doc.units,
             "defaults":F.default_params(kind,state) if kind in SOLID_KINDS else {}}
+    if kind == "thread":
+        result["thread_sizes"] = list(K.ISO_PITCH)
     if f:
         # Preserve the document, including the final history, while editing its earlier operation.
         result.update(params=copy.deepcopy(f["params"]),picks=saved_solid_picks(state,f["params"]),
@@ -1700,7 +1711,27 @@ def build_solid(req,base=None):
         elif standard in ("custom", "sketch") and style == "countersink":
             p["countersink_dia"] = val("countersink_dia", 10, 1e-8)
         return f
-    if kind in ("extrude","revolve"):
+    if kind == "thread":
+        faces = req.get("faces", [])
+        if not faces:
+            raise ValueError("Выберите цилиндрическую грань")
+        refs = []
+        for pick in faces:
+            ref = ref_for_pick(state, pick, "face")
+            part = state.parts[pick["part"]]
+            if "r" not in ref or not K.solids(part.shape):
+                raise ValueError("Выберите цилиндрическую грань твёрдого тела")
+            if ref not in refs:
+                refs.append(ref)
+        size = choice("size", ("auto", *K.ISO_PITCH, "custom"), "auto")
+        length_mode = choice("length_mode", ("full", "length"), "full")
+        p.update(faces=refs, size=size, length_mode=length_mode, left_hand=bool(req.get("left_hand")),
+                 clearance=val("clearance", 0))
+        if size == "custom":
+            p.update(major=val("major", 6, 1e-3), pitch=val("pitch", 1, 1e-3))
+        if length_mode == "length":
+            p["length"] = val("length", 10, 1e-3)
+    elif kind in ("extrude","revolve"):
         creation=choice("creation",("solid","surface","thin"),"solid")
         profiles=req.get("profiles",[{"sketch":req.get("sketch"),"index":i} for i in req.get("regions",[])])
         p.update(creation=creation,regions=[region(r) for r in profiles],

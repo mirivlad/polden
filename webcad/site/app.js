@@ -232,7 +232,7 @@ function updateSelection(){
  invalidate();
 }
 function profileMode(){return solidKind==="extrude"||solidKind==="revolve";}
-function regionSketch(){return profileMode()?$("solid-sketch").value:selectedFeature()?.type==="sketch"?selected:!current?.meshes.length?current?.features.filter(f=>f.type==="sketch"&&!f.suppressed).at(-1)?.id:null;}
+function regionSketch(){return solidKind==="thread"?null:profileMode()?$("solid-sketch").value:selectedFeature()?.type==="sketch"?selected:!current?.meshes.length?current?.features.filter(f=>f.type==="sketch"&&!f.suppressed).at(-1)?.id:null;}
 function drawRegions(){
  dispose(regionGroup);const fid=regionSketch(),regions=current?.sketch_regions?.[fid]||[];
  const visibleSketches=profileMode()?Object.keys(current?.sketch_regions||{}).filter(sketch=>
@@ -437,8 +437,10 @@ function clearModelHover(){
  hoverKey="";dispose(hoverGroup);invalidate();
 }
 function showHoverFace(hit,xray){
- const edges=solidKind&&!profileMode();
- const face=hit&&modelFace(hit),key=face?(edges?"b":xray?"x":"v")+face.part+":"+face.index:"";
+ const edges=solidKind&&!profileMode()&&solidKind!=="thread";
+ let face=hit&&modelFace(hit);
+ if(face&&solidKind==="thread"&&!solidContext.catalog.parts.find(p=>p.id===face.part)?.thread_faces.some(f=>f.index===face.index))face=null;
+ const key=face?(edges?"b":xray?"x":"v")+face.part+":"+face.index:"";
  if(key===hoverKey)return;
  hoverKey=key;dispose(hoverGroup);
  if(face){
@@ -934,7 +936,7 @@ function renderModel(result,refit=false){
   b.oncontextmenu=event=>openFeatureMenu(event,b,f,message);
   b.onpointerenter=()=>{treeHover=f.id;updateFeatureHighlight();};
   b.onpointerleave=()=>{if(treeHover===f.id){treeHover=null;updateFeatureHighlight();}};
-  b.ondblclick=()=>{if(f.type==="sketch")startSketch(f.id);else if(editableVariable(f))openVariable(f);else if(f.plane_type==="offset")openDatumPlane(f.id);else if(f.editable_hole)openHole(f.id);else if(["extrude","revolve","fillet","chamfer"].includes(f.type))openSolid(f.type,f.id);};
+  b.ondblclick=()=>{if(f.type==="sketch")startSketch(f.id);else if(editableVariable(f))openVariable(f);else if(f.plane_type==="offset")openDatumPlane(f.id);else if(f.editable_hole)openHole(f.id);else if(["extrude","revolve","fillet","chamfer","thread"].includes(f.type))openSolid(f.type,f.id);};
   $("features").append(b);
  }
  rollbackBar.setAttribute("aria-valuemax",result.features.length);
@@ -971,11 +973,11 @@ function filterTree(){
  }
 }
 function selectedFeature(){return current?.features.find(x=>x.id===selected);}
-function selectFeature(){const f=selectedFeature();$("feature-actions").hidden=!f;$("edit-sketch").hidden=f?.type!=="sketch";$("edit-plane").hidden=f?.plane_type!=="offset";$("edit-hole").hidden=!f?.editable_hole;$("edit-solid").hidden=!["extrude","revolve","fillet","chamfer"].includes(f?.type);$("suppress").textContent=f?.suppressed?"Восстановить":"Подавить";$("edit").hidden=sketchEditor.active||!(f?.type==="extrude"&&typeof f.depth==="number"&&(f.params?.end||"blind")==="blind")||!!solidKind||editingVariable();if(!$("edit").hidden){const factor=unitFactor(current.units);$("depth").value=Number((f.depth/factor).toFixed(8));$("depth").min=.001/factor;$("quick-depth-label").textContent="Глубина, "+displayUnit(current.units);}drawRegions();updateFeatureHighlight();buttons();}
+function selectFeature(){const f=selectedFeature();$("feature-actions").hidden=!f;$("edit-sketch").hidden=f?.type!=="sketch";$("edit-plane").hidden=f?.plane_type!=="offset";$("edit-hole").hidden=!f?.editable_hole;$("edit-solid").hidden=!["extrude","revolve","fillet","chamfer","thread"].includes(f?.type);$("suppress").textContent=f?.suppressed?"Восстановить":"Подавить";$("edit").hidden=sketchEditor.active||!(f?.type==="extrude"&&typeof f.depth==="number"&&(f.params?.end||"blind")==="blind")||!!solidKind||editingVariable();if(!$("edit").hidden){const factor=unitFactor(current.units);$("depth").value=Number((f.depth/factor).toFixed(8));$("depth").min=.001/factor;$("quick-depth-label").textContent="Глубина, "+displayUnit(current.units);}drawRegions();updateFeatureHighlight();buttons();}
 function buttons(){const active=sketchEditor?.active;
- for(const id of ["new","demo","open","import-font","save","step","stl","rebuild","variable","datum-plane","hole","fit","apply","sketch","extrude","revolve","fillet","chamfer","undo","redo"]){
+ for(const id of ["new","demo","open","import-font","save","step","stl","rebuild","variable","datum-plane","hole","fit","apply","sketch","extrude","revolve","fillet","chamfer","thread","undo","redo"]){
   const needsDoc=!["new","demo","open"].includes(id);
-  $(id).disabled=!ready||busy||!!active||((choosingSketchPlane()||editingVariable())&&["variable","datum-plane","hole","sketch","extrude","revolve","fillet","chamfer"].includes(id))||(needsDoc&&!current)||(id==="undo"&&!current?.undo)||(id==="redo"&&!current?.redo)||(["fillet","chamfer","step","stl"].includes(id)&&!current?.meshes.length)||(["extrude","revolve"].includes(id)&&!current?.features.some(f=>f.type==="sketch")&&!current?.meshes.length);
+  $(id).disabled=!ready||busy||!!active||((choosingSketchPlane()||editingVariable())&&["variable","datum-plane","hole","sketch","extrude","revolve","fillet","chamfer","thread"].includes(id))||(needsDoc&&!current)||(id==="undo"&&!current?.undo)||(id==="redo"&&!current?.redo)||(["fillet","chamfer","thread","step","stl"].includes(id)&&!current?.meshes.length)||(["extrude","revolve"].includes(id)&&!current?.features.some(f=>f.type==="sketch")&&!current?.meshes.length);
  }
  $("system-fonts").disabled=$("import-font").disabled||openingSystemFonts;
  $("main-tools").hidden=!!active;
@@ -1143,6 +1145,7 @@ function fillRegions(){const fid=$("solid-sketch").value,regions=current?.sketch
 }
 function catalogItems(){
  const c=solidContext.catalog,faces=[],edges=[],axis=[],curves=[],targets={up_to_face:[],up_to_part:[],up_to_vertex:[]};
+ const thread=solidKind==="thread",factor=unitFactor(solidContext.units),unit=displayUnit(solidContext.units);
  for(const [fid,s] of Object.entries(c.sketches)){
   const name=current.features.find(f=>f.id===fid)?.name||fid;
   for(const e of s.curves){
@@ -1154,7 +1157,11 @@ function catalogItems(){
  }
  for(const p of c.parts){
   const name=p.name;
-  for(const f of p.faces){const pick={part:p.id,index:f.index},label=name+" · грань "+(f.index+1);if(f.planar)faces.push([pick,label]);targets.up_to_face.push([{kind:"face",...pick},label]);curves.push([{kind:"outline_face",...pick},label+" (контур)"]);}
+  for(const f of p.faces){const pick={part:p.id,index:f.index},label=name+" · грань "+(f.index+1);if(f.planar&&!thread)faces.push([pick,label]);targets.up_to_face.push([{kind:"face",...pick},label]);curves.push([{kind:"outline_face",...pick},label+" (контур)"]);}
+  if(thread)for(const f of p.thread_faces){
+   const diameter=Number((f.diameter/factor).toPrecision(5));
+   faces.push([{part:p.id,index:f.index},name+" · грань "+(f.index+1)+" · ⌀"+diameter+" "+unit]);
+  }
   for(const e of p.edges){const pick={part:p.id,index:e.index},label=name+" · ребро "+(e.index+1);edges.push([pick,label]);curves.push([{kind:"edge",...pick},label]);if(e.axis)axis.push([{kind:"edge",...pick},label]);}
   for(let i=0;i<p.vertices;i++)targets.up_to_vertex.push([{kind:"vertex",part:p.id,index:i},name+" · вершина "+(i+1)]);
   targets.up_to_part.push([{kind:"part",id:p.id},name]);
@@ -1175,13 +1182,17 @@ function solidVisibility(){
  for(const {select,choices} of solidOptions)for(const choice of choices)choice.checked=choice.value===select.value;
  const profile=profileMode(),extr=solidKind==="extrude",rev=solidKind==="revolve",fil=solidKind==="fillet",ch=solidKind==="chamfer",creation=$("solid-creation").value,thin=creation==="thin",surface=creation==="surface",end=$("solid-end").value,end2=$("solid-end2").value,up=end.startsWith("up_to"),up2=end2.startsWith("up_to"),second=extr&&!["symmetric","through"].includes(end)&&$("solid-second").checked,ct=$("solid-chamfer-type").value;
  const vis=(id,on)=>$(id).hidden=!on;
+ const thread=solidKind==="thread",customThread=thread&&$("solid-thread-size").value==="custom";
  for(const id of ["creation","sketch","end"])vis("solid-"+id+"-label",profile);
  vis("solid-regions",profile&&creation==="solid");
- vis("solid-faces-label",profile&&creation==="solid"&&$("solid-faces").options.length>0);
+ vis("solid-faces-label",thread||profile&&creation==="solid"&&$("solid-faces").options.length>0);
+ for(const field of ["size","length-mode","left-hand","clearance"])vis("solid-thread-"+field+"-label",thread);
+ for(const field of ["major","pitch"])vis("solid-thread-"+field+"-label",customThread);
+ vis("solid-thread-length-label",thread&&$("solid-thread-length-mode").value==="length");
  vis("solid-curves-label",profile&&creation!=="solid");
  vis("solid-op-label",profile&&!surface);vis("solid-surface-op-label",profile&&surface);vis("solid-scope-label",profile&&!surface&&$("solid-op").value!=="new");
  vis("solid-separate-label",profile&&creation==="solid"&&$("solid-op").value==="new");vis("solid-separate-colors-label",!$("solid-separate-label").hidden&&$("solid-separate").checked);vis("solid-thin",profile&&thin);vis("solid-thickness2-label",thin&&$("solid-thin-side").value==="two");
- vis("solid-axis-label",rev);vis("solid-axis-std-label",rev);vis("solid-value-row",!profile||(!up&&!["through","full"].includes(end)));
+ vis("solid-axis-label",rev);vis("solid-axis-std-label",rev);vis("solid-value-row",!thread&&(!profile||(!up&&!["through","full"].includes(end))));
  vis("solid-target-label",profile&&up&&end!=="up_to_next");vis("solid-offset-label",profile&&(end==="up_to_face"||(extr&&end==="up_to_vertex")));
  vis("solid-flip-label",(profile&&end!=="symmetric"&&end!=="full")||(ch&&ct!=="equal"));
  vis("solid-both-label",extr&&end==="through");vis("solid-mirror-end-label",rev&&up);
@@ -1189,7 +1200,7 @@ function solidVisibility(){
  vis("solid-angle2-label",rev&&end==="two");vis("solid-draft-label",extr&&!surface&&!up);vis("solid-draft-angle-label",extr&&!surface&&!up&&$("solid-draft").checked);vis("solid-draft2-label",second&&!surface&&$("solid-draft").checked&&!up2&&end2!=="symmetric");vis("solid-draft-angle2-label",!$("solid-draft2-label").hidden&&$("solid-draft2").checked);
  vis("solid-edges-label",fil||ch);vis("solid-variable-label",fil);vis("solid-radius2-label",fil&&$("solid-variable").checked);
  vis("solid-chamfer-type-label",ch);vis("solid-distance2-label",ch&&ct==="two");vis("solid-chamfer-angle-label",ch&&ct==="angle");vis("solid-tangent-label",ch);
- const modes=profile?[...(creation==="solid"?[["profile","Профиль / область / грань"]]:[["curve","Кривая или ребро"]]),...(rev?[["axis","Ось"]]:[]),...(!surface&&$("solid-op").value!=="new"?[["scope","Область объединения"]]:[]),...(up&&end!=="up_to_next"?[["target","Цель первого направления"]]:[]),...(second&&up2&&end2!=="up_to_next"?[["target2","Цель второго направления"]]:[])]:[["edge","Рёбра или грани"]];
+ const modes=thread?[["profile","Цилиндрические грани"]]:profile?[...(creation==="solid"?[["profile","Профиль / область / грань"]]:[["curve","Кривая или ребро"]]),...(rev?[["axis","Ось"]]:[]),...(!surface&&$("solid-op").value!=="new"?[["scope","Область объединения"]]:[]),...(up&&end!=="up_to_next"?[["target","Цель первого направления"]]:[]),...(second&&up2&&end2!=="up_to_next"?[["target2","Цель второго направления"]]:[])]:[["edge","Рёбра или грани"]];
  vis("solid-pick-label",modes.length>1);
  const mode=$("solid-pick").value;options("solid-pick",modes,[mode]);if(!$("solid-pick").value)$("solid-pick").selectedIndex=0;
 }
@@ -1200,7 +1211,7 @@ async function openSolid(kind,id=null){
  if(id){solidOriginal=current;renderModel({...current,meshes:ctx.meshes,sketch_regions:ctx.sketch_regions,sketch_curves:ctx.sketch_curves,parts:ctx.catalog.parts});}
  solidKind=kind;$("solid-pick").replaceChildren();$("edit").hidden=true;solidProfiles=new Map();solidTargetSelections.clear();$("solid-regions").dataset.sketch="";
  updateFeatureHighlight();
- const title={extrude:"Выдавливание",revolve:"Вращение",fillet:"Скругление",chamfer:"Фаска"}[kind];
+ const title={extrude:"Выдавливание",revolve:"Вращение",fillet:"Скругление",chamfer:"Фаска",thread:"Резьба"}[kind];
  $("solid-dialog").dataset.kind=kind;
  const chamfer=kind==="chamfer";
  $(chamfer?"solid-chamfer-angle-label":"solid-offset-label").after($("solid-flip-label"));
@@ -1210,6 +1221,12 @@ async function openSolid(kind,id=null){
  $("solid-name").placeholder=title;
  const profile=profileMode(),p=ctx.params||ctx.defaults||{},saved=ctx.picks||{},cat=catalogItems(),c=ctx.catalog;
  const factor=unitFactor(ctx.units);const put=(id,value)=>$(id).value=String(typeof value==="number"&&$(id).matches("input[inputmode=decimal]")&&!id.includes("angle")&&!(id==="solid-value"&&kind==="revolve")?Number((value/factor).toFixed(8)):value),check=(id,value)=>$(id).checked=!!value;
+ $("solid-faces-title").textContent=kind==="thread"?"Цилиндрические грани отверстий или валов":"Грани профиля";
+ if(kind==="thread"){
+  options("solid-thread-size",[["auto","По диаметру грани"],...ctx.thread_sizes.map(size=>[size,size]),["custom","Заданный диаметр и шаг"]],[p.size??"auto"]);
+  for(const [field,value] of Object.entries({major:p.major??6,pitch:p.pitch??1,length:p.length??10,"length-mode":p.length_mode??"full",clearance:p.clearance??0}))put("solid-thread-"+field,value);
+  check("solid-thread-left-hand",p.left_hand);
+ }
  const sketches=Object.keys(c.sketches);
  options("solid-sketch",[["","— Нет —"],...sketches.map(fid=>[fid,current.features.find(f=>f.id===fid)?.name||fid])]);
  const fid=saved.profiles?.[0]?.sketch||saved.curves?.find(r=>r.sketch)?.sketch||(sketches.includes(selected)?selected:sketches.at(-1))||"";
@@ -1237,7 +1254,7 @@ async function openSolid(kind,id=null){
  $("solid-profile-notice").textContent="";
  $("solid-missing").hidden=!saved.missing?.length;
  $("solid-replace-missing").checked=false;
- $("solid-apply").disabled=!!saved.missing?.length;
+ $("solid-apply").disabled=kind==="thread"||!!saved.missing?.length;
  const labels={region:"область",face:"грань",curve:"кривая",edge:"ребро","merge scope":"область объединения",axis:"ось",target:"первая цель",target2:"вторая цель","profile origin":"исходный профиль"};
  $("solid-missing-list").textContent=saved.missing?.length?"Утрачены ссылки: "+saved.missing.map(k=>labels[k]||k).join(", ")+". Выберите нужную геометрию заново.":"";
  syncSolidHighlights();buttons();schedulePreview();
@@ -1318,6 +1335,10 @@ function moveSolidProfiles(next){
 }
 function solidArgs(){
  saveRegionChecks();const num=id=>{const input=$("solid-"+id);return input.closest("[hidden]")?(solidDefaults.get(input.id)||input.value.trim()):input.value.trim();},checked=id=>$("solid-"+id).checked,choice=id=>$("solid-"+id).value,axis=choice("axis-std"),creation=choice("creation");
+ if(solidKind==="thread")return {id:solidEdit,kind:solidKind,name:$("solid-name").value,
+  faces:vals("solid-faces"),size:choice("thread-size"),major:num("thread-major"),pitch:num("thread-pitch"),
+  length_mode:choice("thread-length-mode"),length:num("thread-length"),clearance:num("thread-clearance"),
+  left_hand:checked("thread-left-hand"),new_variables:solidVars,replace_missing:checked("replace-missing")};
  return {id:solidEdit,kind:solidKind,name:$("solid-name").value,auto_op:solidAutoOp,auto_direction:solidAutoDirection&&!solidDrag,new_variables:solidVars,diagnostic:true,replace_missing:$("solid-replace-missing").checked,value:num("value"),sketch:choice("sketch"),profiles:[...solidProfiles].flatMap(([sketch,ids])=>ids.map(index=>({sketch,index}))),
  faces:vals("solid-faces"),curves:creation==="solid"?[]:solidCurveRefs(),operation:choice("op"),creation,surface_op:choice("surface-op"),scope:vals("solid-scope"),separate:checked("separate"),separate_colors:checked("separate-colors"),axis:["X","Y","Z"].includes(axis)?axis:val("solid-axis"),flip:checked("flip"),end:choice("end"),end2:choice("end2"),second:checked("second"),both:checked("both"),mirror_end:checked("mirror-end"),target:val("solid-target"),target2:val("solid-target2"),offset:num("offset"),offset2:num("offset2"),depth2:num("depth2"),angle2:num("angle2"),thickness:num("thickness"),thickness2:num("thickness2"),thin_side:choice("thin-side"),draft:checked("draft")&&!$("solid-draft-label").hidden,draft2:checked("draft2")&&!$("solid-draft2-label").hidden,draft_angle:num("draft-angle"),draft_angle2:num("draft-angle2"),edges:vals("solid-edges").map(({path,...pick})=>pick),variable:checked("variable"),radius2:num("radius2"),chamfer_type:choice("chamfer-type"),distance2:num("distance2"),chamfer_angle:num("chamfer-angle"),tangent:checked("tangent")};
 }
@@ -1338,9 +1359,9 @@ function nearOutline(vertices,x,y){
 function drawSolidSelection(){
  const visible=id=>!$(id).closest("[hidden]");
  const mode=$("solid-pick").value;
- const faces=profileMode()&&visible("solid-faces")?vals("solid-faces"):[];
+ const faces=visible("solid-faces")?vals("solid-faces"):[];
  const curves=profileMode()&&visible("solid-curves")?vals("solid-curves"):[];
- const edges=profileMode()?curves.filter(r=>r.kind==="edge"):vals("solid-edges");
+ const edges=profileMode()?curves.filter(r=>r.kind==="edge"):visible("solid-edges")?vals("solid-edges"):[];
  const parts=new Set(mode==="scope"&&visible("solid-scope")?vals("solid-scope"):[]);
  const half=span*.24;
  for(const ref of curves){
@@ -1373,7 +1394,7 @@ function drawSolidSelection(){
 }
 function syncSolidHighlights(){
  if(!solidKind)return;
- if(!profileMode()){
+ if(!profileMode()&&solidKind!=="thread"){
   edgePicks=vals("solid-edges");facePick=null;
   const selected=[...$("solid-edges").selectedOptions];
   const rows=selected.map(option=>{
@@ -1394,7 +1415,7 @@ function syncSolidHighlights(){
   }
   $("solid-edge-picks").replaceChildren(...rows);
  }
- else {facePick=vals("solid-faces")[0]||null;edgePicks=vals("solid-curves").filter(r=>r.kind==="edge");}
+ else {facePick=vals("solid-faces")[0]||null;edgePicks=profileMode()?vals("solid-curves").filter(r=>r.kind==="edge"):[];}
  updateSelection();drawRegions();
 }
 const svgNS="http://www.w3.org/2000/svg";
@@ -1473,7 +1494,7 @@ for(const input of $("solid-dialog").querySelectorAll("input[inputmode=decimal]"
   if(e.key==="Enter"&&solidVarOffer?.input===input){e.preventDefault();$("solid-new-variable").click();}
  });
 }
-function clearPreview(){solidArrows=[];solidDrag=null;drawSolidArrows();clearTimeout(previewTimer);previewVersion++;previewQueued=false;dispose(previewGroup);group.visible=true;delete document.body.dataset.previewVolume;delete document.body.dataset.previewArea;$("preview-error").hidden=true;invalidate();}
+function clearPreview(){solidArrows=[];solidDrag=null;drawSolidArrows();clearTimeout(previewTimer);previewVersion++;previewQueued=false;dispose(previewGroup);group.visible=highlight.visible=hoverGroup.visible=true;delete document.body.dataset.previewVolume;delete document.body.dataset.previewArea;$("preview-error").hidden=true;invalidate();}
 function closeSolid(){
  closeSolidCompletion();clearPreview();clearModelHover();
  const original=solidOriginal,wasOpen=!!solidKind;
@@ -1482,7 +1503,11 @@ function closeSolid(){
  if(original)renderModel(original);else{updateSelection();drawRegions();updateFeatureHighlight();}
  buttons();
 }
-function schedulePreview(){if(!solidKind||$("solid-dialog").hidden||busy)return;clearTimeout(previewTimer);previewVersion++;previewQueued=true;previewTimer=setTimeout(renderPreview,120);}
+function schedulePreview(){
+ if(!solidKind||$("solid-dialog").hidden||busy)return;
+ if(solidKind==="thread"){$("solid-apply").disabled=true;clearPreview();}
+ clearTimeout(previewTimer);previewVersion++;previewQueued=true;previewTimer=setTimeout(renderPreview,120);
+}
 function showSolidPreview(result){
  for(const m of result.meshes){
   const g=lineGeometry(m.vertices);g.setIndex(m.triangles);
@@ -1504,7 +1529,8 @@ async function renderPreview(){
  if(previewInFlight||!previewQueued||!solidKind||busy)return;
  previewQueued=false;const version=previewVersion,args=solidArgs();
  if(!$("solid-missing").hidden&&!args.replace_missing){clearPreview();return;}
- if(!args.value||(["fillet","chamfer"].includes(args.kind)?!args.edges.length:!args.profiles.length&&!args.faces.length&&!args.curves.length)){clearPreview();return;}
+ const thread=args.kind==="thread";
+ if(thread?!args.faces.length:!args.value||(["fillet","chamfer"].includes(args.kind)?!args.edges.length:!args.profiles.length&&!args.faces.length&&!args.curves.length)){clearPreview();return;}
  previewInFlight=true;
  try{
   const result=await call("solid_preview",{...args,preview_token:version});
@@ -1525,6 +1551,7 @@ async function renderPreview(){
   }
   if(args.kind==="fillet"||args.kind==="chamfer")previewGeometry={token:version,edges:[],meshes:[]};
   showSolidPreview(result);
+  if(thread){highlight.visible=hoverGroup.visible=false;$("solid-apply").disabled=false;}
  }catch(e){if(version===previewVersion&&solidKind&&!busy){dispose(previewGroup);group.visible=true;delete document.body.dataset.previewVolume;$("preview-error").textContent=e.message;$("preview-error").hidden=false;invalidate();}}
  finally{previewInFlight=false;if(previewQueued&&solidKind&&!busy)renderPreview();}
 }
@@ -1637,7 +1664,10 @@ for(const [id,mode] of Object.entries({"solid-faces":"profile","solid-curves":"c
  }
 });
 $("solid-dialog").addEventListener("input",schedulePreview);
-$("solid-dialog").addEventListener("change",()=>{saveRegionChecks();solidVisibility();syncSolidHighlights();schedulePreview();});
+$("solid-dialog").addEventListener("change",event=>{
+ saveRegionChecks();solidVisibility();syncSolidHighlights();
+ if(solidKind!=="thread"||!event.target.matches("input[type=text]"))schedulePreview();
+});
 $("solid-cancel").onclick=closeSolid;
 $("solid-axis-clear").onclick=()=>{
  const axis=$("solid-axis");
@@ -1659,7 +1689,7 @@ $("solid-replace-missing").onchange=()=>{
   $(mode==="target"?"solid-target":"solid-target2").focus();
   syncSolidHighlights();
  }
- $("solid-apply").disabled=!replacing;schedulePreview();
+ $("solid-apply").disabled=solidKind==="thread"||!replacing;schedulePreview();
 };
 let repeatSolid=false;
 $("solid-dialog").addEventListener("keydown",e=>{
@@ -1824,7 +1854,7 @@ systemFontDialog.addEventListener("close",()=>{systemFontSession=null;systemFont
 $("save").onclick=()=>run("save");$("step").onclick=()=>run("export",{format:"step"});$("stl").onclick=()=>run("export",{format:"stl"});$("rebuild").onclick=()=>run("rebuild");$("fit").onclick=fit;
 $("edit").onsubmit=e=>{e.preventDefault();run("depth",{id:selected,value:Number($("depth").value)*unitFactor(current.units)});};
 $("sketch").onclick=()=>startSketch();$("sketch-plane-cancel").onclick=closeSketchPlanePrompt;$("edit-sketch").onclick=()=>startSketch(selected);$("edit-solid").onclick=()=>{const f=selectedFeature();if(f)openSolid(f.type,f.id);};
-for(const kind of ["extrude","revolve","fillet","chamfer"])$(kind).onclick=()=>openSolid(kind);
+for(const kind of ["extrude","revolve","fillet","chamfer","thread"])$(kind).onclick=()=>openSolid(kind);
 $("close-edit").onclick=()=>{$("edit").hidden=true;};$("feature-filter").oninput=filterTree;for(const b of document.querySelectorAll("[data-plane]"))b.onclick=()=>{
  if(busy||sketchEditor.active)return;
  const plane=b.dataset.plane;
