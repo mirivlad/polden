@@ -6,7 +6,7 @@ main() {
     bind="${POLDEN_BIND:-127.0.0.1}"
     port="${POLDEN_PORT:-8086}"
     name="${POLDEN_CONTAINER:-polden}"
-    image="${POLDEN_IMAGE:-ghcr.io/mirivlad/polden:v0.1.0}"
+    image="${POLDEN_IMAGE:-ghcr.io/mirivlad/polden:v0.2.0}"
     backup="$name-update-backup"
 
     if [[ ! "$port" =~ ^[0-9]{1,5}$ ]] || (( 10#$port < 1 || 10#$port > 65535 )); then
