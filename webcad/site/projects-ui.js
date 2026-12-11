@@ -1,8 +1,11 @@
+import {setupProjectSharing} from "./project-sharing.js";
+
 export function setupProjects({saveModel, openModel, clearAccountModel, modelName, accountChanged, associateDraft, canOpen}) {
  const $=id=>document.getElementById("projects-"+id);
  const button=$("menu"),dialog=$("dialog");
  const folders=$("folders"),projectList=$("list"),versionList=$("versions");
- let projects=[],busy=false;
+ const sharedFolder="shared";
+ let projects=[],visibleFolders=[],busy=false;
  let accountsEnabled=false,accountState=null,ownerID="",users=[];
  const english=navigator.language.toLowerCase().startsWith("en");
  const tr=(ru,en)=>english?en:ru;
@@ -21,9 +24,12 @@ export function setupProjects({saveModel, openModel, clearAccountModel, modelNam
  }
  takeLink();
  window.addEventListener("hashchange",()=>{
-  if(!takeLink()||!accountsEnabled)return;
-  if(dialog.open)render();
-  else button.click();
+  const accountLink=takeLink(),publicLink=sharing.readHash();
+  if(!accountsEnabled)return;
+  if(dialog.open){
+   render();
+   if(publicLink)perform(sharing.loadPublic);
+  }else if(accountLink||publicLink)button.click();
  });
 
  async function api(path,options={}){
@@ -54,7 +60,8 @@ export function setupProjects({saveModel, openModel, clearAccountModel, modelNam
  }
  function currentProject(){return projects.find(project=>project.id===projectList.value);}
  function clearProjects(){
-  projects=[];users=[];
+  projects=[];users=[];visibleFolders=[];
+  sharing.reset();
   selectOptions(folders,[],"Выберите папку");
   selectOptions(projectList,[],"Проект");
   selectOptions(versionList,[],"Версия");
@@ -90,16 +97,17 @@ export function setupProjects({saveModel, openModel, clearAccountModel, modelNam
  function render(){
   for(const control of dialog.querySelectorAll("button,input,select"))control.disabled=busy;
   renderAccount();
+  sharing.render(busy);
   if(busy)return;
-  const project=currentProject(),readable=project&&!project.deleted;
+  const project=currentProject(),readable=project&&!project.deleted,shared=!!project?.role;
   folders.disabled=folders.options.length<=1;
   projectList.disabled=!folders.value||!projects.length;
   versionList.disabled=!readable||versionList.options.length<=1;
-  $("create").disabled=!folders.value;
+  $("create").disabled=!folders.value||folders.value===sharedFolder;
   for(const action of ["open-version","download"])$(action).disabled=!readable||!versionList.value;
-  $("save-version").disabled=!readable;
-  $("delete").hidden=!readable;
-  $("restore").hidden=!project?.deleted;
+  $("save-version").disabled=!readable||project.role==="reader";
+  $("delete").hidden=!readable||shared;
+  $("restore").hidden=shared||!project?.deleted;
  }
  async function perform(action){
   if(busy)return;
@@ -118,16 +126,41 @@ export function setupProjects({saveModel, openModel, clearAccountModel, modelNam
   selectOptions(versionList,choices,"Версия",choices[0]?.[0]);
  }
  async function refreshProjects(preferred=projectList.value){
-  projects=folders.value?await query(`/folders/${folders.value}/projects`):[];
-  selectOptions(projectList,projects.map(project=>[project.id,project.deleted?`${project.name} · в корзине`:project.name]),"Проект",preferred);
+  projects=folders.value===sharedFolder?await query("/shared"):folders.value?await query(`/folders/${folders.value}/projects`):[];
+  selectOptions(projectList,projects.map(project=>[project.id,project.name+
+   (project.deleted?" · в корзине":project.role==="reader"?tr(" · читатель"," · reader"):project.role==="editor"?tr(" · редактор"," · editor"):"")]),"Проект",preferred);
   await refreshVersions();
  }
  async function refreshFolders(preferred=folders.value){
-  const list=await query("/folders");
-  selectOptions(folders,list.map(folder=>[folder.id,folder.name]),"Выберите папку",preferred||list[0]?.id);
+  visibleFolders=await query("/folders");
+  const choices=visibleFolders.map(folder=>[folder.id,folder.name]);
+  if(accountsEnabled)choices.push([sharedFolder,tr("Доступные мне проекты","Shared with me")]);
+  selectOptions(folders,choices,"Выберите папку",preferred||choices[0]?.[0]);
   await refreshProjects();
  }
  function versionPath(){return `/projects/${projectList.value}/versions/${versionList.value}`;}
+ async function downloadModel(response,name){
+  const url=URL.createObjectURL(await response.blob()),link=document.createElement("a");
+  link.href=url;link.download=name+".fshape";link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),2000);
+ }
+ const sharing=setupProjectSharing({
+  api,query,perform,downloadModel,english,
+  enabled:()=>accountsEnabled,
+  signedIn:()=>accountsEnabled&&!!accountState?.user,
+  selected:()=>({project:currentProject(),revision:versionList.value}),
+  folders:()=>visibleFolders,
+  openModel:async content=>{
+   if(await openModel(content,false))dialog.close();
+   else throw Error(tr("Не удалось открыть опубликованную версию.","Couldn't open the published version."));
+  },
+  copySaved:async(folder,copied)=>{
+   await refreshFolders(folder);
+   await refreshProjects(copied.id);
+   $("message").textContent=tr("Копия сохранена.","Copy saved.");
+  }
+ });
+ sharing.readHash();
  async function refreshAccount(){
   if(accountsEnabled){
    const state=await query("/account/status");
@@ -159,13 +192,14 @@ export function setupProjects({saveModel, openModel, clearAccountModel, modelNam
   $("message").textContent="";
   $("project-name").value=modelName();
   dialog.showModal();render();
-  perform(refreshAccount);
+  perform(async()=>{await refreshAccount();await sharing.loadPublic();});
  };
  $("close").onclick=()=>dialog.close();
  dialog.oncancel=event=>{if(busy)event.preventDefault();};
  dialog.addEventListener("close",()=>{
   $("password").value="";$("new-password").value="";$("link").value="";
   $("link-field").hidden=true;$("admin").hidden=true;
+  sharing.reset();
  });
  $("login").onsubmit=event=>{
   event.preventDefault();
@@ -246,7 +280,7 @@ export function setupProjects({saveModel, openModel, clearAccountModel, modelNam
   event.preventDefault();
   perform(async()=>{
    const name=$("project-name").value.trim();
-   if(!name||!folders.value)return;
+   if(!name||!folders.value||folders.value===sharedFolder)return;
    const content=await saveModel();
    const project=await query(`/folders/${folders.value}/projects?name=${encodeURIComponent(name)}`,{method:"POST",body:content});
    await associateDraft(project.id,project.latest,content,name);
@@ -263,15 +297,12 @@ export function setupProjects({saveModel, openModel, clearAccountModel, modelNam
  });
  $("open-version").onclick=()=>perform(async()=>{
   const response=await api(versionPath());
-  const binding={project:projectList.value,base:Number(versionList.value)};
+  const binding=currentProject().role==="reader"?null:{project:projectList.value,base:Number(versionList.value)};
   if(await openModel(await response.text(),accountsEnabled,binding))dialog.close();
   else throw Error("Не удалось открыть выбранную версию.");
  });
  $("download").onclick=()=>perform(async()=>{
-  const response=await api(versionPath()),url=URL.createObjectURL(await response.blob());
-  const link=document.createElement("a");
-  link.href=url;link.download=currentProject().name+".fshape";link.click();
-  setTimeout(()=>URL.revokeObjectURL(url),2000);
+  await downloadModel(await api(versionPath()),currentProject().name);
  });
  $("delete").onclick=()=>perform(async()=>{
   await api(`/projects/${projectList.value}`,{method:"DELETE"});
@@ -287,7 +318,7 @@ export function setupProjects({saveModel, openModel, clearAccountModel, modelNam
    .then(status=>{
     button.hidden=!status?.projects;
     accountsEnabled=!!status?.accounts;
-    if(accountsEnabled&&linkPurpose&&!dialog.open)button.click();
+    if(accountsEnabled&&(linkPurpose||sharing.readHash())&&!dialog.open)button.click();
    })
    .catch(()=>{});
  }
