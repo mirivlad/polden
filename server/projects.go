@@ -56,15 +56,25 @@ func (a projectAPI) routes(c config, protect func(http.Handler) http.Handler) ht
 	mux.HandleFunc("POST /api/v1/projects/{project}/restore", a.restoreProject)
 	var projects http.Handler = mux
 	if protect != nil {
+		mux.HandleFunc("GET /api/v1/shared", a.listShared)
+		mux.HandleFunc("GET /api/v1/projects/{project}/sharing", a.sharing)
+		mux.HandleFunc("PUT /api/v1/projects/{project}/members", a.grant)
+		mux.HandleFunc("DELETE /api/v1/projects/{project}/members/{account}", a.revoke)
+		mux.HandleFunc("PUT /api/v1/projects/{project}/publication/{revision}", a.publish)
+		mux.HandleFunc("DELETE /api/v1/projects/{project}/publication", a.unpublish)
 		projects = protect(projects)
 	}
+	return projectOrigin(c, projects)
+}
+
+func projectOrigin(c config, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if !ownerOrigin(c, r) {
 			replyError(w, http.StatusForbidden, "Use the configured Polden address")
 			return
 		}
-		projects.ServeHTTP(w, r)
+		next.ServeHTTP(w, r)
 	})
 }
 
@@ -224,6 +234,10 @@ func (a projectAPI) readVersion(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
+	sendModel(w, name, data)
+}
+
+func sendModel(w http.ResponseWriter, name string, data []byte) {
 	filename := strings.NewReplacer("/", "_", "\\", "_").Replace(name) + ".fshape"
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filename}))

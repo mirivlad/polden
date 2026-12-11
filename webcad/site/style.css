@@ -167,6 +167,9 @@
 #projects-new-project{border-top:1px solid var(--border);padding-top:10px}
 #projects-message{margin:8px 0 0;color:#354c6a}
 #projects-message:empty{display:none}
+#projects-public,#projects-sharing{display:grid;gap:8px;border:1px solid var(--border);border-radius:4px;padding:8px}
+#projects-public{margin:0 0 10px}
+#projects-public h3{margin:0;font-size:14px;overflow-wrap:anywhere}
 #draft-dialog{width:min(460px,calc(100vw - 24px));border:1px solid var(--border);border-radius:6px;padding:14px;color:var(--ink)}
 #draft-dialog::backdrop{background:#26314028}
 #draft-dialog header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}

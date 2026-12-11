@@ -146,6 +146,79 @@ async function selectProject(page,id){
  await projectsList.locator(`option[value="${id}"]`).waitFor({state:"attached"});
  await projectsList.selectOption(id);
 }
+async function sharedProject(page,id){
+ await projects(page);
+ await el(page,"folders").selectOption("shared");
+ await selectProject(page,id);
+}
+async function verifySharing(owner,recipient,id){
+ const email="second@example.test";
+ await owner.bringToFront();
+ await selectProject(owner,id);
+ await el(owner,"sharing-open").click();
+ await el(owner,"sharing").waitFor();
+ await el(owner,"share-email").fill(email);
+ await el(owner,"grant").locator("button").click();
+ const member=el(owner,"members").locator("option").filter({hasText:email});
+ await member.filter({hasText:"читатель"}).waitFor({state:"attached"});
+ await recipient.bringToFront();
+ await sharedProject(recipient,id);
+ assert(await el(recipient,"save-version").isDisabled());
+ assert(await el(recipient,"sharing-open").isHidden());
+ await el(recipient,"open-version").click();await volume(recipient,24000);
+
+ await owner.bringToFront();
+ await el(owner,"members").selectOption(await member.getAttribute("value"));
+ await el(owner,"share-role").selectOption("editor");
+ await el(owner,"grant").locator("button").click();
+ await member.filter({hasText:"редактор"}).waitFor({state:"attached"});
+ await recipient.bringToFront();
+ await sharedProject(recipient,id);
+ await el(recipient,"open-version").click();await volume(recipient,24000);
+ await editDepth(recipient,24);
+ await sharedProject(recipient,id);
+ await el(recipient,"save-version").click();
+ await recipient.getByText("Новая версия сохранена.",{exact:true}).waitFor();
+ await owner.bringToFront();
+ await el(owner,"members").selectOption(await member.getAttribute("value"));
+ await el(owner,"revoke").click();await member.waitFor({state:"detached"});
+ assert.equal(await recipient.evaluate(id=>fetch(`/api/v1/projects/${id}/versions/4`).then(r=>r.status),id),404);
+ await recipient.close();
+
+ await el(owner,"versions").selectOption("1");
+ await el(owner,"publish").click();
+ await el(owner,"public-link").waitFor();
+ const url=await el(owner,"public-link").inputValue();
+ assert(url.startsWith(origin+"/#public-project="));
+ const visitor=await pageAt(url);
+ await el(visitor,"public-open").click();await volume(visitor,12000);
+ await projects(visitor);
+ await login(visitor,email);
+ await el(visitor,"folder-name").fill("Копии");
+ await el(visitor,"create-folder").click();
+ const option=el(visitor,"public-folder").locator("option").filter({hasText:"Копии"});
+ await option.waitFor({state:"attached"});
+ await el(visitor,"public-folder").selectOption(await option.getAttribute("value"));
+ await el(visitor,"public-copy").locator("button").click();
+ await visitor.getByText("Копия сохранена.",{exact:true}).waitFor();
+ const copyID=await el(visitor,"list").inputValue();
+ assert(copyID&&copyID!==id);
+ assert.equal(await el(visitor,"versions").locator("option").count(),2);
+ await el(visitor,"open-version").click();await volume(visitor,12000);
+ const visitorContext=visitor.context();
+ await visitor.close();
+
+ await owner.bringToFront();
+ await el(owner,"unpublish").click();
+ await el(owner,"public-link-field").waitFor({state:"hidden"});
+ const oldToken=new URLSearchParams(new URL(url).hash.slice(1)).get("public-project");
+ assert.equal((await visitorContext.request.get(`${origin}/api/v1/public/${oldToken}/file`)).status(),404);
+ await selectProject(owner,id);
+ await el(owner,"open-version").click();await volume(owner,28800);
+ assert.equal((await visitorContext.request.get(`${origin}/api/v1/projects/${copyID}/versions/1`)).status(),200);
+ await visitorContext.close();
+ console.log(`PASS ${engine} grants reader and editor access, revokes it, and copies a fixed public revision without changing the source`);
+}
 async function credentials(page,email,password=secret){
  await el(page,"email").fill(email);
  await el(page,"password").fill(password);
@@ -181,7 +254,7 @@ try{
    "--ignore-certificate-errors-spki-list="+certPin]});
  const shared=newVolume();
  await start(shared,"open");
- const first=await pageAt(),second=await pageAt(),admin=await pageAt();
+ const first=await pageAt();
  await projects(first);await register(first,"first@example.test");await login(first,"first@example.test");
  await el(first,"close").click();await menu(first,"demo");
  await volume(first,12000);
@@ -222,11 +295,10 @@ try{
  assert.equal(await el(first,"versions").inputValue(),"2");
  assert.match(await el(first,"versions").locator('option[value="3"]').textContent(),/конфликт/);
  await el(first,"versions").selectOption("3");await el(first,"open-version").click();await volume(first,18000);
+ const second=await pageAt(),secondContext=second.context();
  await projects(second);await register(second,"second@example.test");await login(second,"second@example.test");
- await projects(admin);await login(admin,administrator);
- for(const visitor of [second,admin]){
-  assert.equal(await visitor.evaluate(id=>fetch(`/api/v1/projects/${id}/versions/1`).then(r=>r.status),id),404);
- }
+ assert.equal((await secondContext.request.get(`${origin}/api/v1/projects/${id}/versions/1`)).status(),404);
+ await verifySharing(first,second,id);
  await projects(first);await logout(first);await login(first,"second@example.test");
  await el(first,"close").click();await drafts(first);
  assert.equal(await first.locator("#draft-select option").count(),1);
@@ -249,32 +321,36 @@ try{
  await el(first,"list").locator("option").filter({hasText:"Личная модель"}).waitFor({state:"attached"});
  await el(first,"list").selectOption(id);
  await el(first,"open-version").click();await el(first,"dialog").waitFor({state:"hidden"});
- await volume(first,24000);
+ await volume(first,28800);
  await projects(first);await logout(first);await first.waitForFunction(()=>Number(document.body.dataset.volume)===0);
  assert.equal(await el(first,"project-name").inputValue(),"");
  assert(await el(first,"register").isHidden());
+ const admin=await pageAt();
+ await projects(admin);await login(admin,administrator);
+ assert.equal((await admin.context().request.get(`${origin}/api/v1/projects/${id}/versions/1`)).status(),404);
  await el(admin,"manage").click();await el(admin,"admin").waitFor();
  const secondAccount=el(admin,"users").locator("option").filter({hasText:"second@example.test"});
  await el(admin,"users").selectOption(await secondAccount.getAttribute("value"));
  await admin.locator('[data-account-action="block"]').click();
  await secondAccount.filter({hasText:"заблокирован"}).waitFor({state:"attached"});
- assert.equal(await second.evaluate(()=>fetch("/api/v1/folders").then(r=>r.status)),401);
+ assert.equal((await secondContext.request.get(origin+"/api/v1/folders")).status(),401);
  await admin.locator('[data-account-action="unblock"]').click();
  await secondAccount.filter({hasText:"заблокирован"}).waitFor({state:"detached"});
- assert.equal(await second.evaluate(()=>fetch("/api/v1/folders").then(r=>r.status)),401);
- await second.context().close();
+ assert.equal((await secondContext.request.get(origin+"/api/v1/folders")).status(),401);
+ await secondContext.close();
  await el(admin,"invite-email").fill("invited@example.test");
  await el(admin,"invite").locator("button").click();
  await el(admin,"link").waitFor();
  const invitation=await el(admin,"link").inputValue();
  assert(invitation.startsWith(origin+"/#account-reset="));
+ await admin.context().close();
  await visitLink(first,invitation);
  await el(first,"new-password").fill(secret);
  await el(first,"apply-link").click();
  await first.getByText(/Готово/).waitFor();
  await login(first,"invited@example.test");
  await first.screenshot({path:"polden-accounts-closed.png"});
- await first.context().close();await admin.context().close();
+ await first.context().close();
  console.log(`PASS ${engine} open, closed, private workspace, persistent session, invitation and local export offline`);
  stop();
  assert.throws(()=>docker(["run","--rm","-v",shared+":/data","-e","POLDEN_DATA_DIR=/data","-e","REGISTRATION_MODE=disabled",

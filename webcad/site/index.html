@@ -108,6 +108,18 @@
    <label id="projects-link-field" hidden><span data-en="Single-use link">Одноразовая ссылка</span><input id="projects-link" readonly></label>
   </section>
  </section>
+ <section id="projects-public" hidden>
+  <h3 id="projects-public-name"></h3>
+  <div class="projects-actions">
+   <button type="button" id="projects-public-open" data-en="Open published version">Открыть опубликованную версию</button>
+   <button type="button" id="projects-public-download" data-en="Download .fshape">Скачать .fshape</button>
+   <button type="button" id="projects-public-close" data-en="Close publication">Закрыть публикацию</button>
+  </div>
+  <form id="projects-public-copy" hidden>
+   <label><span data-en="Destination folder">Папка для копии</span><select id="projects-public-folder" required></select></label>
+   <button type="submit" data-en="Copy to my projects">Копировать в мои проекты</button>
+  </form>
+ </section>
  <div id="projects-workspace">
   <form id="projects-new-folder">
    <label>Новая папка<input id="projects-folder-name" maxlength="128" required></label>
@@ -122,7 +134,24 @@
    <button type="button" id="projects-save-version">Сохранить новую версию</button>
    <button type="button" id="projects-delete">В корзину</button>
    <button type="button" id="projects-restore" hidden>Восстановить</button>
+   <button type="button" id="projects-sharing-open" hidden>Поделиться…</button>
   </div>
+  <section id="projects-sharing" hidden>
+   <form id="projects-grant">
+    <label><span data-en="Account email">Email аккаунта</span><input id="projects-share-email" type="email" required maxlength="254"></label>
+    <label><span data-en="Role">Роль</span><select id="projects-share-role"><option value="reader" data-en="Reader">Читатель</option><option value="editor" data-en="Editor">Редактор</option></select></label>
+    <button type="submit" data-en="Save access">Сохранить доступ</button>
+   </form>
+   <div class="projects-actions">
+    <label><span data-en="Who has access">У кого есть доступ</span><select id="projects-members"></select></label>
+    <button type="button" id="projects-revoke" data-en="Revoke access">Отозвать доступ</button>
+   </div>
+   <div class="projects-actions">
+    <button type="button" id="projects-publish" data-en="Publish selected version">Опубликовать выбранную версию</button>
+    <button type="button" id="projects-unpublish" data-en="Unpublish">Снять публикацию</button>
+   </div>
+   <label id="projects-public-link-field" hidden><span data-en="Public link">Публичная ссылка</span><input id="projects-public-link" readonly></label>
+  </section>
   <form id="projects-new-project">
    <label>Название нового проекта<input id="projects-project-name" maxlength="128" required></label>
    <button type="submit" id="projects-create">Сохранить текущую модель</button>

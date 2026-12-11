@@ -128,6 +128,7 @@ func handler(c config, s *store, assets fs.FS) http.Handler {
 		if c.accounts.mode != "" {
 			auth := newAccountAPI(c, s)
 			mux.Handle("/api/v1/account/", auth.routes())
+			mux.Handle("/api/v1/public/", projects.publicRoutes(c, auth.projectScope))
 			mux.Handle("/api/v1/", projects.routes(c, auth.projectScope))
 		} else {
 			mux.Handle("/api/v1/", projects.routes(c, nil))

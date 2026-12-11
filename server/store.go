@@ -18,7 +18,7 @@ import (
 
 const databaseName = "polden.sqlite"
 const applicationID = 0x504f4c44 // POLD
-const schemaVersion = 6
+const schemaVersion = 7
 const localProjectOwner = ""
 
 //go:embed migrations/001_projects.sql
@@ -39,7 +39,10 @@ var versionSyncMigration string
 //go:embed migrations/006_installation_identity.sql
 var installationMigration string
 
-var migrations = [schemaVersion]string{projectsMigration, projectOwnersMigration, accountsMigration, accountAccessMigration, versionSyncMigration, installationMigration}
+//go:embed migrations/007_project_sharing.sql
+var sharingMigration string
+
+var migrations = [schemaVersion]string{projectsMigration, projectOwnersMigration, accountsMigration, accountAccessMigration, versionSyncMigration, installationMigration, sharingMigration}
 
 var errSyncBaseMissing = errors.New("base revision is unavailable")
 var errSyncKeyReused = errors.New("sync key already used for a different version")
@@ -258,7 +261,8 @@ func (s *store) appendVersion(ctx context.Context, ownerID, projectID string, co
 	if err := tx.QueryRowContext(ctx, `SELECT p.latest,
 		(SELECT max(v.revision) + 1 FROM versions v WHERE v.project_id = p.id)
 		FROM projects p JOIN folders f ON f.id = p.folder_id
-		WHERE p.id = ? AND p.deleted = 0 AND f.owner_id = ?`, projectID, ownerID).Scan(&latest, &next); err != nil {
+		LEFT JOIN project_members m ON m.project_id = p.id AND m.account_id = ? AND m.role = 'editor'
+		WHERE p.id = ? AND p.deleted = 0 AND (f.owner_id = ? OR m.account_id IS NOT NULL)`, ownerID, projectID, ownerID).Scan(&latest, &next); err != nil {
 		return version{}, err
 	}
 	metadata := version{Revision: next, BaseRevision: latest}
@@ -311,8 +315,9 @@ func addVersion(ctx context.Context, tx *sql.Tx, id string, v version, syncKey s
 func (s *store) versions(ctx context.Context, ownerID, projectID string) ([]version, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT v.revision, v.created_at, v.base_revision, v.conflict FROM versions v
 		JOIN projects p ON p.id = v.project_id JOIN folders f ON f.id = p.folder_id
-		WHERE p.id = ? AND p.deleted = 0 AND f.owner_id = ?
-		ORDER BY (v.revision = p.latest) DESC, v.revision DESC`, projectID, ownerID)
+		LEFT JOIN project_members m ON m.project_id = p.id AND m.account_id = ?
+		WHERE p.id = ? AND p.deleted = 0 AND (f.owner_id = ? OR m.account_id IS NOT NULL)
+		ORDER BY (v.revision = p.latest) DESC, v.revision DESC`, ownerID, projectID, ownerID)
 	if err != nil {
 		return nil, err
 	}
@@ -336,14 +341,28 @@ func (s *store) versions(ctx context.Context, ownerID, projectID string) ([]vers
 
 func (s *store) readVersion(ctx context.Context, ownerID, projectID string, revision int64) (name string, content []byte, err error) {
 	err = s.db.QueryRowContext(ctx, `SELECT p.name, v.content FROM versions v JOIN projects p ON p.id = v.project_id
-		JOIN folders f ON f.id = p.folder_id WHERE p.id = ? AND p.deleted = 0 AND v.revision = ? AND f.owner_id = ?`,
-		projectID, revision, ownerID).Scan(&name, &content)
+		JOIN folders f ON f.id = p.folder_id LEFT JOIN project_members m ON m.project_id = p.id AND m.account_id = ?
+		WHERE p.id = ? AND p.deleted = 0 AND v.revision = ? AND (f.owner_id = ? OR m.account_id IS NOT NULL)`,
+		ownerID, projectID, revision, ownerID).Scan(&name, &content)
 	return name, content, err
 }
 
 func (s *store) setDeleted(ctx context.Context, ownerID, id string, deleted bool) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
 	var updated string
-	return s.db.QueryRowContext(ctx, `UPDATE projects SET deleted = ?
+	if err := tx.QueryRowContext(ctx, `UPDATE projects SET deleted = ?
 		WHERE id = ? AND EXISTS (SELECT 1 FROM folders WHERE id = projects.folder_id AND owner_id = ?)
-		RETURNING id`, deleted, id, ownerID).Scan(&updated)
+		RETURNING id`, deleted, id, ownerID).Scan(&updated); err != nil {
+		return err
+	}
+	if deleted {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM project_publications WHERE project_id = ?`, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
