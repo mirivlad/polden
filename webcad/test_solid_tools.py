@@ -80,6 +80,42 @@ class SolidTools(unittest.TestCase):
         self.assertEqual(result["datum_planes"][fid], expected.to_dict())
         self.assertEqual(b.call({"op": "datum_plane_context", "id": fid})["base"], "face")
 
+    def test_scoped_hole_preview_edit_and_document_roundtrip(self):
+        b.call({"op": "demo"})
+        target = next(iter(b.doc.state.parts))
+        profile, _ = self.sketch("rect", [(0, 0), (40, 30)])
+        self.op("extrude", sketch=profile, regions=[0], operation="new", value=5, flip=True)
+        neighbour = next(pid for pid in b.doc.state.parts if pid != target)
+        centres, _ = self.sketch("point", [(20, 15)])
+        request = {"sketch": centres, "scope": [target], "diameter": 6, "end": "through"}
+        through = 18000 - 90 * math.pi
+        self.assertAlmostEqual(self.preview("hole", **request)["volume"], through, places=5)
+        self.assertAlmostEqual(self.op("hole", **request)["volume"], through, places=5)
+        self.assertAlmostEqual(K.volume(b.doc.state.parts[neighbour].shape), 6000, places=5)
+        fid = b.doc.features[-1]["id"]
+        context = b.call({"op": "hole_context", "id": fid})
+        self.assertEqual(context["params"]["scope"], [target])
+        self.assertEqual([sk["id"] for sk in context["sketches"]], [centres])
+        blind = 18000 - 36 * math.pi
+        self.assertAlmostEqual(self.op("hole", **{**request, "end": "blind", "depth": 4, "tip": False}, id=fid)["volume"], blind, places=5)
+        self.assertAlmostEqual(b.call({"op": "undo"})["volume"], through, places=5)
+        self.assertAlmostEqual(b.call({"op": "redo"})["volume"], blind, places=5)
+        self.assertAlmostEqual(b.call({"op": "open", "content": b.doc.to_json()})["volume"], blind, places=5)
+        before = b.doc.to_json(), len(b.doc._undo)
+        with self.assertRaisesRegex(ValueError, "Select a body"):
+            self.op("hole", **{**request, "scope": ["missing"]}, id=fid)
+        self.assertEqual((b.doc.to_json(), len(b.doc._undo)), before)
+
+    def test_sketch_sized_holes_and_counterbore(self):
+        b.call({"op": "demo"})
+        part = next(iter(b.doc.state.parts))
+        centres, _ = self.sketch("circle", [(20, 15), (22, 15)])
+        cut = 12000 - (4 * 10 + (9 - 4) * 2) * math.pi
+        request = dict(sketch=centres, scope=[part], standard="sketch", style="counterbore",
+                       counterbore_dia=6, counterbore_depth=2)
+        self.assertAlmostEqual(self.preview("hole", **request)["volume"], cut, places=4)
+        self.assertAlmostEqual(self.op("hole", **request)["volume"], cut, places=4)
+
     def test_extrude_end_modes_and_edit(self):
         sid,_=self.sketch("rect",[(10,0),(30,10)])
         kw=dict(sketch=sid,regions=[0],value=5)
