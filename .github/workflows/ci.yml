@@ -68,6 +68,21 @@ jobs:
           collection.save("/tmp/polden-test-font.ttc")
           collection.close()
           PY
+      - name: Personal projects and recovery in Chromium and Firefox
+        run: |
+          root="$PWD"
+          for browser in chromium firefox; do
+            mkdir -p "captures/projects/$browser"
+            (
+              cd "captures/projects/$browser"
+              export CAD_BROWSER="$browser"
+              if [ "$browser" = firefox ]; then
+                xvfb-run -a -s '-screen 0 1280x1024x24' node "$root/webcad/projects.mjs"
+              else
+                node "$root/webcad/projects.mjs"
+              fi
+            )
+          done
       - name: Real CAD in Chromium and Firefox
         env:
           CAD_TEST_FONT: /usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf

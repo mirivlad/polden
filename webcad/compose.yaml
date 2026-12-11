@@ -4,3 +4,13 @@ services:
     restart: unless-stopped
     ports:
       - "${POLDEN_BIND:-127.0.0.1}:${POLDEN_PORT:-8086}:8080"
+    environment:
+      REGISTRATION_MODE: "${REGISTRATION_MODE:-disabled}"
+      POLDEN_BIND: "${POLDEN_BIND:-127.0.0.1}"
+      POLDEN_DATA_DIR: "${POLDEN_DATA_DIR:-}"
+      POLDEN_OWNER_ORIGIN: "${POLDEN_OWNER_ORIGIN:-}"
+    volumes:
+      - polden-projects:/data
+
+volumes:
+  polden-projects:

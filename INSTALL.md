@@ -12,6 +12,8 @@ docker run --rm -p 127.0.0.1:8086:8080 ghcr.io/mirivlad/polden:v0.1.0
 
 Сохранённые `.fshape` принадлежат пользователю и находятся вне контейнера. После обновления приложения дождитесь завершения обновления офлайн-кэша, прежде чем отключать сеть. Браузер может очистить свой кэш и импортированные локальные шрифты. Храните исходные файлы отдельно.
 
+[Личные проекты](docs/POLDEN_PROJECTS.md) доступны в сборке из текущих исходников. В руководстве описаны локальный доступ, постоянный том, резервная копия и восстановление.
+
 ## Installation
 
 Start the image with the Docker command above and open <http://localhost:8086>. The prebuilt image targets Linux `amd64`. Compose defaults to the loopback interface and accepts `POLDEN_BIND`, `POLDEN_PORT` and `POLDEN_IMAGE`. For a managed standalone container, `./update-web.sh` pulls the selected image, checks it, and rolls back on a failed start.

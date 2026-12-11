@@ -21,10 +21,15 @@ main() {
         return 1
     fi
     if docker container inspect "$name" >/dev/null 2>&1; then
-        local compose_project
+        local compose_project project_data
         compose_project="$(docker container inspect --format '{{index .Config.Labels "com.docker.compose.project"}}' "$name")"
         if [[ -n "$compose_project" && "$compose_project" != "<no value>" ]]; then
             echo "Контейнер $name управляется Compose/Portainer. Обновите его через соответствующий стек." >&2
+            return 1
+        fi
+        project_data="$(docker container inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$name" | sed -n 's/^POLDEN_DATA_DIR=//p')"
+        if [[ -n "$project_data" ]]; then
+            echo "Контейнер $name хранит личные проекты. При обновлении передайте прежний том и настройки доступа." >&2
             return 1
         fi
     fi
