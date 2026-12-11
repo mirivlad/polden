@@ -544,6 +544,56 @@ try {
  await page.locator("#solid-apply").click();await volume(12800,.1);
  console.log("PASS Use Intersect saves fixed section curves and gives an 800 mm³ extrusion");
 
+ await menuCommand("new");await volume(0);
+ const planeDialog=page.locator("#datum-plane-dialog");
+ await page.locator("#datum-plane").click();await planeDialog.waitFor({state:"visible"});
+ await page.locator("#datum-plane-cancel").click();await planeDialog.waitFor({state:"hidden"});
+ assert.equal(await page.locator("#features button").count(),0);
+ await page.locator("#datum-plane").click();await planeDialog.waitFor({state:"visible"});
+ assert.equal(await page.locator("#datum-plane-base").inputValue(),"Top");
+ await page.locator("#datum-plane-offset").fill("15");
+ await page.locator("#datum-plane-apply").click();await planeDialog.waitFor({state:"hidden"});
+ const offsetPlane=page.locator('#features button:has(img[src="icons/plane.png"])');
+ await offsetPlane.click();
+ const datumId=await offsetPlane.getAttribute("data-feature");
+ await beginSketch();await sketchTool("rect");
+ await parityAt(-10,-5);await parityAt(10,5);await objects(4);
+ await page.locator("#sk-offer-value").fill("20");await page.locator("#sk-offer-value").press("Enter");
+ await page.waitForFunction(()=>document.querySelector("#sk-offer-label").textContent.includes("Высота"));
+ await page.locator("#sk-offer-value").fill("10");await page.locator("#sk-offer-value").press("Enter");
+ await page.waitForFunction(()=>document.querySelector("#sk-draw-dims").hidden);
+ await page.locator("#sk-finish").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});
+ await extrudeSketch();await page.locator("#solid-value").fill("5");
+ await page.locator("#solid-apply").click();await volume(1000,.1);
+ await offsetPlane.dblclick();await planeDialog.waitFor({state:"visible"});
+ assert.equal(await page.locator("#datum-plane-offset").inputValue(),"15");
+ await page.locator("#datum-plane-offset").fill("25");
+ await page.locator("#datum-plane-apply").click();await planeDialog.waitFor({state:"hidden"});await volume(1000,.1);
+ async function savedOffset(){return JSON.parse(await save()).features.find(f=>f.id===datumId).params.offset;}
+ assert.equal(await savedOffset(),25);
+ await page.locator("#undo").click();await volume(1000,.1);assert.equal(await savedOffset(),15);
+ await page.locator("#redo").click();await volume(1000,.1);assert.equal(await savedOffset(),25);
+ const datumDocument=await save();
+ assert.deepEqual(JSON.parse(datumDocument).features.find(f=>f.type==="sketch").params.plane,{kind:"plane",fid:datumId});
+ await open(datumDocument);await volume(1000,.1);
+ await offsetPlane.dblclick();await planeDialog.waitFor({state:"visible"});
+ assert.equal(await page.locator("#datum-plane-offset").inputValue(),"25");
+ await page.locator("#datum-plane-cancel").click();await planeDialog.waitFor({state:"hidden"});
+ await offsetPlane.click();
+ await page.locator("#datum-plane").click();await planeDialog.waitFor({state:"visible"});
+ assert.equal(await page.locator("#datum-plane-base").inputValue(),datumId);
+ await page.locator("#datum-plane-offset").fill("-5");
+ await page.locator("#datum-plane-apply").click();await planeDialog.waitFor({state:"hidden"});
+ await page.locator(`[data-feature="${datumId}"]`).click({button:"right"});
+ await page.locator('[data-feature-command="suppress"]').click();
+ await page.waitForFunction(()=>document.querySelector("#errors").textContent.includes("Missing plane"));
+ await offsetPlane.last().dblclick();await planeDialog.waitFor({state:"visible"});
+ assert.equal(await page.locator("#datum-plane-base").inputValue(),"");
+ assert(await page.locator("#datum-plane-base").evaluate(select=>select.validity.valueMissing));
+ await page.locator("#datum-plane-cancel").click();await planeDialog.waitFor({state:"hidden"});
+ await page.locator("#undo").click();await volume(1000,.1);
+ console.log("PASS offset planes preserve dependent sketches through editing, history, and native reload");
+
  // Interaction parity: box selection, live native drag and dimensions with expressions.
  await menuCommand("new");await volume(0);
  await beginSketch();
