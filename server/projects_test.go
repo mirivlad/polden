@@ -200,7 +200,7 @@ func TestConcurrentSavesKeepBothRevisions(t *testing.T) {
 	var saves sync.WaitGroup
 	for _, text := range []string{"from A", "from B"} {
 		saves.Go(func() {
-			if _, err := s.appendVersion(ctx, localProjectOwner, p.ID, []byte(text)); err != nil {
+			if _, err := s.appendVersion(ctx, localProjectOwner, p.ID, []byte(text), versionSync{}); err != nil {
 				t.Error(err)
 			}
 		})

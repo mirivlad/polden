@@ -113,7 +113,8 @@ export function setupProjects({saveModel, openModel, clearAccountModel, modelNam
   selectOptions(versionList,[],"Версия");
   if(!project||project.deleted)return;
   const versions=await query(`/projects/${project.id}/versions`);
-  const choices=versions.map(version=>[String(version.revision),`№ ${version.revision} · ${new Date(version.created_at).toLocaleString("ru-RU")}`]);
+  const choices=versions.map(version=>[String(version.revision),`№ ${version.revision} · ${new Date(version.created_at).toLocaleString("ru-RU")}`+
+   (version.conflict?tr(` · конфликт с базой № ${version.base_revision}`,` · conflict from base #${version.base_revision}`):"")]);
   selectOptions(versionList,choices,"Версия",choices[0]?.[0]);
  }
  async function refreshProjects(preferred=projectList.value){

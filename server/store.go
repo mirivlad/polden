@@ -18,7 +18,7 @@ import (
 
 const databaseName = "polden.sqlite"
 const applicationID = 0x504f4c44 // POLD
-const schemaVersion = 4
+const schemaVersion = 5
 const localProjectOwner = ""
 
 //go:embed migrations/001_projects.sql
@@ -33,7 +33,13 @@ var accountsMigration string
 //go:embed migrations/004_account_access.sql
 var accountAccessMigration string
 
-var migrations = [schemaVersion]string{projectsMigration, projectOwnersMigration, accountsMigration, accountAccessMigration}
+//go:embed migrations/005_version_sync.sql
+var versionSyncMigration string
+
+var migrations = [schemaVersion]string{projectsMigration, projectOwnersMigration, accountsMigration, accountAccessMigration, versionSyncMigration}
+
+var errSyncBaseMissing = errors.New("base revision is unavailable")
+var errSyncKeyReused = errors.New("sync key already used for a different version")
 
 type store struct {
 	db *sql.DB
@@ -52,8 +58,15 @@ type project struct {
 }
 
 type version struct {
-	Revision  int64  `json:"revision"`
-	CreatedAt string `json:"created_at"`
+	Revision     int64  `json:"revision"`
+	CreatedAt    string `json:"created_at"`
+	BaseRevision int64  `json:"base_revision,omitempty"`
+	Conflict     bool   `json:"conflict,omitempty"`
+}
+
+type versionSync struct {
+	baseRevision int64
+	key          string
 }
 
 func sqliteURI(path, mode string) (string, error) {
@@ -220,42 +233,77 @@ func (s *store) createProject(ctx context.Context, ownerID, folderID, name strin
 		SELECT ?, id, ?, 1 FROM folders WHERE id = ? AND owner_id = ? RETURNING id`, id, name, folderID, ownerID).Scan(&inserted); err != nil {
 		return project{}, err
 	}
-	if _, err := addVersion(ctx, tx, id, 1, content); err != nil {
+	if _, err := addVersion(ctx, tx, id, version{Revision: 1}, "", content); err != nil {
 		return project{}, err
 	}
 	return project{ID: id, Name: name, Latest: 1}, tx.Commit()
 }
 
-func (s *store) appendVersion(ctx context.Context, ownerID, projectID string, content []byte) (version, error) {
+func (s *store) appendVersion(ctx context.Context, ownerID, projectID string, content []byte, sync versionSync) (version, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return version{}, err
 	}
 	defer tx.Rollback()
-	var latest int64
-	if err := tx.QueryRowContext(ctx, `UPDATE projects SET latest = latest + 1
-		WHERE id = ? AND deleted = 0 AND EXISTS (SELECT 1 FROM folders WHERE id = projects.folder_id AND owner_id = ?)
-		RETURNING latest`, projectID, ownerID).Scan(&latest); err != nil {
+	var latest, next int64
+	if err := tx.QueryRowContext(ctx, `SELECT p.latest,
+		(SELECT max(v.revision) + 1 FROM versions v WHERE v.project_id = p.id)
+		FROM projects p JOIN folders f ON f.id = p.folder_id
+		WHERE p.id = ? AND p.deleted = 0 AND f.owner_id = ?`, projectID, ownerID).Scan(&latest, &next); err != nil {
 		return version{}, err
 	}
-	v, err := addVersion(ctx, tx, projectID, latest, content)
+	metadata := version{Revision: next, BaseRevision: latest}
+	if sync.key != "" {
+		var saved version
+		var sameContent bool
+		err := tx.QueryRowContext(ctx, `SELECT revision, created_at, base_revision, conflict, content = ?
+			FROM versions WHERE project_id = ? AND sync_key = ?`, content, projectID, sync.key).
+			Scan(&saved.Revision, &saved.CreatedAt, &saved.BaseRevision, &saved.Conflict, &sameContent)
+		if err == nil {
+			if !sameContent || saved.BaseRevision != sync.baseRevision {
+				return version{}, errSyncKeyReused
+			}
+			return saved, nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return version{}, err
+		}
+		var exists bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM versions WHERE project_id = ? AND revision = ?)`,
+			projectID, sync.baseRevision).Scan(&exists); err != nil {
+			return version{}, err
+		}
+		if !exists {
+			return version{}, errSyncBaseMissing
+		}
+		metadata.BaseRevision = sync.baseRevision
+		metadata.Conflict = sync.baseRevision != latest
+	}
+	v, err := addVersion(ctx, tx, projectID, metadata, sync.key, content)
 	if err != nil {
 		return version{}, err
+	}
+	if !v.Conflict {
+		if _, err := tx.ExecContext(ctx, `UPDATE projects SET latest = ? WHERE id = ?`, v.Revision, projectID); err != nil {
+			return version{}, err
+		}
 	}
 	return v, tx.Commit()
 }
 
-func addVersion(ctx context.Context, tx *sql.Tx, id string, revision int64, content []byte) (version, error) {
-	v := version{Revision: revision, CreatedAt: time.Now().UTC().Format(time.RFC3339)}
-	_, err := tx.ExecContext(ctx, `INSERT INTO versions (project_id, revision, created_at, content)
-		VALUES (?, ?, ?, ?)`, id, revision, v.CreatedAt, content)
+func addVersion(ctx context.Context, tx *sql.Tx, id string, v version, syncKey string, content []byte) (version, error) {
+	v.CreatedAt = time.Now().UTC().Format(time.RFC3339)
+	_, err := tx.ExecContext(ctx, `INSERT INTO versions
+		(project_id, revision, created_at, content, base_revision, conflict, sync_key)
+		VALUES (?, ?, ?, ?, ?, ?, NULLIF(?, ''))`, id, v.Revision, v.CreatedAt, content, v.BaseRevision, v.Conflict, syncKey)
 	return v, err
 }
 
 func (s *store) versions(ctx context.Context, ownerID, projectID string) ([]version, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT v.revision, v.created_at FROM versions v
+	rows, err := s.db.QueryContext(ctx, `SELECT v.revision, v.created_at, v.base_revision, v.conflict FROM versions v
 		JOIN projects p ON p.id = v.project_id JOIN folders f ON f.id = p.folder_id
-		WHERE p.id = ? AND p.deleted = 0 AND f.owner_id = ? ORDER BY v.revision DESC`, projectID, ownerID)
+		WHERE p.id = ? AND p.deleted = 0 AND f.owner_id = ?
+		ORDER BY (v.revision = p.latest) DESC, v.revision DESC`, projectID, ownerID)
 	if err != nil {
 		return nil, err
 	}
@@ -263,7 +311,7 @@ func (s *store) versions(ctx context.Context, ownerID, projectID string) ([]vers
 	result := []version{}
 	for rows.Next() {
 		var v version
-		if err := rows.Scan(&v.Revision, &v.CreatedAt); err != nil {
+		if err := rows.Scan(&v.Revision, &v.CreatedAt, &v.BaseRevision, &v.Conflict); err != nil {
 			return nil, err
 		}
 		result = append(result, v)

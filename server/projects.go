@@ -185,11 +185,27 @@ func (a projectAPI) listVersions(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a projectAPI) appendVersion(w http.ResponseWriter, r *http.Request) {
+	var sync versionSync
+	query := r.URL.Query()
+	if sync.key = r.Header.Get("Idempotency-Key"); query.Has("base_revision") || sync.key != "" {
+		base, err := strconv.ParseInt(query.Get("base_revision"), 10, 64)
+		if err != nil || base < 1 || len(sync.key) == 0 || len(sync.key) > 80 || strings.IndexFunc(sync.key, func(ch rune) bool {
+			return (ch < 'a' || ch > 'z') && (ch < 'A' || ch > 'Z') && (ch < '0' || ch > '9') && ch != '-' && ch != '_'
+		}) >= 0 {
+			replyError(w, http.StatusBadRequest, "Supply a base revision and a valid Idempotency-Key together")
+			return
+		}
+		sync.baseRevision = base
+	}
 	data, ok := modelBody(w, r)
 	if !ok {
 		return
 	}
-	v, err := a.store.appendVersion(r.Context(), a.owner(r), r.PathValue("project"), data)
+	v, err := a.store.appendVersion(r.Context(), a.owner(r), r.PathValue("project"), data, sync)
+	if errors.Is(err, errSyncBaseMissing) || errors.Is(err, errSyncKeyReused) {
+		replyError(w, http.StatusConflict, err.Error())
+		return
+	}
 	if err != nil {
 		databaseError(w, err)
 		return
