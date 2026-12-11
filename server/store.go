@@ -1,0 +1,255 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	_ "embed"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+const databaseName = "polden.sqlite"
+const applicationID = 0x504f4c44 // POLD
+const schemaVersion = 1
+
+//go:embed migrations/001_projects.sql
+var migration string
+
+type store struct {
+	db *sql.DB
+}
+
+type folder struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+type project struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Latest  int64  `json:"latest"`
+	Deleted bool   `json:"deleted"`
+}
+
+type version struct {
+	Revision  int64  `json:"revision"`
+	CreatedAt string `json:"created_at"`
+}
+
+func sqliteURI(path, mode string) (string, error) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	q := url.Values{"mode": {mode}, "_pragma": {"busy_timeout(5000)", "foreign_keys(1)"}}
+	if mode == "rw" {
+		q.Set("_txlock", "immediate")
+	}
+	return (&url.URL{Scheme: "file", Path: absolute, RawQuery: q.Encode()}).String(), nil
+}
+
+func openStore(ctx context.Context, dir string) (*store, error) {
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return nil, err
+	}
+	path := filepath.Join(dir, databaseName)
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if err := file.Close(); err != nil {
+		return nil, err
+	}
+	dsn, err := sqliteURI(path, "rw")
+	if err != nil {
+		return nil, err
+	}
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	if err := migrate(ctx, db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if _, err := db.ExecContext(ctx, "PRAGMA journal_mode = WAL"); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return &store{db: db}, nil
+}
+
+func migrate(ctx context.Context, db *sql.DB) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var app, schema int
+	if err := tx.QueryRowContext(ctx, "PRAGMA application_id").Scan(&app); err != nil {
+		return err
+	}
+	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&schema); err != nil {
+		return err
+	}
+	switch {
+	case app == applicationID && schema == schemaVersion:
+		return tx.Commit()
+	case app == 0 && schema == 0:
+		var objects int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema`).Scan(&objects); err != nil {
+			return err
+		}
+		if objects != 0 {
+			return errors.New("database already contains a different schema")
+		}
+		if _, err := tx.ExecContext(ctx, migration); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA application_id = %d; PRAGMA user_version = %d", applicationID, schemaVersion)); err != nil {
+			return err
+		}
+		return tx.Commit()
+	default:
+		return fmt.Errorf("unsupported Polden database format (application %d, schema %d)", app, schema)
+	}
+}
+
+func newID() (string, error) {
+	var bytes [16]byte
+	_, err := rand.Read(bytes[:])
+	return hex.EncodeToString(bytes[:]), err
+}
+
+func (s *store) folders(ctx context.Context) ([]folder, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name FROM folders ORDER BY name, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := []folder{}
+	for rows.Next() {
+		var f folder
+		if err := rows.Scan(&f.ID, &f.Name); err != nil {
+			return nil, err
+		}
+		result = append(result, f)
+	}
+	return result, rows.Err()
+}
+
+func (s *store) createFolder(ctx context.Context, name string) (folder, error) {
+	id, err := newID()
+	if err != nil {
+		return folder{}, err
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO folders (id, name) VALUES (?, ?)`, id, name)
+	return folder{ID: id, Name: name}, err
+}
+
+func (s *store) projects(ctx context.Context, folderID string) ([]project, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name, latest, deleted FROM projects WHERE folder_id = ? ORDER BY deleted, name, id`, folderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := []project{}
+	for rows.Next() {
+		var p project
+		if err := rows.Scan(&p.ID, &p.Name, &p.Latest, &p.Deleted); err != nil {
+			return nil, err
+		}
+		result = append(result, p)
+	}
+	return result, rows.Err()
+}
+
+func (s *store) createProject(ctx context.Context, folderID, name string, content []byte) (project, error) {
+	id, err := newID()
+	if err != nil {
+		return project{}, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return project{}, err
+	}
+	defer tx.Rollback()
+	var inserted string
+	if err := tx.QueryRowContext(ctx, `INSERT INTO projects (id, folder_id, name, latest)
+		SELECT ?, id, ?, 1 FROM folders WHERE id = ? RETURNING id`, id, name, folderID).Scan(&inserted); err != nil {
+		return project{}, err
+	}
+	if _, err := addVersion(ctx, tx, id, 1, content); err != nil {
+		return project{}, err
+	}
+	return project{ID: id, Name: name, Latest: 1}, tx.Commit()
+}
+
+func (s *store) appendVersion(ctx context.Context, projectID string, content []byte) (version, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return version{}, err
+	}
+	defer tx.Rollback()
+	var latest int64
+	if err := tx.QueryRowContext(ctx, `UPDATE projects SET latest = latest + 1
+		WHERE id = ? AND deleted = 0 RETURNING latest`, projectID).Scan(&latest); err != nil {
+		return version{}, err
+	}
+	v, err := addVersion(ctx, tx, projectID, latest, content)
+	if err != nil {
+		return version{}, err
+	}
+	return v, tx.Commit()
+}
+
+func addVersion(ctx context.Context, tx *sql.Tx, id string, revision int64, content []byte) (version, error) {
+	v := version{Revision: revision, CreatedAt: time.Now().UTC().Format(time.RFC3339)}
+	_, err := tx.ExecContext(ctx, `INSERT INTO versions (project_id, revision, created_at, content)
+		VALUES (?, ?, ?, ?)`, id, revision, v.CreatedAt, content)
+	return v, err
+}
+
+func (s *store) versions(ctx context.Context, projectID string) ([]version, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT v.revision, v.created_at FROM versions v
+		JOIN projects p ON p.id = v.project_id WHERE p.id = ? AND p.deleted = 0 ORDER BY v.revision DESC`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := []version{}
+	for rows.Next() {
+		var v version
+		if err := rows.Scan(&v.Revision, &v.CreatedAt); err != nil {
+			return nil, err
+		}
+		result = append(result, v)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(result) == 0 {
+		return nil, sql.ErrNoRows
+	}
+	return result, nil
+}
+
+func (s *store) readVersion(ctx context.Context, projectID string, revision int64) (name string, content []byte, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT p.name, v.content FROM versions v JOIN projects p ON p.id = v.project_id
+		WHERE p.id = ? AND p.deleted = 0 AND v.revision = ?`, projectID, revision).Scan(&name, &content)
+	return name, content, err
+}
+
+func (s *store) setDeleted(ctx context.Context, id string, deleted bool) error {
+	var updated string
+	return s.db.QueryRowContext(ctx, `UPDATE projects SET deleted = ? WHERE id = ? RETURNING id`, deleted, id).Scan(&updated)
+}

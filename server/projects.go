@@ -1,0 +1,218 @@
+package main
+
+import (
+	"crypto/sha256"
+	"crypto/subtle"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"mime"
+	"net/http"
+	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+const modelLimit = 100 * 1024 * 1024
+
+type projectAPI struct {
+	store *store
+}
+
+func ownerOrigin(c config, r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	return strings.EqualFold(r.Host, c.owner.Host) && (origin == "" || origin == c.owner.String())
+}
+
+func (a projectAPI) routes(c config) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/folders", a.listFolders)
+	mux.HandleFunc("POST /api/v1/folders", a.createFolder)
+	mux.HandleFunc("GET /api/v1/folders/{folder}/projects", a.listProjects)
+	mux.HandleFunc("POST /api/v1/folders/{folder}/projects", a.createProject)
+	mux.HandleFunc("GET /api/v1/projects/{project}/versions", a.listVersions)
+	mux.HandleFunc("POST /api/v1/projects/{project}/versions", a.appendVersion)
+	mux.HandleFunc("GET /api/v1/projects/{project}/versions/{revision}", a.readVersion)
+	mux.HandleFunc("DELETE /api/v1/projects/{project}", a.deleteProject)
+	mux.HandleFunc("POST /api/v1/projects/{project}/restore", a.restoreProject)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		if !ownerOrigin(c, r) {
+			replyError(w, http.StatusForbidden, "Use the configured loopback address")
+			return
+		}
+		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		provided := sha256.Sum256([]byte(token))
+		if !ok || subtle.ConstantTimeCompare(c.ownerToken[:], provided[:]) != 1 {
+			replyError(w, http.StatusUnauthorized, "Owner token required")
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
+func reply(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(value)
+}
+
+func replyError(w http.ResponseWriter, status int, message string) {
+	reply(w, status, map[string]string{"error": message})
+}
+
+func databaseError(w http.ResponseWriter, err error) {
+	if errors.Is(err, sql.ErrNoRows) {
+		replyError(w, http.StatusNotFound, "Resource not found")
+		return
+	}
+	log.Printf("Projects database operation: %v", err)
+	replyError(w, http.StatusInternalServerError, "Database operation failed")
+}
+
+func validName(name string) bool {
+	return utf8.ValidString(name) && name != "" && utf8.RuneCountInString(name) <= 128 && strings.IndexFunc(name, unicode.IsControl) < 0
+}
+
+func requestBody(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, bool) {
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			replyError(w, http.StatusRequestEntityTooLarge, "Request body is too large")
+		} else {
+			replyError(w, http.StatusBadRequest, "Cannot read the request body")
+		}
+		return nil, false
+	}
+	return data, true
+}
+
+func modelBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	data, ok := requestBody(w, r, modelLimit)
+	if !ok {
+		return nil, false
+	}
+	var model struct {
+		Format   string          `json:"format"`
+		Features json.RawMessage `json:"features"`
+	}
+	if !utf8.Valid(data) || json.Unmarshal(data, &model) != nil || model.Format != "freeshape" || len(model.Features) == 0 || model.Features[0] != '[' {
+		replyError(w, http.StatusBadRequest, "Expected a FreeShape Part Studio (.fshape)")
+		return nil, false
+	}
+	return data, true
+}
+
+func (a projectAPI) listFolders(w http.ResponseWriter, r *http.Request) {
+	folders, err := a.store.folders(r.Context())
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	reply(w, http.StatusOK, folders)
+}
+
+func (a projectAPI) createFolder(w http.ResponseWriter, r *http.Request) {
+	data, ok := requestBody(w, r, 4096)
+	if !ok {
+		return
+	}
+	var form struct{ Name string }
+	if !utf8.Valid(data) || json.Unmarshal(data, &form) != nil || !validName(strings.TrimSpace(form.Name)) {
+		replyError(w, http.StatusBadRequest, "Enter a folder name up to 128 characters")
+		return
+	}
+	f, err := a.store.createFolder(r.Context(), strings.TrimSpace(form.Name))
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	reply(w, http.StatusCreated, f)
+}
+
+func (a projectAPI) listProjects(w http.ResponseWriter, r *http.Request) {
+	projects, err := a.store.projects(r.Context(), r.PathValue("folder"))
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	reply(w, http.StatusOK, projects)
+}
+
+func (a projectAPI) createProject(w http.ResponseWriter, r *http.Request) {
+	name := strings.TrimSpace(r.URL.Query().Get("name"))
+	if !validName(name) {
+		replyError(w, http.StatusBadRequest, "Enter a project name up to 128 characters")
+		return
+	}
+	data, ok := modelBody(w, r)
+	if !ok {
+		return
+	}
+	p, err := a.store.createProject(r.Context(), r.PathValue("folder"), name, data)
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	reply(w, http.StatusCreated, p)
+}
+
+func (a projectAPI) listVersions(w http.ResponseWriter, r *http.Request) {
+	versions, err := a.store.versions(r.Context(), r.PathValue("project"))
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	reply(w, http.StatusOK, versions)
+}
+
+func (a projectAPI) appendVersion(w http.ResponseWriter, r *http.Request) {
+	data, ok := modelBody(w, r)
+	if !ok {
+		return
+	}
+	v, err := a.store.appendVersion(r.Context(), r.PathValue("project"), data)
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	reply(w, http.StatusCreated, v)
+}
+
+func (a projectAPI) readVersion(w http.ResponseWriter, r *http.Request) {
+	revision, err := strconv.ParseInt(r.PathValue("revision"), 10, 64)
+	if err != nil || revision < 1 {
+		replyError(w, http.StatusBadRequest, "Invalid revision")
+		return
+	}
+	name, data, err := a.store.readVersion(r.Context(), r.PathValue("project"), revision)
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	filename := strings.NewReplacer("/", "_", "\\", "_").Replace(name) + ".fshape"
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filename}))
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	_, _ = w.Write(data)
+}
+
+func (a projectAPI) deleteProject(w http.ResponseWriter, r *http.Request) {
+	if err := a.store.setDeleted(r.Context(), r.PathValue("project"), true); err != nil {
+		databaseError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a projectAPI) restoreProject(w http.ResponseWriter, r *http.Request) {
+	if err := a.store.setDeleted(r.Context(), r.PathValue("project"), false); err != nil {
+		databaseError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

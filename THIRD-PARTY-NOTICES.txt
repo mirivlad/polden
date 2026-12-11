@@ -60,3 +60,10 @@ The vendored wheels retain their distribution metadata and bundled notices.
 Pyodide, CPython, OCP.wasm and OCCT license texts are in licenses/ in the image
 and webcad/licenses/ in this repository. OCP.wasm notice sourced from revision
 6be21f668a33c86fd58675d8e551dff8817b0e58 of yeicor/OCP.wasm.
+
+Personal projects server
+------------------------
+The Go standard library, the modernc.org SQLite driver and its compiled Go
+modules are distributed under their respective licenses. Go, SQLite and all
+linked modules have license texts in licenses/go/ in the image. Module
+versions and checksum records are in server/go.mod and server/go.sum.

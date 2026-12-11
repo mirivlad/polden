@@ -12,7 +12,8 @@ self.addEventListener("activate",event=>event.waitUntil((async()=>{
  await self.clients.claim();
 })()));
 self.addEventListener("fetch",event=>{
- if(event.request.method!=="GET"||new URL(event.request.url).origin!==self.location.origin)return;
+ const url=new URL(event.request.url),api=new URL("api/",self.registration.scope);
+ if(event.request.method!=="GET"||url.origin!==self.location.origin||url.pathname.startsWith(api.pathname))return;
  event.respondWith((async()=>{
   const cache=await caches.open(VERSION);
   const hit=await cache.match(event.request);
