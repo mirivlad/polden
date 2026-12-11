@@ -544,6 +544,64 @@ try {
  await page.locator("#solid-apply").click();await volume(12800,.1);
  console.log("PASS Use Intersect saves fixed section curves and gives an 800 mm³ extrusion");
 
+ async function checkTiltedProjections(){
+  const sample=JSON.parse(await fs.readFile(new URL("../examples/polden_tilted_projection.fshape",import.meta.url),"utf8"));
+  const [baseSketch,base,datum,section]=sample.features;
+  const original={...sample,features:[baseSketch,{...base,params:{...base.params,depth:10}},datum]};
+  await open(Buffer.from(JSON.stringify(original)));await volume(12000,.1);
+  await page.locator(`#features button[data-feature="${datum.id}"]`).click();await beginSketch();
+  const canvas=page.locator("#sketch-canvas");
+  async function pickFromView(name,direction,point){
+   await menuCommand("view-"+name);
+   await page.waitForFunction(direction=>{
+    const {position,target}=JSON.parse(document.body.dataset.camera),ray=position.map((p,i)=>p-target[i]);
+    return ray.reduce((sum,v,i)=>sum+v*direction[i],0)/Math.hypot(...ray)>.99999;
+   },direction);
+   const {target,up}=JSON.parse(await page.locator("body").getAttribute("data-camera"));
+   const delta=point.map((p,i)=>p-target[i]);
+   const right=[up[1]*direction[2]-up[2]*direction[1],up[2]*direction[0]-up[0]*direction[2],up[0]*direction[1]-up[1]*direction[0]];
+   const dot=axis=>delta.reduce((sum,v,i)=>sum+v*axis[i],0);
+   const {scale}=JSON.parse(await canvas.getAttribute("data-transform"));
+   const box=await canvas.boundingBox();
+   await page.mouse.click(box.x+box.width/2+dot(right)*scale,box.y+box.height/2-dot(up)*scale);
+  }
+  await sketchTool("use_intersect");
+  for(const [index,[name,direction,point]] of [
+   ["front",[0,-1,0],[20,0,5]], ["right",[1,0,0],[40,15,5]],
+   ["back",[0,1,0],[20,30,5]], ["left",[-1,0,0],[0,5,5]],
+  ].entries()){
+   await pickFromView(name,direction,point);await objects(index+1);
+  }
+  await page.locator("#sk-undo").click();await objects(3);
+  await page.locator("#sk-redo").click();await objects(4);
+  await sketchTool("select");await canvas.focus();await page.keyboard.press("Control+a");
+  const revision=await page.locator("#sk-info").getAttribute("data-revision");
+  await page.keyboard.press("q");
+  await page.waitForFunction(revision=>document.querySelector("#sk-info").dataset.revision!==revision,revision);
+  await sketchTool("use");await page.locator("#construction").check();
+  await pickFromView("top",[0,0,1],[20,0,10]);await objects(5);await conCount("fix",10);
+  await page.locator("#sk-finish").click();await canvas.waitFor({state:"hidden"});
+  const savedSketch=await save(),captured=JSON.parse(savedSketch).features.at(-1);
+  assert.deepEqual(captured.params.sketch,section.params.sketch);
+  await open(savedSketch);await volume(12000,.1);
+  await extrudeSketch();
+  const area=1200/Math.cos(10*Math.PI/180),region=page.locator("#solid-regions input:checked");
+  await region.waitFor({state:"visible"});assert.equal(await region.count(),1);
+  assert(Math.abs(Number(await region.getAttribute("data-area"))-area)<.02);
+  await page.locator('[data-solid-segment="solid-op:new"]').click();
+  await page.locator("#solid-value").fill("2");await page.locator("#solid-apply").click();await volume(12000+2*area,.1);
+  await open(await save());await volume(12000+2*area,.1);
+  await page.locator(`#features button[data-feature="${base.id}"]`).click();
+  await page.locator("#depth").fill("14");await page.locator("#apply").click();await volume(16800+2*area,.1);
+  const editedFile=await save();
+  assert.deepEqual(JSON.parse(editedFile).features.find(f=>f.id===captured.id).params.sketch,captured.params.sketch);
+  await page.locator("#undo").click();await volume(12000+2*area,.1);
+  await page.locator("#redo").click();await volume(16800+2*area,.1);
+  await fs.writeFile("webcad-tilted-projection.fshape",editedFile);
+ }
+ await checkTiltedProjections();
+ console.log("PASS Use and Use Intersect on a tilted plane with fixed curves through history and source edits");
+
  await menuCommand("new");await volume(0);
  const planeDialog=page.locator("#datum-plane-dialog");
  await page.locator("#datum-plane").click();await planeDialog.waitFor({state:"visible"});
