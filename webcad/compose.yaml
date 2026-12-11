@@ -1,6 +1,6 @@
 services:
   polden:
-    image: "${POLDEN_IMAGE:-ghcr.io/mirivlad/polden:v0.1.0}"
+    image: "${POLDEN_IMAGE:-ghcr.io/mirivlad/polden:v0.2.0}"
     restart: unless-stopped
     ports:
       - "${POLDEN_BIND:-127.0.0.1}:${POLDEN_PORT:-8086}:8080"
