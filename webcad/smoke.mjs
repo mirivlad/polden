@@ -809,6 +809,65 @@ try {
  assert.match(await fs.readFile(await (await threadedStep).path(),"utf8"),/B_SPLINE_SURFACE_WITH_KNOTS/);
  console.log("PASS external thread on a picked shaft, editing, invalid size, undo, reload and STEP");
 
+ // Shell and Draft use the existing solid workflow and the native operation runners.
+ {
+  const faces=page.locator("#solid-faces"),apply=page.locator("#solid-apply"),dial=page.locator("#solid-dialog");
+  const field=page.locator("#solid-value"),previewError=page.locator("#preview-error");
+  const hasPreview=expected=>page.waitForFunction(v=>
+   Math.abs(Number(document.body.dataset.previewVolume)-v)<.1&&!document.querySelector("#solid-apply").disabled,expected);
+  const history=kind=>page.locator(`#features button:has(img[src="icons/${kind}.png"])`);
+  await menuCommand("demo");await volume(12000);
+  await menuCommand("view-top");
+  await page.waitForFunction(()=>{
+   const {position,target}=JSON.parse(document.body.dataset.camera);
+   return Math.hypot(position[0]-target[0],position[1]-target[1])<.001&&position[2]>target[2];
+  });
+  await page.locator("#shell").click();await dial.waitFor({state:"visible"});
+  const scene=await page.locator("#view > canvas").first().boundingBox();
+  await page.mouse.click(scene.x+scene.width/2,scene.y+scene.height/2);
+  await hasPreview(4512);
+  const opening=await faces.inputValue();
+  await field.fill("20");await previewError.waitFor({state:"visible"});assert(await apply.isDisabled());
+  await page.locator("#solid-cancel").click();await dial.waitFor({state:"hidden"});await volume(12000);
+  assert.equal(await history("shell").count(),0);
+  await page.locator("#shell").click();await faces.selectOption(opening);await hasPreview(4512);
+  await apply.click();await volume(4512,.1);
+  await history("shell").dblclick();await dial.waitFor({state:"visible"});assert.equal(await faces.inputValue(),opening);
+  await field.fill("1");await hasPreview(2424);await page.locator("#solid-outward").check();
+  await page.waitForFunction(()=>Number(document.body.dataset.previewVolume)>2500&&!document.querySelector("#solid-apply").disabled);
+  const outward=Number(await page.locator("body").getAttribute("data-preview-volume"));
+  await apply.click();await volume(outward,.1);
+  const shelledFile=await save();assert.equal(JSON.parse(shelledFile).features.at(-1).params.outward,true);
+  await open(shelledFile);await volume(outward,.1);
+
+  await menuCommand("demo");await volume(12000);
+  await page.locator("#draft").click();await dial.waitFor({state:"visible"});
+  await faces.selectOption([{index:0},{index:1},{index:2},{index:3}]);
+  const neutral=page.locator("#solid-neutral");
+  assert.deepEqual(JSON.parse(await neutral.inputValue()),{kind:"plane",name:"Top"});
+  const slope=Math.tan(5*Math.PI/180),tapered=12000-7000*slope+4000/3*slope**2;
+  await field.fill("5");await hasPreview(tapered);await apply.click();await volume(tapered,.1);
+  await history("draft").dblclick();await dial.waitFor({state:"visible"});
+  assert.equal(await faces.locator("option:checked").count(),4);
+  const faceNeutral=await neutral.locator("option").evaluateAll(options=>options.find(option=>{
+   if(!option.value)return false;
+   const ref=JSON.parse(option.value);
+   return ref.kind==="face"&&ref.index===4;
+  })?.value);
+  assert(faceNeutral);
+  await neutral.selectOption(faceNeutral);await field.fill("8");await page.locator("#solid-flip").check();
+  await page.waitForFunction(v=>Math.abs(Number(document.body.dataset.previewVolume)-v)>1&&
+   !document.querySelector("#solid-apply").disabled,tapered);
+  const reversed=Number(await page.locator("body").getAttribute("data-preview-volume"));
+  await apply.click();await volume(reversed,.1);
+  const draftedFile=await save(),params=JSON.parse(draftedFile).features.at(-1).params;
+  assert.equal(params.neutral.kind,"face");assert.equal(params.angle,8);assert.equal(params.flip,true);
+  await open(draftedFile);await volume(reversed,.1);
+  const draftStep=page.waitForEvent("download",{timeout:90000});await menuCommand("step");
+  assert.match(await fs.readFile(await (await draftStep).path(),"utf8"),/MANIFOLD_SOLID_BREP/);
+  console.log("PASS Shell and Draft picking, preview, invalid input, cancel, edit, reload and STEP");
+ }
+
  // Interaction parity: box selection, live native drag and dimensions with expressions.
  await menuCommand("new");await volume(0);
  await beginSketch();

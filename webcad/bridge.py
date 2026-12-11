@@ -1440,7 +1440,7 @@ def finish_sketch():
     draft = None
 
 
-SOLID_KINDS=("extrude","revolve","fillet","chamfer","hole","thread")
+SOLID_KINDS=("extrude","revolve","fillet","chamfer","hole","thread","shell","draft")
 
 
 def solid_base(req):
@@ -1515,7 +1515,7 @@ def target_ref(state,pick,end):
     raise ValueError("Invalid end target")
 
 
-def solid_catalog(state, *, thread=False):
+def solid_catalog(state, *, thread=False, body_faces=False):
     result={"sketches":{},"parts":[],"planes":[]}
     for fid,sr in state.sketches.items():
         curves=[]
@@ -1544,6 +1544,8 @@ def solid_catalog(state, *, thread=False):
              "faces":[{"index":i,"planar":K.planar_face_plane(f) is not None,"edges":[j for j,e in enumerate(K.edges(p.shape)) if any(e.IsSame(x) for x in K.edges(f))]} for i,f in enumerate(faces)],
              "edges":[{"index":i,"axis":K.edge_line(e) is not None or "axis" in K.edge_info(e)} for i,e in enumerate(K.edges(p.shape))],
              "vertices":len(K.vertex_points(p.shape))}
+        if body_faces:
+            part["solid"] = bool(K.solids(p.shape))
         if thread:
             part["thread_faces"] = []
             if K.solids(p.shape):
@@ -1599,6 +1601,9 @@ def saved_solid_picks(state,p):
         try:return fn(r)
         except (K.KernelError,KeyError,IndexError,ValueError,TypeError,StopIteration):
             missing.append(label);return None
+    def neutral(r):
+        F.resolve_plane(state, r)
+        return target({"kind": "plane", "ref": r})
     def curve(r):
         result=curve_pick(r)
         src=r.get("from")
@@ -1637,13 +1642,14 @@ def saved_solid_picks(state,p):
             "axis":recover(axis_pick,"axis",p["axis"]) if p.get("axis") else None,
             "target":recover(target,"target",p["up_to"]) if p.get("up_to") else None,
             "target2":recover(target,"target2",p["up_to2"]) if p.get("up_to2") else None,
+            "neutral":recover(neutral,"neutral",p["neutral"]) if p.get("neutral") else None,
             "missing":missing}
 
 
 def solid_context(req):
     state,index,f=solid_base(req)
     kind=req.get("kind")
-    result={"catalog":solid_catalog(state, thread=kind=="thread"),"variables":dict(state.vars),"variable_kinds":dict(state.var_kinds),"units":doc.units,
+    result={"catalog":solid_catalog(state, thread=kind=="thread", body_faces=kind in ("shell", "draft")),"variables":dict(state.vars),"variable_kinds":dict(state.var_kinds),"units":doc.units,
             "defaults":F.default_params(kind,state) if kind in SOLID_KINDS else {}}
     if kind == "thread":
         result["thread_sizes"] = list(K.ISO_PITCH)
@@ -1762,6 +1768,24 @@ def build_solid(req,base=None):
             p.update(major=val("major", 6, 1e-3), pitch=val("pitch", 1, 1e-3))
         if length_mode == "length":
             p["length"] = val("length", 10, 1e-3)
+    elif kind in ("shell", "draft"):
+        refs = []
+        for pick in req.get("faces", []):
+            ref = ref_for_pick(state, pick, "face")
+            if not K.solids(state.parts[pick["part"]].shape):
+                raise ValueError("Выберите грань твёрдого тела")
+            if ref not in refs:
+                refs.append(ref)
+        if not refs:
+            raise ValueError("Выберите грани твёрдого тела")
+        p["faces"] = refs
+        if kind == "shell":
+            p.update(thickness=val("value", 2, 1e-8), outward=bool(req.get("outward")))
+        else:
+            target = target_ref(state, req.get("neutral"), "up_to_face")
+            neutral = {"kind": "face", "face": target["ref"]} if target["kind"] == "face" else target["ref"]
+            F.resolve_plane(state, neutral)
+            p.update(neutral=neutral, angle=val("value", 3, angle=True), flip=bool(req.get("flip")))
     elif kind in ("extrude","revolve"):
         creation=choice("creation",("solid","surface","thin"),"solid")
         profiles=req.get("profiles",[{"sketch":req.get("sketch"),"index":i} for i in req.get("regions",[])])

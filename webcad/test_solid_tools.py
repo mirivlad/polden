@@ -146,6 +146,69 @@ class SolidTools(unittest.TestCase):
             self.op("hole", **{**request, "scope": ["missing"]}, id=fid)
         self.assertEqual((b.doc.to_json(), len(b.doc._undo)), before)
 
+    def test_shell_preview_and_edit_face_references(self):
+        b.call({"op": "demo"})
+        pid, part = next(iter(b.doc.state.parts.items()))
+        faces = K.faces(part.shape)
+        top = next(i for i, face in enumerate(faces) if K.face_info(face)["n"][2] > 0.9)
+        opening = [{"part": pid, "index": top}]
+        b.call({"op": "units", "unit": "cm"})
+        self.assertAlmostEqual(self.preview("shell", faces=opening, value="0.2")["volume"], 4512)
+        self.assertAlmostEqual(self.op("shell", faces=opening, value="0.2")["volume"], 4512)
+        fid = b.doc.features[-1]["id"]
+        ctx = b.call({"op": "solid_context", "kind": "shell", "id": fid})
+        self.assertEqual(ctx["picks"]["faces"], opening)
+        self.assertEqual(ctx["params"]["thickness"], 2)
+        self.assertFalse(ctx["picks"]["missing"])
+
+        edit = dict(id=fid, faces=opening, value="1 mm", outward=True)
+        outside = self.preview("shell", **edit)["volume"]
+        self.assertAlmostEqual(self.op("shell", **edit)["volume"], outside)
+        shape = b.doc.state.parts[pid].shape
+        self.assertTrue(K.is_valid(shape))
+        low, high = K.bbox(shape)
+        for actual, expected in zip(high - low, [42, 32, 11]):
+            self.assertAlmostEqual(actual, expected, places=5)
+        self.assertAlmostEqual(b.call({"op": "undo"})["volume"], 4512)
+        self.assertAlmostEqual(b.call({"op": "redo"})["volume"], outside)
+        self.assertAlmostEqual(b.call({"op": "open", "content": b.doc.to_json()})["volume"], outside)
+        before = b.doc.to_json(), list(b.doc._undo)
+        with self.assertRaisesRegex(ValueError, "smaller thickness"):
+            self.preview("shell", **{**edit, "value": "20 mm", "outward": False})
+        self.assertEqual((b.doc.to_json(), b.doc._undo), before)
+
+    def test_draft_preview_and_edit_neutral_reference(self):
+        b.call({"op": "demo"})
+        pid, part = next(iter(b.doc.state.parts.items()))
+        normals = [K.face_info(face)["n"] for face in K.faces(part.shape)]
+        sides = [{"part": pid, "index": i} for i, normal in enumerate(normals) if abs(normal[2]) < 0.1]
+        bottom = next(i for i, normal in enumerate(normals) if normal[2] < -0.9)
+        angle = math.tan(math.radians(5))
+        expected = 12000 - 7000 * angle + 4000 / 3 * angle ** 2
+        args = dict(faces=sides, value="5 deg", neutral={"kind": "plane", "name": "Top"})
+        self.assertAlmostEqual(self.preview("draft", **args)["volume"], expected)
+        self.assertAlmostEqual(self.op("draft", **args)["volume"], expected)
+        fid = b.doc.features[-1]["id"]
+        ctx = b.call({"op": "solid_context", "kind": "draft", "id": fid})
+        self.assertEqual(ctx["picks"]["neutral"], args["neutral"])
+        self.assertEqual(ctx["picks"]["faces"], sides)
+        self.assertFalse(ctx["picks"]["missing"])
+
+        neutral = {"kind": "face", "part": pid, "index": bottom}
+        replacement = dict(id=fid, faces=sides[1:], value="8 deg", neutral=neutral, flip=True)
+        adjusted = self.preview("draft", **replacement)["volume"]
+        self.assertNotAlmostEqual(adjusted, expected)
+        self.assertAlmostEqual(self.op("draft", **replacement)["volume"], adjusted)
+        self.assertTrue(K.is_valid(b.doc.state.parts[pid].shape))
+        self.assertAlmostEqual(b.call({"op": "open", "content": b.doc.to_json()})["volume"], adjusted)
+        ctx = b.call({"op": "solid_context", "kind": "draft", "id": fid})
+        self.assertEqual(ctx["picks"]["neutral"], neutral)
+        self.assertEqual(ctx["picks"]["faces"], sides[1:])
+        baseline = b.doc.to_json(), list(b.doc._undo)
+        with self.assertRaisesRegex(ValueError, "Can't draft"):
+            self.preview("draft", **{**replacement, "faces": [{"part": pid, "index": bottom}]})
+        self.assertEqual((b.doc.to_json(), b.doc._undo), baseline)
+
     def test_external_thread_preview_edit_and_history(self):
         profile, _ = self.sketch("circle", [(0, 0), (3, 0)])
         unthreaded = self.op("extrude", sketch=profile, regions=[0], value=4)["volume"]
