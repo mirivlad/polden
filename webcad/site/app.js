@@ -1,4 +1,5 @@
 import {setupProjects} from "./projects-ui.js";
+import {setupDrafts} from "./project-drafts.js";
 import * as THREE from "three";
 import {OrbitControls} from "./three/examples/jsm/controls/OrbitControls.js";
 import {SketchEditor} from "./sketch-ui.js";
@@ -8,7 +9,7 @@ const unitFactor=unit=>({mm:1,cm:10,m:1000,in:25.4,ft:304.8})[unit]||1;
 const displayUnit=unit=>({mm:"мм",cm:"см",m:"м",in:"in",ft:"ft"})[unit]||"мм";
 const worker=new Worker("./worker.js");
 let seq=0,current=null,selected=null,busy=false,ready=false;
-let accountModel=false;
+let accountModel=false,drafts;
 let selectedRows=new Set(),selectionAnchor=null,selectedFolder=null;
 const pending=new Map();
 function status(text){$("status").textContent=text==="Готово"?"":text;document.body.dataset.status=text;}
@@ -1086,6 +1087,7 @@ function buttons(){const active=sketchEditor?.active;
  }
  $("system-fonts").disabled=$("import-font").disabled||openingSystemFonts;
  $("projects-menu").disabled||=!!solidKind||choosingSketchPlane()||editingVariable();
+ $("draft-menu").disabled=$("projects-menu").disabled;
  $("main-tools").hidden=!!active;
  $("units").disabled=!ready||busy||!!active||!!solidKind||!current;
  $("new-folder").disabled=!canEditHistory();
@@ -1094,10 +1096,10 @@ function buttons(){const active=sketchEditor?.active;
  $("sketch-plane-cancel").disabled=busy;
 }
 async function request(op,args={}){if(busy)throw Error("Вычисление уже выполняется");if(op!=="units")closeMeasurements();if(solidKind&&op!=="solid")closeSolid();if(editingVariable()&&op!=="variable")closeVariable();if(sketchEditor.active&&!op.startsWith("sketch_"))throw Error("Сначала завершите эскиз");busy=true;buttons();clearError();status("Вычисление…");try{const r=await call(op,args);status("Готово");return r;}catch(e){if(op==="sketch_install_font")status("Готово");else error(e);throw e;}finally{busy=false;buttons();}}
-async function run(op,args={},refit=false){try{const r=await request(op,args);if(r.file!==undefined){const bytes=op==="export"?Uint8Array.from(atob(r.file),c=>c.charCodeAt(0)):r.file;const url=URL.createObjectURL(new Blob([bytes],{type:"application/octet-stream"}));const a=document.createElement("a");a.href=url;a.download=r.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}else{if(["open","demo","new"].includes(op)){accountModel=false;selected=null;selectedRows.clear();selectionAnchor=selectedFolder=null;selectStandardPlane(null);closeSketchPlanePrompt();}if(op==="solid"){solidOriginal=null;solidEdit=null;solidKind=null;solidContext=null;$("solid-dialog").hidden=true;}renderModel(r,refit);if(op==="units"&&measuring())updateMeasurements();}return r;}catch(e){return null;}}
+async function run(op,args={},refit=false,draft={}){try{const r=await request(op,args);if(r.file!==undefined){const bytes=op==="export"?Uint8Array.from(atob(r.file),c=>c.charCodeAt(0)):r.file;const url=URL.createObjectURL(new Blob([bytes],{type:"application/octet-stream"}));const a=document.createElement("a");a.href=url;a.download=r.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}else{if(["open","demo","new"].includes(op)){drafts?.replace(draft.binding,draft.record);accountModel=false;selected=null;selectedRows.clear();selectionAnchor=selectedFolder=null;selectStandardPlane(null);closeSketchPlanePrompt();}if(op==="solid"){solidOriginal=null;solidEdit=null;solidKind=null;solidContext=null;$("solid-dialog").hidden=true;}renderModel(r,refit);if(op!=="new"&&!draft.record)drafts?.changed(r.name,!!draft.binding);if(op==="units"&&measuring())updateMeasurements();}return r;}catch(e){return null;}}
 const diagnosticsPanel=$("errors").parentElement;
 const sketchEditor=new SketchEditor(request,(result,sketchView)=>{
- diagnosticsPanel.append($("errors"));renderModel(result);restoreSketchCamera(sketchView,sketchRotation);sketchRotation=null;buttons();
+ diagnosticsPanel.append($("errors"));renderModel(result);drafts?.changed(result.name);restoreSketchCamera(sketchView,sketchRotation);sketchRotation=null;buttons();
 },error,call,updateScaleBar,orbitSketch,()=>restoreSketchCamera(currentSketchView(),sketchRotation),drawSketchOrigin,pickSketchModel,clearError);
 $("sk-normal").onclick=()=>{
  if(sketchEditor.active)orientSketch(null);
@@ -1983,7 +1985,7 @@ $("delete").onclick=()=>{
 $("rename").onclick=()=>{const f=selectedFeature();if(f){const name=prompt("Название",f.name);if(name?.trim())run("rename",{id:f.id,name:name.trim()});}};
 $("suppress").onclick=()=>{const f=selectedFeature();if(f)run("suppress",{id:f.id,value:!f.suppressed});};
 window.addEventListener("keydown",e=>{
- if($("sk-text-modal").open||systemFontDialog.open||$("projects-dialog").open)return;
+ if($("sk-text-modal").open||systemFontDialog.open||$("projects-dialog").open||$("draft-dialog").open)return;
  if(e.key==="Escape"&&measuring()){e.preventDefault();closeMeasurements();$("measure").focus();return;}
  if(e.key==="Escape"&&choosingSketchPlane()&&!busy){closeSketchPlanePrompt();return;}
  if(e.defaultPrevented||e.isComposing||e.target.matches("input,textarea,select,[contenteditable]"))return;
@@ -2004,12 +2006,23 @@ window.addEventListener("keydown",e=>{
  else if(e.ctrlKey&&e.code==="KeyS"){e.preventDefault();run("save");}
 });
 $("offline").onclick=async()=>{if(!("serviceWorker" in navigator)){error("Офлайн-кэш требует HTTPS или localhost");return;}try{status("Подготовка офлайн-кэша…");const registration=await navigator.serviceWorker.register("./sw.js");await navigator.serviceWorker.ready;if(!navigator.serviceWorker.controller){await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error("Офлайн-кэш не активировался")),240000);navigator.serviceWorker.addEventListener("controllerchange",()=>{clearTimeout(timer);resolve();},{once:true});});}status("Офлайн-кэш готов");document.body.dataset.offline="ready";}catch(e){error(e);}};
-try{const info=await call("init");$("runtime").textContent="Python "+info.python+" · OCP "+info.ocp+" · "+info.platform;document.body.dataset.runtime="ready";if(!renderer)throw Error("WebGL недоступен");ready=true;buttons();const result=await run("new",{},true);if(!result)throw Error($("errors").textContent);document.body.dataset.ready="true";}catch(e){error(e);$("hint").textContent="Ядро не запустилось. См. диагностику.";document.body.dataset.ready="false";}
+function canEditModel(){return ready&&current&&!busy&&!sketchEditor.active&&!solidKind&&!choosingSketchPlane()&&!editingVariable();}
+drafts=setupDrafts({
+ capture:async()=> (await call("save")).file,
+ openModel:async record=>{
+  const opened=await run("open",{content:record.content},true,{record});
+  if(opened)accountModel=record.scope.includes(":account:");
+  return opened;
+ },
+ clearModel:()=>run("new",{},true),
+ canEdit:canEditModel,
+});
+try{const info=await call("init");await drafts.ready;$("runtime").textContent="Python "+info.python+" · OCP "+info.ocp+" · "+info.platform;document.body.dataset.runtime="ready";if(!renderer)throw Error("WebGL недоступен");ready=true;buttons();const result=await run("new",{},true);if(!result)throw Error($("errors").textContent);document.body.dataset.ready="true";}catch(e){error(e);$("hint").textContent="Ядро не запустилось. См. диагностику.";document.body.dataset.ready="false";}
 
 setupProjects({
  saveModel:async()=> (await request("save")).file,
- openModel:async(content,privateProject)=>{
-  const opened=await run("open",{content},true);
+ openModel:async(content,privateProject,binding)=>{
+  const opened=await run("open",{content},true,{binding});
   if(opened)accountModel=privateProject;
   return opened;
  },
@@ -2017,5 +2030,7 @@ setupProjects({
   if(accountModel&&!await run("new",{},true))throw Error("Закройте модель перед сменой аккаунта.");
  },
  modelName:()=>current?.name||"",
- canOpen:()=>ready&&current&&!busy&&!sketchEditor.active&&!solidKind&&!choosingSketchPlane()&&!editingVariable(),
+ accountChanged:drafts.accountChanged,
+ associateDraft:drafts.associate,
+ canOpen:canEditModel,
 });

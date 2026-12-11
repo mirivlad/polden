@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -99,5 +100,33 @@ func TestConcurrentConditionalSavesKeepOneHead(t *testing.T) {
 	}
 	if _, err := first.appendVersion(ctx, "another-owner", p.ID, []byte("other"), versionSync{baseRevision: 1, key: "first"}); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("conditional save escaped project scope: %v", err)
+	}
+}
+
+func TestInstallationIdentitySurvivesReopenAndRestore(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	s := openTestStore(t, dir)
+	c := ownerConfig(t, dir, nil)
+	status := decode[struct{ Installation string }](t, request(t, handler(c, s, fstest.MapFS{}), "GET", "/status", "", 200))
+	if status.Installation != s.installation || len(s.installation) != 32 {
+		t.Fatalf("unexpected installation identity %q", status.Installation)
+	}
+	if next := openTestStore(t, dir); next.installation != s.installation {
+		t.Fatal("reopening the database changed its identity")
+	}
+	backup := filepath.Join(t.TempDir(), "backup.sqlite")
+	if err := snapshotDatabase(ctx, filepath.Join(dir, databaseName), backup); err != nil {
+		t.Fatal(err)
+	}
+	recovered := t.TempDir()
+	if err := restoreDatabase(ctx, backup, recovered); err != nil {
+		t.Fatal(err)
+	}
+	if restored := openTestStore(t, recovered); restored.installation != s.installation {
+		t.Fatal("restoring a backup changed its installation identity")
+	}
+	if newDB := openTestStore(t, t.TempDir()); newDB.installation == s.installation {
+		t.Fatal("independent databases share the same identity")
 	}
 }

@@ -167,6 +167,14 @@
 #projects-new-project{border-top:1px solid var(--border);padding-top:10px}
 #projects-message{margin:8px 0 0;color:#354c6a}
 #projects-message:empty{display:none}
+#draft-dialog{width:min(460px,calc(100vw - 24px));border:1px solid var(--border);border-radius:6px;padding:14px;color:var(--ink)}
+#draft-dialog::backdrop{background:#26314028}
+#draft-dialog header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+#draft-dialog h2{margin:0;font-size:16px}
+#draft-dialog label{display:grid;gap:4px;margin-bottom:10px}
+#draft-dialog select{width:100%;padding:5px 7px;border:1px solid var(--border);border-radius:3px;background:white}
+#draft-state{color:#354c6a}
+#draft-state:empty{display:none}
 #rollback-line{position:relative;height:12px;margin:0 9px;padding:0;border:0;background:none;cursor:ns-resize;touch-action:none}
 #rollback-line:disabled{opacity:1;cursor:default}
 #rollback-line::before{content:"";position:absolute;inset:4px 0;border-radius:2px;background:#236fd0}

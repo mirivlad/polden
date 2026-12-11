@@ -18,7 +18,7 @@ import (
 
 const databaseName = "polden.sqlite"
 const applicationID = 0x504f4c44 // POLD
-const schemaVersion = 5
+const schemaVersion = 6
 const localProjectOwner = ""
 
 //go:embed migrations/001_projects.sql
@@ -36,13 +36,17 @@ var accountAccessMigration string
 //go:embed migrations/005_version_sync.sql
 var versionSyncMigration string
 
-var migrations = [schemaVersion]string{projectsMigration, projectOwnersMigration, accountsMigration, accountAccessMigration, versionSyncMigration}
+//go:embed migrations/006_installation_identity.sql
+var installationMigration string
+
+var migrations = [schemaVersion]string{projectsMigration, projectOwnersMigration, accountsMigration, accountAccessMigration, versionSyncMigration, installationMigration}
 
 var errSyncBaseMissing = errors.New("base revision is unavailable")
 var errSyncKeyReused = errors.New("sync key already used for a different version")
 
 type store struct {
-	db *sql.DB
+	db           *sql.DB
+	installation string
 }
 
 type folder struct {
@@ -110,7 +114,12 @@ func openStore(ctx context.Context, dir string) (*store, error) {
 		db.Close()
 		return nil, err
 	}
-	return &store{db: db}, nil
+	result := &store{db: db}
+	if err := db.QueryRowContext(ctx, `SELECT id FROM installation`).Scan(&result.installation); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return result, nil
 }
 
 func migrate(ctx context.Context, db *sql.DB) error {
