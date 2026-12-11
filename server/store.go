@@ -18,7 +18,7 @@ import (
 
 const databaseName = "polden.sqlite"
 const applicationID = 0x504f4c44 // POLD
-const schemaVersion = 2
+const schemaVersion = 3
 const localProjectOwner = ""
 
 //go:embed migrations/001_projects.sql
@@ -27,7 +27,10 @@ var projectsMigration string
 //go:embed migrations/002_project_owners.sql
 var projectOwnersMigration string
 
-var migrations = [schemaVersion]string{projectsMigration, projectOwnersMigration}
+//go:embed migrations/003_accounts.sql
+var accountsMigration string
+
+var migrations = [schemaVersion]string{projectsMigration, projectOwnersMigration, accountsMigration}
 
 type store struct {
 	db *sql.DB

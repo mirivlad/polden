@@ -19,6 +19,8 @@ import (
 	"time"
 )
 
+const defaultAssets = "/usr/share/polden"
+
 type config struct {
 	assets  string
 	listen  string
@@ -36,7 +38,7 @@ func loopback(host string) bool {
 func configFromEnv(getenv func(string) string) (config, error) {
 	c := config{assets: getenv("POLDEN_ASSETS_DIR"), listen: getenv("POLDEN_LISTEN"), dataDir: getenv("POLDEN_DATA_DIR")}
 	if c.assets == "" {
-		c.assets = "/usr/share/polden"
+		c.assets = defaultAssets
 	}
 	if mode := getenv("REGISTRATION_MODE"); mode != "" && mode != "disabled" {
 		return c, errors.New("set REGISTRATION_MODE=disabled for this version")
@@ -149,15 +151,24 @@ func run(args []string) error {
 	if len(args) != 0 {
 		dir := os.Getenv("POLDEN_DATA_DIR")
 		if dir == "" || len(args) != 2 {
-			return errors.New("set POLDEN_DATA_DIR and use polden backup FILE or polden restore FILE")
+			return errors.New("set POLDEN_DATA_DIR and use polden backup FILE, polden restore FILE, or polden bootstrap-admin EMAIL")
 		}
 		switch args[0] {
 		case "backup":
 			return snapshotDatabase(context.Background(), filepath.Join(dir, databaseName), args[1])
 		case "restore":
 			return restoreDatabase(context.Background(), args[1], dir)
+		case "bootstrap-admin":
+			assets := os.Getenv("POLDEN_ASSETS_DIR")
+			if assets == "" {
+				assets = defaultAssets
+			}
+			if err := checkDataPath(assets, dir); err != nil {
+				return err
+			}
+			return bootstrapAdmin(context.Background(), dir, args[1], os.Stdin)
 		default:
-			return errors.New("use polden backup FILE or polden restore FILE")
+			return errors.New("use polden backup FILE, polden restore FILE, or polden bootstrap-admin EMAIL")
 		}
 	}
 	c, err := configFromEnv(os.Getenv)
