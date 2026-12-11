@@ -552,7 +552,7 @@ export class SketchEditor {
    const points=this.anchors.map(a=>a.uv);
    if(distance(points.at(-1),this.mouse.uv)>1e-8)points.push(this.mouse.uv);
    op="sketch_spline_preview";args={points,closed:$("sk-spline-closed").checked&&points.length>=3,poles:this.tool==="spline_cp"};
-  }else if(!["line_mid","hexagon","arc_center","arc_tan"].includes(this.tool)&&this.anchors.length===constructionCounts[this.tool]-1){
+  }else if(!["line_mid","hexagon","arc_center","arc_tan","conic"].includes(this.tool)&&this.anchors.length===constructionCounts[this.tool]-1){
    op="sketch_construction_preview";args={tool:this.tool,points:[...this.anchors,this.drawingPoint(this.mouse,this.drawingFree)],clockwise:this.arcSweep<0};
   }else return;
   this.drawingRequest={version:this.drawingVersion,op,args};
@@ -1334,8 +1334,8 @@ export class SketchEditor {
    if(this.tool==="line_mid")this.line(add(a,sub(a,b)),b,color,1.5,dash);
    else if(this.drawingPaths?.length){
     for(const path of this.drawingPaths)for(let i=1;i<path.length;i++)this.line(path[i-1],path[i],color,1.5,dash);
-    if(this.tool==="spline_cp"||this.tool==="conic"){
-     const controls=this.tool==="conic"?[a,b,this.anchors[1].uv]:[...this.anchors.map(p=>p.uv),b];
+    if(this.tool==="spline_cp"){
+     const controls=[...this.anchors.map(p=>p.uv),b];
      for(let i=1;i<controls.length;i++)this.line(controls[i-1],controls[i],"#a4acb8",1,[2,4]);
     }
    }else if(this.tool==="arc_center"&&this.anchors.length===2){
@@ -1360,6 +1360,13 @@ export class SketchEditor {
      const [start,end]=offset>0?[from,to]:[to,from];
      this.drawProjectedArc(center,[radius,0],[0,radius],start,start+wrap(end-start),color,dash);
     }
+   }else if(this.tool==="conic"&&this.anchors.length===2){
+    // At the initial rho of 0.5 the three rational weights are equal.
+    const end=this.anchors[1].uv;
+    c.beginPath();c.setLineDash(dash);c.strokeStyle=color;c.lineWidth=1.5;
+    c.moveTo(...this.screen(a));c.quadraticCurveTo(...this.screen(b),...this.screen(end));
+    c.stroke();c.setLineDash([]);
+    this.line(a,b,"#a4acb8",1,[2,4]);this.line(b,end,"#a4acb8",1,[2,4]);
    }else if(this.tool==="ellipse_arc"&&(this.anchors.length===2||this.anchors.length===3)){
     const axis=sub(this.anchors[1].uv,a),major=Math.hypot(...axis);
     if(major>1e-8){

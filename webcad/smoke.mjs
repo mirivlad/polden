@@ -1264,23 +1264,26 @@ try {
  await sketchTool("arc_tan");
  await conAt(-5,10);
  const tangentCanvas=page.locator("#sketch-canvas"),diagonal=10/Math.SQRT2;
- async function expectTangentPreview(cursor,probe,pixel=screenPoint){
-  await tangentCanvas.evaluate((canvas,[px,py])=>canvas.addEventListener("pointermove",()=>{
-   const bounds=canvas.getBoundingClientRect();
-   const x=Math.round((px-bounds.x)*canvas.width/bounds.width);
-   const y=Math.round((py-bounds.y)*canvas.height/bounds.height);
-   const rgba=canvas.getContext("2d").getImageData(x-3,y-3,7,7).data;
-   let visible=false;
-   for(let i=0;i<rgba.length;i+=4)if(rgba[i+3]>=128&&rgba[i+2]-rgba[i]>65)visible=true;
-   canvas.dataset.testTangentPreview=String(visible);
-  },{once:true}),await pixel(...probe));
+ async function expectSketchPreview(cursor,probe,pixel=screenPoint){
+  await tangentCanvas.evaluate((canvas,[px,py])=>{
+   delete canvas.dataset.testCurvePreview;
+   canvas.addEventListener("pointermove",()=>{
+    const bounds=canvas.getBoundingClientRect();
+    const x=Math.round((px-bounds.x)*canvas.width/bounds.width);
+    const y=Math.round((py-bounds.y)*canvas.height/bounds.height);
+    const rgba=canvas.getContext("2d").getImageData(x-3,y-3,7,7).data;
+    let visible=false;
+    for(let i=0;i<rgba.length;i+=4)if(rgba[i+3]>=128&&rgba[i+2]-rgba[i]>65)visible=true;
+    canvas.dataset.testCurvePreview=String(visible);
+   },{once:true});
+  },await pixel(...probe));
   await page.mouse.move(...await pixel(...cursor));
-  assert.equal(await tangentCanvas.getAttribute("data-test-tangent-preview"),"true",`Tangent preview at ${cursor}`);
+  assert.equal(await tangentCanvas.getAttribute("data-test-curve-preview"),"true",`Sketch preview at ${cursor}`);
  }
  await page.keyboard.down("Shift");
- await expectTangentPreview([5,20],[-5+diagonal,20-diagonal]);
- await expectTangentPreview([5,0],[-5+diagonal,diagonal]);
- await expectTangentPreview([-15,20],[5,20]);
+ await expectSketchPreview([5,20],[-5+diagonal,20-diagonal]);
+ await expectSketchPreview([5,0],[-5+diagonal,diagonal]);
+ await expectSketchPreview([-15,20],[5,20]);
  await page.keyboard.up("Shift");
  const tangentBounds=await tangentCanvas.boundingBox();
  const tangentX=tangentBounds.x+tangentBounds.width/2,tangentY=tangentBounds.y+tangentBounds.height/2;
@@ -1298,14 +1301,18 @@ try {
   return [x,tangentY+(y-tangentY)*tangentTilt];
  }
  await page.keyboard.down("Shift");
- await expectTangentPreview([5,10],[0,10],tangentPixel);
+ await expectSketchPreview([5,10],[0,10],tangentPixel);
  await page.mouse.click(...await tangentPixel(5,20));await page.keyboard.up("Shift");
  await objects(2);await conCount("tangent",1);
  const tangentArc=await finishDrawing(),tangentRule=tangentArc.constraints.find(c=>c.type==="tangent");
  assert.equal(tangentArc.entities[tangentRule.refs[0]].type,"arc");
  console.log("PASS tangent arc previews immediately and continues the selected line endpoint");
 
- await startDrawing("conic");await conAt(-15,-5,true);await conAt(5,-5,true);await conAt(-5,8,true);
+ await startDrawing("conic");await conAt(-15,-5,true);await conAt(5,-5,true);
+ await page.keyboard.down("Shift");
+ await expectSketchPreview([-7,10],[-6,2.5]);
+ await expectSketchPreview([-5,-15],[-5,-10]);
+ await page.keyboard.up("Shift");await conAt(-5,8,true);
  await page.locator("#sk-op-value").fill("1");
  await page.waitForFunction(()=>document.querySelector("#sk-op-error").textContent.includes("Rho"));
  await page.locator("#sk-op-value").fill("0.6");
@@ -1316,7 +1323,7 @@ try {
  await page.locator("#sk-op-value").fill("0.5");
  const conic=Object.values((await finishDrawing()).entities)[0];
  assert(conic.poles);assert.equal(conic.rho,.5);assert(Math.abs(conic.weights[1]-1)<1e-12);
- console.log("PASS conic validates rho and saves native rational weights");
+ console.log("PASS conic previews immediately, validates rho and saves native rational weights");
 
  await startDrawing("spline_cp");await conAt(-16,-5,true);await conAt(-6,10,true);await conAt(7,-4,true);
  await page.locator("#sk-spline-closed").check();await page.locator("#sk-spline-done").click();await objects(1);
