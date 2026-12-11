@@ -104,7 +104,7 @@ jobs:
               fi
             )
           done
-      - name: Account registration, approval and isolation
+      - name: Account registration, approval and offline drafts
         run: |
           root="$PWD"
           for browser in chromium firefox; do

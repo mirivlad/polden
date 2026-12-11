@@ -1671,7 +1671,14 @@ try {
 
  await menuCommand("offline");
  await page.waitForFunction(()=>document.body.dataset.offline==="ready"||document.querySelector("#errors").textContent.trim(),{},{timeout:240000});await noError();
- await context.setOffline(true);await page.reload();await ready();await volume(0);
+ await context.setOffline(true);
+ await menuCommand("demo");await volume(12000);
+ await page.locator("#features button").filter({hasText:/extrude/i}).first().click();
+ await page.locator("#depth").fill("14");await page.locator("#apply").click();await volume(16800);
+ await page.locator('#draft-state[data-state="saved"]').waitFor();
+ await page.reload();await ready();await volume(0);
+ await menuCommand("draft-menu");await page.locator("#draft-restore").click();await volume(16800);
+ console.log(`PASS local draft restores the edited model after offline reload in ${engine}`);
  await open(created);await volume(expected,0.1);
  await open(textFile);await volume(2*glyphArea,.1);
  for(const {data,volume:expectedVolume} of installedTextFaces){

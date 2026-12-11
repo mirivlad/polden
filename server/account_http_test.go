@@ -283,7 +283,7 @@ func TestLocalProjectsMoveAndAccountBackup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.appendVersion(ctx, localProjectOwner, p.ID, []byte("second bytes")); err != nil {
+	if _, err := s.appendVersion(ctx, localProjectOwner, p.ID, []byte("second bytes"), versionSync{}); err != nil {
 		t.Fatal(err)
 	}
 	const email, password = "admin@example.org", "administrator test password"

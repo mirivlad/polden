@@ -18,7 +18,7 @@ const directory=await fs.mkdtemp(path.join(os.tmpdir(),name));
 const secret="disposable account test password";
 const administrator="admin@example.test";
 const volumes=[];
-let browser,container=false,upstream;
+let browser,container=false,upstream,dropRevisionResponse=false,didDropRevisionResponse=false;
 const docker=(args,options={})=>execFileSync("docker",args,{encoding:"utf8",stdio:["pipe","pipe","pipe"],timeout:60000,...options});
 const keyFile=path.join(directory,"key.pem"),certFile=path.join(directory,"cert.pem");
 execFileSync("openssl",["req","-x509","-newkey","rsa:2048","-nodes","-days","1","-subj","/CN=polden-smtp.test",
@@ -28,6 +28,12 @@ const certPin=createHash("sha256").update(new X509Certificate(cert).publicKey.ex
 const proxy=https.createServer({key,cert},(request,response)=>{
  if(!upstream){response.writeHead(503).end();return;}
  const forwarded=http.request({hostname:"127.0.0.1",port:upstream,path:request.url,method:request.method,headers:request.headers},incoming=>{
+  if(dropRevisionResponse&&request.headers["idempotency-key"]&&incoming.statusCode===201){
+   dropRevisionResponse=false;didDropRevisionResponse=true;
+   incoming.resume();
+   response.destroy();
+   return;
+  }
   response.writeHead(incoming.statusCode,incoming.headers);
   incoming.pipe(response);
  });
@@ -117,6 +123,29 @@ async function projects(page){
  if(!await dialog.isVisible())await menu(page,"projects-menu");
  await dialog.waitFor();
 }
+async function waitReady(page){
+ await page.waitForFunction(()=>document.body.dataset.ready==="true",null,{timeout:180000});
+}
+async function drafts(page){
+ await menu(page,"draft-menu");
+ await page.locator("#draft-dialog").waitFor();
+}
+async function volume(page,expected){
+ await page.waitForFunction(expected=>Math.abs(Number(document.body.dataset.volume)-expected)<0.01,expected);
+}
+async function editDepth(page,depth){
+ await page.locator("#features button").filter({hasText:/extrude/i}).first().click();
+ await page.locator("#depth").fill(String(depth));
+ await page.locator("#apply").click();
+ await volume(page,1200*depth);
+ await page.locator('#draft-state[data-state="saved"]').waitFor();
+}
+async function selectProject(page,id){
+ await projects(page);
+ const projectsList=el(page,"list");
+ await projectsList.locator(`option[value="${id}"]`).waitFor({state:"attached"});
+ await projectsList.selectOption(id);
+}
 async function credentials(page,email,password=secret){
  await el(page,"email").fill(email);
  await el(page,"password").fill(password);
@@ -155,7 +184,7 @@ try{
  const first=await pageAt(),second=await pageAt(),admin=await pageAt();
  await projects(first);await register(first,"first@example.test");await login(first,"first@example.test");
  await el(first,"close").click();await menu(first,"demo");
- await first.waitForFunction(()=>Math.abs(Number(document.body.dataset.volume)-12000)<0.01);
+ await volume(first,12000);
  await projects(first);await el(first,"folder-name").fill("Личная папка");
  await el(first,"create-folder").click();
  await el(first,"folders").locator("option").filter({hasText:"Личная папка"}).waitFor({state:"attached"});
@@ -172,19 +201,55 @@ try{
  const offlineFile=first.waitForEvent("download");
  await menu(first,"save");
  assert((await offlineFile).suggestedFilename().endsWith(".fshape"));
+ await editDepth(first,15);
+ await first.reload();await waitReady(first);
+ await drafts(first);await first.locator("#draft-restore").click();
+ await volume(first,18000);
+ const peer=await pageAt();
+ await projects(peer);await login(peer,"first@example.test");
+ await selectProject(peer,id);await el(peer,"open-version").click();
+ await volume(peer,12000);await editDepth(peer,20);
+ await selectProject(peer,id);await el(peer,"save-version").click();
+ await peer.getByText("Новая версия сохранена.",{exact:true}).waitFor();
+ await peer.context().close();
+ dropRevisionResponse=true;
  await first.context().setOffline(false);
+ await first.locator('#draft-state[data-state="conflict"]').waitFor();
+ assert(didDropRevisionResponse);
+ await selectProject(first,id);
+ await el(first,"versions").locator('option[value="3"]').waitFor({state:"attached"});
+ assert.equal(await el(first,"versions").locator("option").count(),4);
+ assert.equal(await el(first,"versions").inputValue(),"2");
+ assert.match(await el(first,"versions").locator('option[value="3"]').textContent(),/конфликт/);
+ await el(first,"versions").selectOption("3");await el(first,"open-version").click();await volume(first,18000);
  await projects(second);await register(second,"second@example.test");await login(second,"second@example.test");
  await projects(admin);await login(admin,administrator);
  for(const visitor of [second,admin]){
   assert.equal(await visitor.evaluate(id=>fetch(`/api/v1/projects/${id}/versions/1`).then(r=>r.status),id),404);
  }
+ await projects(first);await logout(first);await login(first,"second@example.test");
+ await el(first,"close").click();await drafts(first);
+ assert.equal(await first.locator("#draft-select option").count(),1);
+ await first.locator("#draft-close").click();await menu(first,"demo");
+ await volume(first,12000);await first.locator('#draft-state[data-state="saved"]').waitFor();
+ await drafts(first);
+ first.once("dialog",confirmation=>confirmation.accept());
+ await first.locator("#draft-erase").click();
+ await first.locator("#draft-dialog").waitFor({state:"hidden"});await volume(first,0);
+ await drafts(first);assert.equal(await first.locator("#draft-select option").count(),1);
+ await first.locator("#draft-close").click();
+ await projects(first);await logout(first);await login(first,"first@example.test");
+ await el(first,"close").click();await drafts(first);
+ assert((await first.locator("#draft-select option").count())>1);
+ await first.locator("#draft-close").click();
+ console.log(`PASS ${engine} restores an edited offline draft, synchronizes a conflict, and clears only the selected account's drafts`);
  await start(shared,"closed");
  await first.reload();await first.waitForFunction(()=>document.body.dataset.ready==="true",null,{timeout:180000});
  await projects(first);await first.getByText("first@example.test",{exact:true}).waitFor();
  await el(first,"list").locator("option").filter({hasText:"Личная модель"}).waitFor({state:"attached"});
  await el(first,"list").selectOption(id);
  await el(first,"open-version").click();await el(first,"dialog").waitFor({state:"hidden"});
- await first.waitForFunction(()=>Math.abs(Number(document.body.dataset.volume)-12000)<0.01);
+ await volume(first,24000);
  await projects(first);await logout(first);await first.waitForFunction(()=>Number(document.body.dataset.volume)===0);
  assert.equal(await el(first,"project-name").inputValue(),"");
  assert(await el(first,"register").isHidden());

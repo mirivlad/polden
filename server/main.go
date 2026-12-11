@@ -117,7 +117,11 @@ func handler(c config, s *store, assets fs.FS) http.Handler {
 			replyError(w, http.StatusForbidden, "Use the configured loopback address")
 			return
 		}
-		reply(w, http.StatusOK, map[string]any{"projects": s != nil, "accounts": c.accounts.mode != ""})
+		state := map[string]any{"projects": s != nil, "accounts": c.accounts.mode != ""}
+		if s != nil {
+			state["installation"] = s.installation
+		}
+		reply(w, http.StatusOK, state)
 	})
 	if s != nil {
 		projects := projectAPI{store: s, ownerID: localProjectOwner}

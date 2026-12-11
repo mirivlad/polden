@@ -1,4 +1,4 @@
-export function setupProjects({saveModel, openModel, clearAccountModel, modelName, canOpen}) {
+export function setupProjects({saveModel, openModel, clearAccountModel, modelName, accountChanged, associateDraft, canOpen}) {
  const $=id=>document.getElementById("projects-"+id);
  const button=$("menu"),dialog=$("dialog");
  const folders=$("folders"),projectList=$("list"),versionList=$("versions");
@@ -113,7 +113,8 @@ export function setupProjects({saveModel, openModel, clearAccountModel, modelNam
   selectOptions(versionList,[],"Версия");
   if(!project||project.deleted)return;
   const versions=await query(`/projects/${project.id}/versions`);
-  const choices=versions.map(version=>[String(version.revision),`№ ${version.revision} · ${new Date(version.created_at).toLocaleString("ru-RU")}`]);
+  const choices=versions.map(version=>[String(version.revision),`№ ${version.revision} · ${new Date(version.created_at).toLocaleString("ru-RU")}`+
+   (version.conflict?tr(` · конфликт с базой № ${version.base_revision}`,` · conflict from base #${version.base_revision}`):"")]);
   selectOptions(versionList,choices,"Версия",choices[0]?.[0]);
  }
  async function refreshProjects(preferred=projectList.value){
@@ -177,7 +178,10 @@ export function setupProjects({saveModel, openModel, clearAccountModel, modelNam
     $("message").textContent=accountState.email_approval
      ?tr("Проверьте почту и выполните условия подтверждения, затем войдите.","Check your email and complete any required approvals before signing in.")
      :accountState.admin_approval?tr("После одобрения администратором войдите.","You can sign in once an administrator approves the account."):tr("Теперь можно войти.","You can sign in now.");
-   }else await refreshAccount();
+   }else{
+    await accountChanged();
+    await refreshAccount();
+   }
   });
  };
  for(const [field,purpose] of [["forgot","reset"],["resend","verify"]])$(field).onclick=()=>perform(async()=>{
@@ -198,6 +202,7 @@ export function setupProjects({saveModel, openModel, clearAccountModel, modelNam
  $("sign-out").onclick=()=>perform(async()=>{
   await postAccount("/logout");
   accountState.user=null;clearProjects();
+  await accountChanged(true);
   await clearAccountModel();
   ownerID="";
  });
@@ -244,19 +249,22 @@ export function setupProjects({saveModel, openModel, clearAccountModel, modelNam
    if(!name||!folders.value)return;
    const content=await saveModel();
    const project=await query(`/folders/${folders.value}/projects?name=${encodeURIComponent(name)}`,{method:"POST",body:content});
+   await associateDraft(project.id,project.latest,content,name);
    await refreshProjects(project.id);
    $("message").textContent="Проект сохранён.";
   });
  };
  $("save-version").onclick=()=>perform(async()=>{
   const content=await saveModel();
-  await query(`/projects/${projectList.value}/versions`,{method:"POST",body:content});
+  const saved=await query(`/projects/${projectList.value}/versions`,{method:"POST",body:content});
+  await associateDraft(projectList.value,saved.revision,content,currentProject().name);
   await refreshProjects();
   $("message").textContent="Новая версия сохранена.";
  });
  $("open-version").onclick=()=>perform(async()=>{
   const response=await api(versionPath());
-  if(await openModel(await response.text(),accountsEnabled))dialog.close();
+  const binding={project:projectList.value,base:Number(versionList.value)};
+  if(await openModel(await response.text(),accountsEnabled,binding))dialog.close();
   else throw Error("Не удалось открыть выбранную версию.");
  });
  $("download").onclick=()=>perform(async()=>{
@@ -273,12 +281,17 @@ export function setupProjects({saveModel, openModel, clearAccountModel, modelNam
   await api(`/projects/${projectList.value}/restore`,{method:"POST"});
   await refreshProjects();
  });
- fetch("./api/v1/status",{cache:"no-store"})
-  .then(response=>response.ok?response.json():null)
-  .then(status=>{
-   button.hidden=!status?.projects;
-   accountsEnabled=!!status?.accounts;
-   if(accountsEnabled&&linkPurpose)button.click();
-  })
-  .catch(()=>{});
+ function discoverProjects(){
+  fetch("./api/v1/status",{cache:"no-store"})
+   .then(response=>response.ok?response.json():null)
+   .then(status=>{
+    button.hidden=!status?.projects;
+    accountsEnabled=!!status?.accounts;
+    if(accountsEnabled&&linkPurpose&&!dialog.open)button.click();
+   })
+   .catch(()=>{});
+ }
+ discoverProjects();
+ window.addEventListener("online",discoverProjects);
+ window.addEventListener("polden-server-online",discoverProjects);
 }
