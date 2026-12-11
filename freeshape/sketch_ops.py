@@ -391,31 +391,64 @@ def split(sk: Sketch, eid: str, at) -> list:
 
 # --------------------------------------------------------------------------- tangent arc
 
+TANGENT_SAMPLES = 128
+
+
+def _tangent_outline(sk, eid):
+    entity = sk.entities[eid]
+    if entity["type"] == "spline":
+        from . import kernel as K
+
+        points = [sk.points[pid] for pid in entity["pts"]]
+        return K.spline_sample(points, entity.get("closed", False), TANGENT_SAMPLES,
+                               entity.get("poles", False), entity.get("weights"), endpoints_only=True)
+    return sk.polyline(eid, TANGENT_SAMPLES)
+
+
+def _outward_direction(sk, eid, ends, pid, outline=None):
+    e = sk.entities[eid]
+    if e["type"] == "line":
+        delta = sk.P(pid) - sk.P(ends[1] if pid == ends[0] else ends[0])
+    elif e["type"] == "arc":
+        x, y = sk.P(pid) - sk.P(e["c"])
+        ccw = np.array([-y, x])
+        delta = ccw if pid == ends[1] else -ccw
+    else:
+        points = _tangent_outline(sk, eid) if outline is None else outline
+        if len(points) < 2:
+            return None
+        delta = points[-1] - points[-2] if pid == ends[1] else points[0] - points[1]
+    length = float(np.linalg.norm(delta))
+    return delta / length if length > TOL else None
+
+
 def end_direction(sk: Sketch, pid: str):
     """(curve id, direction) of the open curve that ends at point `pid`, the direction pointing on out of the
     curve past that end (the way a tangent arc started there would set off). None if no curve ends there."""
     for eid in _users(sk, pid):
-        e = sk.entities[eid]
-        ends = _ends(e)
+        ends = _ends(sk.entities[eid])
         if not ends or pid not in ends:
             continue
-        P = sk.P(pid)
-        if e["type"] == "line":
-            d = P - sk.P(e["p2"] if e["p1"] == pid else e["p1"])
-        elif e["type"] == "arc":
-            r = P - sk.P(e["c"])
-            ccw = np.array([-r[1], r[0]])            # the way the arc runs, p1 → p2
-            d = ccw if pid == e["p2"] else -ccw
-        else:                                        # spline, elliptical arc: the last bit of its outline
-            pts = sk.polyline(eid, 128)
-            if pid == ends[1]:
-                d = pts[-1] - pts[-2]
-            else:
-                d = pts[0] - pts[1]
-        n = float(np.linalg.norm(d))
-        if n > TOL:
-            return eid, d / n
+        direction = _outward_direction(sk, eid, ends, pid)
+        if direction is not None:
+            return eid, direction
     return None
+
+
+def tangent_directions(sk: Sketch):
+    """Outward direction by endpoint, in the same curve order as end_direction."""
+    directions = {}
+    for eid, entity in sk.entities.items():
+        ends = _ends(entity)
+        if ends is None or all(pid in directions for pid in ends):
+            continue
+        outline = _tangent_outline(sk, eid) if entity["type"] in ("spline", "ellipse_arc") else None
+        for pid in ends:
+            if pid not in directions:
+                direction = _outward_direction(sk, eid, ends, pid, outline)
+                if direction is not None:
+                    directions[pid] = direction.tolist()
+    return directions
 
 
 def tangent_arc(sk: Sketch, start_pid: str, end, end_pid=None, construction=False) -> str:

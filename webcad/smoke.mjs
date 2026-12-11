@@ -544,6 +544,64 @@ try {
  await page.locator("#solid-apply").click();await volume(12800,.1);
  console.log("PASS Use Intersect saves fixed section curves and gives an 800 mm³ extrusion");
 
+ async function checkTiltedProjections(){
+  const sample=JSON.parse(await fs.readFile(new URL("../examples/polden_tilted_projection.fshape",import.meta.url),"utf8"));
+  const [baseSketch,base,datum,section]=sample.features;
+  const original={...sample,features:[baseSketch,{...base,params:{...base.params,depth:10}},datum]};
+  await open(Buffer.from(JSON.stringify(original)));await volume(12000,.1);
+  await page.locator(`#features button[data-feature="${datum.id}"]`).click();await beginSketch();
+  const canvas=page.locator("#sketch-canvas");
+  async function pickFromView(name,direction,point){
+   await menuCommand("view-"+name);
+   await page.waitForFunction(direction=>{
+    const {position,target}=JSON.parse(document.body.dataset.camera),ray=position.map((p,i)=>p-target[i]);
+    return ray.reduce((sum,v,i)=>sum+v*direction[i],0)/Math.hypot(...ray)>.99999;
+   },direction);
+   const {target,up}=JSON.parse(await page.locator("body").getAttribute("data-camera"));
+   const delta=point.map((p,i)=>p-target[i]);
+   const right=[up[1]*direction[2]-up[2]*direction[1],up[2]*direction[0]-up[0]*direction[2],up[0]*direction[1]-up[1]*direction[0]];
+   const dot=axis=>delta.reduce((sum,v,i)=>sum+v*axis[i],0);
+   const {scale}=JSON.parse(await canvas.getAttribute("data-transform"));
+   const box=await canvas.boundingBox();
+   await page.mouse.click(box.x+box.width/2+dot(right)*scale,box.y+box.height/2-dot(up)*scale);
+  }
+  await sketchTool("use_intersect");
+  for(const [index,[name,direction,point]] of [
+   ["front",[0,-1,0],[20,0,5]], ["right",[1,0,0],[40,15,5]],
+   ["back",[0,1,0],[20,30,5]], ["left",[-1,0,0],[0,5,5]],
+  ].entries()){
+   await pickFromView(name,direction,point);await objects(index+1);
+  }
+  await page.locator("#sk-undo").click();await objects(3);
+  await page.locator("#sk-redo").click();await objects(4);
+  await sketchTool("select");await canvas.focus();await page.keyboard.press("Control+a");
+  const revision=await page.locator("#sk-info").getAttribute("data-revision");
+  await page.keyboard.press("q");
+  await page.waitForFunction(revision=>document.querySelector("#sk-info").dataset.revision!==revision,revision);
+  await sketchTool("use");await page.locator("#construction").check();
+  await pickFromView("top",[0,0,1],[20,0,10]);await objects(5);await conCount("fix",10);
+  await page.locator("#sk-finish").click();await canvas.waitFor({state:"hidden"});
+  const savedSketch=await save(),captured=JSON.parse(savedSketch).features.at(-1);
+  assert.deepEqual(captured.params.sketch,section.params.sketch);
+  await open(savedSketch);await volume(12000,.1);
+  await extrudeSketch();
+  const area=1200/Math.cos(10*Math.PI/180),region=page.locator("#solid-regions input:checked");
+  await region.waitFor({state:"visible"});assert.equal(await region.count(),1);
+  assert(Math.abs(Number(await region.getAttribute("data-area"))-area)<.02);
+  await page.locator('[data-solid-segment="solid-op:new"]').click();
+  await page.locator("#solid-value").fill("2");await page.locator("#solid-apply").click();await volume(12000+2*area,.1);
+  await open(await save());await volume(12000+2*area,.1);
+  await page.locator(`#features button[data-feature="${base.id}"]`).click();
+  await page.locator("#depth").fill("14");await page.locator("#apply").click();await volume(16800+2*area,.1);
+  const editedFile=await save();
+  assert.deepEqual(JSON.parse(editedFile).features.find(f=>f.id===captured.id).params.sketch,captured.params.sketch);
+  await page.locator("#undo").click();await volume(12000+2*area,.1);
+  await page.locator("#redo").click();await volume(16800+2*area,.1);
+  await fs.writeFile("webcad-tilted-projection.fshape",editedFile);
+ }
+ await checkTiltedProjections();
+ console.log("PASS Use and Use Intersect on a tilted plane with fixed curves through history and source edits");
+
  await menuCommand("new");await volume(0);
  const planeDialog=page.locator("#datum-plane-dialog");
  await page.locator("#datum-plane").click();await planeDialog.waitFor({state:"visible"});
@@ -1262,12 +1320,57 @@ try {
  await startDrawing("arc_tan");await sketchTool("line");
  await conAt(-15,10,true);await conAt(-5,10,true);await objects(1);
  await sketchTool("arc_tan");
- await conAt(-5,10);await conAt(5,20,true);await objects(2);await conCount("tangent",1);
+ await conAt(-5,10);
+ const tangentCanvas=page.locator("#sketch-canvas"),diagonal=10/Math.SQRT2;
+ async function expectSketchPreview(cursor,probe,pixel=screenPoint){
+  await tangentCanvas.evaluate((canvas,[px,py])=>{
+   delete canvas.dataset.testCurvePreview;
+   canvas.addEventListener("pointermove",()=>{
+    const bounds=canvas.getBoundingClientRect();
+    const x=Math.round((px-bounds.x)*canvas.width/bounds.width);
+    const y=Math.round((py-bounds.y)*canvas.height/bounds.height);
+    const rgba=canvas.getContext("2d").getImageData(x-3,y-3,7,7).data;
+    let visible=false;
+    for(let i=0;i<rgba.length;i+=4)if(rgba[i+3]>=128&&rgba[i+2]-rgba[i]>65)visible=true;
+    canvas.dataset.testCurvePreview=String(visible);
+   },{once:true});
+  },await pixel(...probe));
+  await page.mouse.move(...await pixel(...cursor));
+  assert.equal(await tangentCanvas.getAttribute("data-test-curve-preview"),"true",`Sketch preview at ${cursor}`);
+ }
+ await page.keyboard.down("Shift");
+ await expectSketchPreview([5,20],[-5+diagonal,20-diagonal]);
+ await expectSketchPreview([5,0],[-5+diagonal,diagonal]);
+ await expectSketchPreview([-15,20],[5,20]);
+ await page.keyboard.up("Shift");
+ const tangentBounds=await tangentCanvas.boundingBox();
+ const tangentX=tangentBounds.x+tangentBounds.width/2,tangentY=tangentBounds.y+tangentBounds.height/2;
+ await page.mouse.move(tangentX,tangentY);await page.mouse.down({button:"right"});
+ await page.mouse.move(tangentX,tangentY+145);await page.mouse.up({button:"right"});
+ const tiltHandle=await page.waitForFunction(()=>{
+  const {position,target}=JSON.parse(document.body.dataset.camera);
+  const ray=position.map((coordinate,i)=>coordinate-target[i]);
+  const cosine=ray[2]/Math.hypot(...ray);
+  return cosine>.3&&cosine<.5&&cosine;
+ });
+ const tangentTilt=await tiltHandle.jsonValue();await tiltHandle.dispose();
+ async function tangentPixel(u,v){
+  const [x,y]=await screenPoint(u,v);
+  return [x,tangentY+(y-tangentY)*tangentTilt];
+ }
+ await page.keyboard.down("Shift");
+ await expectSketchPreview([5,10],[0,10],tangentPixel);
+ await page.mouse.click(...await tangentPixel(5,20));await page.keyboard.up("Shift");
+ await objects(2);await conCount("tangent",1);
  const tangentArc=await finishDrawing(),tangentRule=tangentArc.constraints.find(c=>c.type==="tangent");
  assert.equal(tangentArc.entities[tangentRule.refs[0]].type,"arc");
- console.log("PASS tangent arc continues the selected line endpoint");
+ console.log("PASS tangent arc previews immediately and continues the selected line endpoint");
 
- await startDrawing("conic");await conAt(-15,-5,true);await conAt(5,-5,true);await conAt(-5,8,true);
+ await startDrawing("conic");await conAt(-15,-5,true);await conAt(5,-5,true);
+ await page.keyboard.down("Shift");
+ await expectSketchPreview([-7,10],[-6,2.5]);
+ await expectSketchPreview([-5,-15],[-5,-10]);
+ await page.keyboard.up("Shift");await conAt(-5,8,true);
  await page.locator("#sk-op-value").fill("1");
  await page.waitForFunction(()=>document.querySelector("#sk-op-error").textContent.includes("Rho"));
  await page.locator("#sk-op-value").fill("0.6");
@@ -1278,7 +1381,7 @@ try {
  await page.locator("#sk-op-value").fill("0.5");
  const conic=Object.values((await finishDrawing()).entities)[0];
  assert(conic.poles);assert.equal(conic.rho,.5);assert(Math.abs(conic.weights[1]-1)<1e-12);
- console.log("PASS conic validates rho and saves native rational weights");
+ console.log("PASS conic previews immediately, validates rho and saves native rational weights");
 
  await startDrawing("spline_cp");await conAt(-16,-5,true);await conAt(-6,10,true);await conAt(7,-4,true);
  await page.locator("#sk-spline-closed").check();await page.locator("#sk-spline-done").click();await objects(1);

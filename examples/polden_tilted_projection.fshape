@@ -1,0 +1,478 @@
+{
+ "format": "freeshape",
+ "version": 2,
+ "name": "\u041f\u0440\u043e\u0435\u043a\u0446\u0438\u0438 \u0432 \u043d\u0430\u043a\u043b\u043e\u043d\u043d\u043e\u043c \u044d\u0441\u043a\u0438\u0437\u0435",
+ "uid": "0ab56705a3424e21bb23c9d8e9439c90",
+ "derived_copies": {},
+ "plugin_copies": {},
+ "features": [
+  {
+   "id": "F1",
+   "type": "sketch",
+   "name": "Sketch 1",
+   "suppressed": false,
+   "params": {
+    "plane": {
+     "kind": "std",
+     "name": "Top"
+    },
+    "sketch": {
+     "points": {
+      "origin": [
+       0.0,
+       0.0
+      ],
+      "p1": [
+       0.0,
+       0.0
+      ],
+      "p2": [
+       40.0,
+       0.0
+      ],
+      "p3": [
+       40.0,
+       30.0
+      ],
+      "p4": [
+       0.0,
+       30.0
+      ]
+     },
+     "entities": {
+      "l5": {
+       "type": "line",
+       "p1": "p1",
+       "p2": "p2",
+       "construction": false
+      },
+      "l6": {
+       "type": "line",
+       "p1": "p2",
+       "p2": "p3",
+       "construction": false
+      },
+      "l7": {
+       "type": "line",
+       "p1": "p3",
+       "p2": "p4",
+       "construction": false
+      },
+      "l8": {
+       "type": "line",
+       "p1": "p4",
+       "p2": "p1",
+       "construction": false
+      }
+     },
+     "constraints": []
+    }
+   }
+  },
+  {
+   "id": "F2",
+   "type": "extrude",
+   "name": "Extrude 1",
+   "suppressed": false,
+   "params": {
+    "creation": "solid",
+    "regions": [
+     {
+      "sketch": "F1",
+      "c": [
+       20.0,
+       14.999999999999996,
+       0.0
+      ],
+      "area": 1199.9999999999998,
+      "loops": 1,
+      "edges": 4,
+      "bb": [
+       [
+        -1e-07,
+        -1e-07,
+        -1e-07
+       ],
+       [
+        40.0000001,
+        30.0000001,
+        1e-07
+       ]
+      ]
+     }
+    ],
+    "faces": [],
+    "curves": [],
+    "thickness": 2.0,
+    "thickness2": 1.0,
+    "thin_side": "mid",
+    "end": "blind",
+    "depth": 14.0,
+    "depth2": 10.0,
+    "second": false,
+    "end2": "blind",
+    "flip": false,
+    "draft": false,
+    "draft_angle": 3.0,
+    "draft2": false,
+    "draft_angle2": 3.0,
+    "op": "new"
+   }
+  },
+  {
+   "id": "F3",
+   "type": "plane",
+   "name": "\u041d\u0430\u043a\u043b\u043e\u043d 10\u00b0",
+   "suppressed": false,
+   "params": {
+    "type": "line_angle",
+    "refs": [
+     {
+      "k": "edge",
+      "ref": {
+       "part": "F2:p1",
+       "kind": "edge",
+       "len": 40.0,
+       "c": [
+        20.0,
+        0.0,
+        0.0
+       ],
+       "type": 0,
+       "d": [
+        1.0,
+        0.0,
+        0.0
+       ],
+       "p0": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "p1": [
+        40.0,
+        0.0,
+        0.0
+       ],
+       "bb": [
+        [
+         -1e-07,
+         -1e-07,
+         -1e-07
+        ],
+        [
+         40.0000001,
+         30.0000001,
+         10.0000001
+        ]
+       ],
+       "ctx": {
+        "convex": true,
+        "adj": [
+         [
+          0.0,
+          -1.0,
+          -0.0
+         ],
+         [
+          -0.0,
+          -0.0,
+          -1.0
+         ]
+        ]
+       }
+      }
+     },
+     {
+      "k": "plane",
+      "ref": {
+       "kind": "std",
+       "name": "Top"
+      }
+     }
+    ],
+    "offset": 20.0,
+    "angle": 10,
+    "flip": false
+   }
+  },
+  {
+   "id": "F4",
+   "type": "sketch",
+   "name": "Sketch 2",
+   "suppressed": false,
+   "params": {
+    "plane": {
+     "kind": "plane",
+     "fid": "F3"
+    },
+    "sketch": {
+     "points": {
+      "origin": [
+       0.0,
+       0.0
+      ],
+      "p1": [
+       0.0,
+       0.0
+      ],
+      "p3": [
+       40.0,
+       0.0
+      ],
+      "p6": [
+       40.0,
+       3.552713678800501e-15
+      ],
+      "p8": [
+       40.0,
+       30.462798322838722
+      ],
+      "p11": [
+       40.0,
+       30.462798322838726
+      ],
+      "p13": [
+       0.0,
+       30.462798322838726
+      ],
+      "p16": [
+       0.0,
+       30.462798322838722
+      ],
+      "p18": [
+       0.0,
+       -3.552713678800501e-15
+      ],
+      "p21": [
+       0.0,
+       1.7364817766693033
+      ],
+      "p23": [
+       40.0,
+       1.7364817766693033
+      ]
+     },
+     "entities": {
+      "l5": {
+       "type": "line",
+       "p1": "p1",
+       "p2": "p3",
+       "construction": false
+      },
+      "l10": {
+       "type": "line",
+       "p1": "p6",
+       "p2": "p8",
+       "construction": false
+      },
+      "l15": {
+       "type": "line",
+       "p1": "p11",
+       "p2": "p13",
+       "construction": false
+      },
+      "l20": {
+       "type": "line",
+       "p1": "p16",
+       "p2": "p18",
+       "construction": false
+      },
+      "l25": {
+       "type": "line",
+       "p1": "p21",
+       "p2": "p23",
+       "construction": true
+      }
+     },
+     "constraints": [
+      {
+       "id": "k2",
+       "type": "fix",
+       "refs": [
+        "p1"
+       ],
+       "value": [
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "id": "k4",
+       "type": "fix",
+       "refs": [
+        "p3"
+       ],
+       "value": [
+        40.0,
+        0.0
+       ]
+      },
+      {
+       "id": "k7",
+       "type": "fix",
+       "refs": [
+        "p6"
+       ],
+       "value": [
+        40.0,
+        3.552713678800501e-15
+       ]
+      },
+      {
+       "id": "k9",
+       "type": "fix",
+       "refs": [
+        "p8"
+       ],
+       "value": [
+        40.0,
+        30.462798322838722
+       ]
+      },
+      {
+       "id": "k12",
+       "type": "fix",
+       "refs": [
+        "p11"
+       ],
+       "value": [
+        40.0,
+        30.462798322838726
+       ]
+      },
+      {
+       "id": "k14",
+       "type": "fix",
+       "refs": [
+        "p13"
+       ],
+       "value": [
+        0.0,
+        30.462798322838726
+       ]
+      },
+      {
+       "id": "k17",
+       "type": "fix",
+       "refs": [
+        "p16"
+       ],
+       "value": [
+        0.0,
+        30.462798322838722
+       ]
+      },
+      {
+       "id": "k19",
+       "type": "fix",
+       "refs": [
+        "p18"
+       ],
+       "value": [
+        0.0,
+        -3.552713678800501e-15
+       ]
+      },
+      {
+       "id": "k22",
+       "type": "fix",
+       "refs": [
+        "p21"
+       ],
+       "value": [
+        0.0,
+        1.7364817766693033
+       ]
+      },
+      {
+       "id": "k24",
+       "type": "fix",
+       "refs": [
+        "p23"
+       ],
+       "value": [
+        40.0,
+        1.7364817766693033
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "F5",
+   "type": "extrude",
+   "name": "Extrude 2",
+   "suppressed": false,
+   "params": {
+    "creation": "solid",
+    "regions": [
+     {
+      "sketch": "F4",
+      "c": [
+       20.0,
+       14.999999983389431,
+       2.6449047076980836
+      ],
+      "area": 1218.5119329135484,
+      "loops": 1,
+      "edges": 4,
+      "bb": [
+       [
+        -1.0000000133226763e-07,
+        -1.000000048849813e-07,
+        -1.0000000222044604e-07
+       ],
+       [
+        40.0000001,
+        30.000000066778867,
+        5.2898095153961675
+       ]
+      ]
+     }
+    ],
+    "faces": [],
+    "curves": [],
+    "thickness": 2.0,
+    "thickness2": 1.0,
+    "thin_side": "mid",
+    "end": "blind",
+    "depth": 2.0,
+    "depth2": 10.0,
+    "second": false,
+    "end2": "blind",
+    "flip": false,
+    "draft": false,
+    "draft_angle": 3.0,
+    "draft2": false,
+    "draft_angle2": 3.0,
+    "op": "new",
+    "surface_op": "new",
+    "separate": false,
+    "separate_colors": false,
+    "scope": [],
+    "both": false,
+    "up_to": null,
+    "offset": 0,
+    "up_to2": null,
+    "offset2": 0
+   }
+  }
+ ],
+ "rollback": null,
+ "overrides": {},
+ "hidden": [],
+ "hidden_features": [],
+ "folders": {},
+ "configs": {
+  "rows": [],
+  "active": 0
+ },
+ "versions": [],
+ "plane_sizes": {},
+ "named_views": {},
+ "units": "mm",
+ "version_blobs": {},
+ "part_aliases": {}
+}

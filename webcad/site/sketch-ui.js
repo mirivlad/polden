@@ -552,7 +552,7 @@ export class SketchEditor {
    const points=this.anchors.map(a=>a.uv);
    if(distance(points.at(-1),this.mouse.uv)>1e-8)points.push(this.mouse.uv);
    op="sketch_spline_preview";args={points,closed:$("sk-spline-closed").checked&&points.length>=3,poles:this.tool==="spline_cp"};
-  }else if(!["line_mid","hexagon","arc_center"].includes(this.tool)&&this.anchors.length===constructionCounts[this.tool]-1){
+  }else if(!["line_mid","hexagon","arc_center","arc_tan","conic"].includes(this.tool)&&this.anchors.length===constructionCounts[this.tool]-1){
    op="sketch_construction_preview";args={tool:this.tool,points:[...this.anchors,this.drawingPoint(this.mouse,this.drawingFree)],clockwise:this.arcSweep<0};
   }else return;
   this.drawingRequest={version:this.drawingVersion,op,args};
@@ -893,10 +893,7 @@ export class SketchEditor {
   }
   if(tool==="arc_tan"&&!this.anchors.length){
    const id=hit.ref?.kind==="point"?hit.ref.id:null;
-   const eligible=Object.values(this.state.draft.entities).some(ent=>
-    ["line","arc","ellipse_arc"].includes(ent.type)&&[ent.p1,ent.p2].includes(id)||
-    ent.type==="spline"&&!ent.closed&&[ent.pts[0],ent.pts.at(-1)].includes(id));
-   if(!eligible){this.status("Выберите конец существующей кривой");return;}
+   if(id===null||!Object.hasOwn(this.state.tangent_directions,id)){this.status("Выберите конец существующей кривой");return;}
   }
   if(!this.anchors.length&&["arc_tan","ellipse_arc"].includes(tool))this.clearError();
   if(this.anchors.length===1&&["line_mid","arc_tan","rect3","ellipse_arc","hexagon"].includes(tool)&&distance(hit.uv,this.anchors[0].uv)<1e-8)return;
@@ -1337,8 +1334,8 @@ export class SketchEditor {
    if(this.tool==="line_mid")this.line(add(a,sub(a,b)),b,color,1.5,dash);
    else if(this.drawingPaths?.length){
     for(const path of this.drawingPaths)for(let i=1;i<path.length;i++)this.line(path[i-1],path[i],color,1.5,dash);
-    if(this.tool==="spline_cp"||this.tool==="conic"){
-     const controls=this.tool==="conic"?[a,b,this.anchors[1].uv]:[...this.anchors.map(p=>p.uv),b];
+    if(this.tool==="spline_cp"){
+     const controls=[...this.anchors.map(p=>p.uv),b];
      for(let i=1;i<controls.length;i++)this.line(controls[i-1],controls[i],"#a4acb8",1,[2,4]);
     }
    }else if(this.tool==="arc_center"&&this.anchors.length===2){
@@ -1349,6 +1346,27 @@ export class SketchEditor {
      const sweep=wrap(end-start);
      this.drawProjectedArc(a,[radius,0],[0,radius],start,start+(sweep>1e-9?sweep:tau),color,dash);
     }
+   }else if(this.tool==="arc_tan"){
+    const tangent=this.state.tangent_directions[this.anchors[0].ref.id];
+    const normal=[-tangent[1],tangent[0]],v=sub(b,a),offset=dot(v,normal),along=dot(v,tangent);
+    // A subpixel forward arc is a line on screen. Avoid a huge Canvas transform for its radius.
+    const nearlyStraight=along>0&&Math.abs(offset)<along*.01&&distance(this.screen(b),this.screen(add(a,tangent,along)))<1;
+    if(Math.abs(offset)<1e-9||nearlyStraight){
+     this.line(a,b,color,1.5,dash);
+    }else{
+     const signedRadius=dot(v,v)/(2*offset),radius=Math.abs(signedRadius),center=add(a,normal,signedRadius);
+     const first=sub(a,center),last=sub(b,center);
+     const from=Math.atan2(first[1],first[0]),to=Math.atan2(last[1],last[0]);
+     const [start,end]=offset>0?[from,to]:[to,from];
+     this.drawProjectedArc(center,[radius,0],[0,radius],start,start+wrap(end-start),color,dash);
+    }
+   }else if(this.tool==="conic"&&this.anchors.length===2){
+    // At the initial rho of 0.5 the three rational weights are equal.
+    const end=this.anchors[1].uv;
+    c.beginPath();c.setLineDash(dash);c.strokeStyle=color;c.lineWidth=1.5;
+    c.moveTo(...this.screen(a));c.quadraticCurveTo(...this.screen(b),...this.screen(end));
+    c.stroke();c.setLineDash([]);
+    this.line(a,b,"#a4acb8",1,[2,4]);this.line(b,end,"#a4acb8",1,[2,4]);
    }else if(this.tool==="ellipse_arc"&&(this.anchors.length===2||this.anchors.length===3)){
     const axis=sub(this.anchors[1].uv,a),major=Math.hypot(...axis);
     if(major>1e-8){

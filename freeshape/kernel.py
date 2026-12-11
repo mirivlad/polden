@@ -600,17 +600,22 @@ def spline_curve_2d(pts, closed=False):
     return it.Curve()
 
 
-def spline_sample(pts, closed=False, n=64, poles=False, weights=None) -> np.ndarray:
+def spline_sample(pts, closed=False, n=64, poles=False, weights=None, *, endpoints_only=False) -> np.ndarray:
     """Points along the spline through `pts` (or with them as control points), for drawing (n per span, so it
-    stays smooth however long)."""
+    stays smooth however long). An endpoint query samples the first and last segments at the same spacing."""
     c = sketch_spline_2d(pts, closed, poles, weights)
     if c is None:
         return np.array([[float(x), float(y)] for x, y in pts]).reshape(-1, 2)
     spans = max(1, len(pts) - (0 if closed else 1))
     k = max(n // 2, 16) * spans
     a, b = c.FirstParameter(), c.LastParameter()
-    out = np.empty((k + 1, 2))
-    for i, t in enumerate(np.linspace(a, b, k + 1)):
+    if endpoints_only:
+        step = (b - a) / k
+        params = (a, a + step, a + (k - 1) * step, b)
+    else:
+        params = np.linspace(a, b, k + 1)
+    out = np.empty((len(params), 2))
+    for i, t in enumerate(params):
         p = c.Value(t)
         out[i] = (p.X(), p.Y())
     return out
