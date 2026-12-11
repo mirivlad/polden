@@ -14,6 +14,8 @@ docker run --rm -p 127.0.0.1:8086:8080 ghcr.io/mirivlad/polden:v0.1.0
 
 [Релиз v0.1.0](https://github.com/mirivlad/polden/releases/tag/v0.1.0) содержит архив образа для установки из файла. Текущий объём инструментов и ограничения указаны в [дорожной карте](ROADMAP.md). Основной интерфейс v0.1.0 доступен на русском.
 
+[Примеры моделей](examples/README.md) для сборки из исходников включают угловой кронштейн и корпус ESP32-DevKitC V4 с редактируемыми размерами.
+
 [Архитектура и происхождение](docs/POLDEN_ARCHITECTURE.md) · [Участие в разработке](CONTRIBUTING.md) · [Лицензия](LICENSE) · [Уведомления о сторонних компонентах](THIRD-PARTY-NOTICES.txt)
 
 Polden продолжает браузерную ветку [FreeShape](https://github.com/richiewillmott/FreeShape). Copyright © 2026 Richard Willmott и другие участники, указанные в истории Git. GPL-3.0-or-later.

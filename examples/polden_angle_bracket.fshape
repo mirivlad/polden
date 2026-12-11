@@ -1,0 +1,558 @@
+{
+ "format": "freeshape",
+ "version": 2,
+ "name": "\u0423\u0433\u043b\u043e\u0432\u043e\u0439 \u043a\u0440\u043e\u043d\u0448\u0442\u0435\u0439\u043d",
+ "uid": "34c538c3380c444da12cd2e163e3f6b4",
+ "derived_copies": {},
+ "plugin_copies": {},
+ "features": [
+  {
+   "id": "F1",
+   "type": "measure_value",
+   "suppressed": false,
+   "params": {
+    "name": "rise",
+    "mtype": "fixed_length",
+    "expr": "24",
+    "unit": "mm",
+    "aunit": "deg",
+    "entities": [],
+    "method": "min",
+    "component": "total",
+    "axis_c": "x",
+    "round_to": 0.0,
+    "ray": [],
+    "ray_offset": 0.0,
+    "ray_flip": false,
+    "ray_closest": true,
+    "ray_box": false,
+    "ray_index": 0,
+    "flip_angle": false,
+    "count_mode": "matching",
+    "coord_type": "global",
+    "frame": [],
+    "density": 1.0,
+    "hide_preview": false
+   },
+   "name": "#rise"
+  },
+  {
+   "id": "F2",
+   "type": "sketch",
+   "name": "Sketch 1",
+   "suppressed": false,
+   "params": {
+    "plane": {
+     "kind": "std",
+     "name": "Top"
+    },
+    "sketch": {
+     "points": {
+      "origin": [
+       0.0,
+       0.0
+      ],
+      "p1": [
+       0.0,
+       0.0
+      ],
+      "p2": [
+       56.0,
+       27.0
+      ],
+      "p3": [
+       56.0,
+       0.0
+      ],
+      "p4": [
+       0.0,
+       27.0
+      ]
+     },
+     "entities": {
+      "l5": {
+       "type": "line",
+       "p1": "p1",
+       "p2": "p3",
+       "construction": false
+      },
+      "l6": {
+       "type": "line",
+       "p1": "p3",
+       "p2": "p2",
+       "construction": false
+      },
+      "l7": {
+       "type": "line",
+       "p1": "p2",
+       "p2": "p4",
+       "construction": false
+      },
+      "l8": {
+       "type": "line",
+       "p1": "p4",
+       "p2": "p1",
+       "construction": false
+      }
+     },
+     "constraints": [
+      {
+       "id": "k9",
+       "type": "horizontal",
+       "refs": [
+        "l5"
+       ]
+      },
+      {
+       "id": "k10",
+       "type": "vertical",
+       "refs": [
+        "l6"
+       ]
+      },
+      {
+       "id": "k11",
+       "type": "horizontal",
+       "refs": [
+        "l7"
+       ]
+      },
+      {
+       "id": "k12",
+       "type": "vertical",
+       "refs": [
+        "l8"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "F3",
+   "type": "extrude",
+   "name": "\u041e\u0441\u043d\u043e\u0432\u0430\u043d\u0438\u0435",
+   "suppressed": false,
+   "params": {
+    "creation": "solid",
+    "regions": [
+     {
+      "sketch": "F2",
+      "c": [
+       28.0,
+       13.5,
+       0.0
+      ],
+      "area": 1511.9999999999995,
+      "loops": 1,
+      "edges": 4,
+      "bb": [
+       [
+        -1e-07,
+        -1e-07,
+        -1e-07
+       ],
+       [
+        56.0000001,
+        27.0000001,
+        1e-07
+       ]
+      ]
+     }
+    ],
+    "faces": [],
+    "curves": [],
+    "thickness": 2.0,
+    "thickness2": 1.0,
+    "thin_side": "mid",
+    "end": "blind",
+    "depth": 4.0,
+    "depth2": 10.0,
+    "second": false,
+    "end2": "blind",
+    "flip": false,
+    "draft": false,
+    "draft_angle": 3.0,
+    "draft2": false,
+    "draft_angle2": 3.0,
+    "op": "new",
+    "surface_op": "new",
+    "separate": false,
+    "separate_colors": false,
+    "scope": [],
+    "both": false,
+    "up_to": null,
+    "offset": 0,
+    "up_to2": null,
+    "offset2": 0
+   }
+  },
+  {
+   "id": "F4",
+   "type": "plane",
+   "name": "Plane 1",
+   "suppressed": false,
+   "params": {
+    "type": "offset",
+    "refs": [
+     {
+      "k": "plane",
+      "ref": {
+       "kind": "std",
+       "name": "Top"
+      }
+     }
+    ],
+    "offset": 4.0,
+    "angle": 45.0,
+    "flip": false
+   }
+  },
+  {
+   "id": "F5",
+   "type": "sketch",
+   "name": "Sketch 2",
+   "suppressed": false,
+   "params": {
+    "plane": {
+     "kind": "plane",
+     "fid": "F4"
+    },
+    "sketch": {
+     "points": {
+      "origin": [
+       0.0,
+       0.0
+      ],
+      "p1": [
+       0.0,
+       23.0
+      ],
+      "p2": [
+       56.0,
+       27.0
+      ],
+      "p3": [
+       56.0,
+       23.0
+      ],
+      "p4": [
+       0.0,
+       27.0
+      ]
+     },
+     "entities": {
+      "l5": {
+       "type": "line",
+       "p1": "p1",
+       "p2": "p3",
+       "construction": false
+      },
+      "l6": {
+       "type": "line",
+       "p1": "p3",
+       "p2": "p2",
+       "construction": false
+      },
+      "l7": {
+       "type": "line",
+       "p1": "p2",
+       "p2": "p4",
+       "construction": false
+      },
+      "l8": {
+       "type": "line",
+       "p1": "p4",
+       "p2": "p1",
+       "construction": false
+      }
+     },
+     "constraints": [
+      {
+       "id": "k9",
+       "type": "horizontal",
+       "refs": [
+        "l5"
+       ]
+      },
+      {
+       "id": "k10",
+       "type": "vertical",
+       "refs": [
+        "l6"
+       ]
+      },
+      {
+       "id": "k11",
+       "type": "horizontal",
+       "refs": [
+        "l7"
+       ]
+      },
+      {
+       "id": "k12",
+       "type": "vertical",
+       "refs": [
+        "l8"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "F6",
+   "type": "extrude",
+   "name": "\u0412\u0435\u0440\u0442\u0438\u043a\u0430\u043b\u044c\u043d\u0430\u044f \u043f\u043e\u043b\u043a\u0430",
+   "suppressed": false,
+   "params": {
+    "creation": "solid",
+    "regions": [
+     {
+      "sketch": "F5",
+      "c": [
+       28.0,
+       24.999999999999996,
+       4.0
+      ],
+      "area": 223.99999999999994,
+      "loops": 1,
+      "edges": 4,
+      "bb": [
+       [
+        -1e-07,
+        22.9999999,
+        3.9999999
+       ],
+       [
+        56.0000001,
+        27.0000001,
+        4.0000001
+       ]
+      ]
+     }
+    ],
+    "faces": [],
+    "curves": [],
+    "thickness": 2.0,
+    "thickness2": 1.0,
+    "thin_side": "mid",
+    "end": "blind",
+    "depth": "#rise",
+    "depth2": 10.0,
+    "second": false,
+    "end2": "blind",
+    "flip": false,
+    "draft": false,
+    "draft_angle": 3.0,
+    "draft2": false,
+    "draft_angle2": 3.0,
+    "op": "add",
+    "surface_op": "new",
+    "separate": false,
+    "separate_colors": false,
+    "scope": [
+     "F3:p1"
+    ],
+    "both": false,
+    "up_to": null,
+    "offset": 0,
+    "up_to2": null,
+    "offset2": 0
+   }
+  },
+  {
+   "id": "F7",
+   "type": "sketch",
+   "name": "Sketch 3",
+   "suppressed": false,
+   "params": {
+    "plane": {
+     "kind": "plane",
+     "fid": "F4"
+    },
+    "sketch": {
+     "points": {
+      "origin": [
+       0.0,
+       0.0
+      ],
+      "p1": [
+       12.0,
+       11.0
+      ],
+      "p3": [
+       44.0,
+       11.0
+      ]
+     },
+     "entities": {
+      "pt2": {
+       "type": "point",
+       "p": "p1",
+       "construction": true
+      },
+      "pt4": {
+       "type": "point",
+       "p": "p3",
+       "construction": true
+      }
+     },
+     "constraints": []
+    }
+   }
+  },
+  {
+   "id": "F8",
+   "type": "hole",
+   "name": "Hole 1",
+   "suppressed": false,
+   "params": {
+    "sketch": "F7",
+    "standard": "custom",
+    "size": "M4",
+    "fit": "normal",
+    "diameter": 5.0,
+    "model_thread": false,
+    "thread_clearance": 0.0,
+    "left_hand": false,
+    "depth": 10.0,
+    "end": "through",
+    "style": "simple",
+    "tip": false,
+    "counterbore_dia": 9.0,
+    "counterbore_depth": 3.0,
+    "countersink_dia": 10.0,
+    "scope": [
+     "F3:p1"
+    ]
+   }
+  },
+  {
+   "id": "F9",
+   "type": "sketch",
+   "name": "Sketch 4",
+   "suppressed": false,
+   "params": {
+    "plane": {
+     "kind": "face",
+     "face": {
+      "part": "F3:p1",
+      "kind": "face",
+      "area": 1567.9999999999995,
+      "c": [
+       28.0,
+       27.0,
+       14.0
+      ],
+      "type": 0,
+      "n": [
+       -0.0,
+       1.0,
+       -0.0
+      ],
+      "bb": [
+       [
+        -1e-07,
+        -1e-07,
+        -1e-07
+       ],
+       [
+        56.0000001,
+        27.0000001,
+        28.0000001
+       ]
+      ],
+      "ctx": {
+       "outline": "convex"
+      }
+     },
+     "origin": [
+      28.0,
+      27.0,
+      14.0
+     ],
+     "xdir": [
+      1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "sketch": {
+     "points": {
+      "origin": [
+       0.0,
+       0.0
+      ],
+      "p1": [
+       -16.0,
+       -1.0
+      ],
+      "p3": [
+       16.0,
+       -1.0
+      ]
+     },
+     "entities": {
+      "pt2": {
+       "type": "point",
+       "p": "p1",
+       "construction": true
+      },
+      "pt4": {
+       "type": "point",
+       "p": "p3",
+       "construction": true
+      }
+     },
+     "constraints": []
+    }
+   }
+  },
+  {
+   "id": "F10",
+   "type": "hole",
+   "name": "Hole 2",
+   "suppressed": false,
+   "params": {
+    "sketch": "F9",
+    "standard": "custom",
+    "size": "M4",
+    "fit": "normal",
+    "diameter": 5.0,
+    "model_thread": false,
+    "thread_clearance": 0.0,
+    "left_hand": false,
+    "depth": 10.0,
+    "end": "through",
+    "style": "simple",
+    "tip": false,
+    "counterbore_dia": 9.0,
+    "counterbore_depth": 3.0,
+    "countersink_dia": 10.0,
+    "scope": [
+     "F3:p1"
+    ]
+   }
+  }
+ ],
+ "rollback": null,
+ "overrides": {
+  "F3:p1": {
+   "name": "\u041a\u0440\u043e\u043d\u0448\u0442\u0435\u0439\u043d"
+  }
+ },
+ "hidden": [],
+ "hidden_features": [],
+ "folders": {},
+ "configs": {
+  "rows": [],
+  "active": 0
+ },
+ "versions": [],
+ "plane_sizes": {},
+ "named_views": {},
+ "units": "mm",
+ "version_blobs": {},
+ "part_aliases": {}
+}
