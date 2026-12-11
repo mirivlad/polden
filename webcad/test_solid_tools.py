@@ -25,6 +25,46 @@ class SolidTools(unittest.TestCase):
         self.assertEqual(b.doc._counter,counter)
         return r
 
+    def test_measurement_uses_exact_geometry_and_document_units(self):
+        b.call({"op": "demo"})
+        pid = next(iter(b.doc.state.parts))
+        b.call({"op": "begin_sketch", "plane": "Top"})
+        for centre in ([10, 15], [30, 15]):
+            b.call({"op": "sketch_draw", "tool": "point", "points": [{"uv": centre, "free": True}]})
+        b.call({"op": "sketch_finish"})
+        self.op("hole", sketch=b.doc.features[-1]["id"], scope=[pid], diameter=6)
+        b.call({"op": "units", "unit": "cm"})
+        shape = b.doc.state.parts[pid].shape
+        measurements_before = b.doc.to_json(), list(b.doc._undo), list(b.doc._redo), b.doc.dirty
+
+        def pick(kind, index):
+            return {"kind": kind, "part": pid, "index": index}
+
+        def measure(*picks):
+            return b.call({"op": "measure", "picks": list(picks)})
+
+        solid = dict(measure({"kind": "part", "part": pid})["rows"])
+        self.assertEqual(solid["Size"], "4 × 3 × 1 cm")
+        self.assertEqual(solid["Volume"], "11.43 cm³")
+        cylinder_ids = [i for i, face in enumerate(K.faces(shape)) if "r" in K.face_info(face)]
+        self.assertEqual(len(cylinder_ids), 2)
+        self.assertEqual(dict(measure(pick("face", cylinder_ids[0]))["rows"])["Diameter"], "0.6 cm")
+        axes = dict(measure(*(pick("face", i) for i in cylinder_ids))["rows"])
+        self.assertEqual(axes["Axis to axis"], "2 cm")
+
+        rim_ids = [i for i, edge in enumerate(K.edges(shape))
+                   if "r" in (info := K.edge_info(edge)) and math.isclose(info["c"][2], 10)]
+        self.assertEqual(len(rim_ids), 2)
+        rims = measure(*(pick("edge", i) for i in rim_ids))
+        self.assertEqual(dict(rims["rows"])["Centre to centre"], "2 cm")
+        self.assertEqual(sorted(rims["line"]), [[10, 15, 10], [30, 15, 10]])
+        corner = next(i for i, p in enumerate(K.vertex_points(shape)) if tuple(p) == (40, 30, 10))
+        position = dict(measure(pick("vertex", corner))["rows"])["Position"]
+        self.assertEqual(position, "(4, 3, 1) cm")
+        with self.assertRaisesRegex(ValueError, "геометрия больше недоступна"):
+            measure(pick("edge", -1))
+        self.assertEqual((b.doc.to_json(), b.doc._undo, b.doc._redo, b.doc.dirty), measurements_before)
+
     def test_offset_plane_rebuilds_dependent_shapes_and_preserves_history(self):
         create = {"op": "datum_plane", "base": {"k": "plane", "ref": {"kind": "std", "name": "Top"}},
                   "offset": 15}

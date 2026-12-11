@@ -637,6 +637,47 @@ try {
  assert.match(await fs.readFile(await (await drilledStep).path(),"utf8"),/CYLINDRICAL_SURFACE/);
  console.log("PASS scoped through and blind holes preview, edit, rebuild, and export STEP");
 
+ const measureDialog=page.locator("#measure-dialog"),measureMode=page.locator("#measure-mode");
+ const measurement=(label)=>page.locator("#measure-results dt").filter({hasText:label}).locator("xpath=following-sibling::dd[1]");
+ const waitMeasurement=(label,value)=>page.waitForFunction(([label,value])=>
+  [...document.querySelectorAll("#measure-results dt")].some(term=>term.textContent===label&&term.nextElementSibling.textContent===value),[label,value]);
+ await page.locator("#measure").click();await measureDialog.waitFor({state:"visible"});
+ await page.locator("#parts button").first().click();
+ await waitMeasurement("Габариты X × Y × Z","40 × 30 × 10 mm");
+ await page.locator("#units").selectOption("cm");
+ await waitMeasurement("Объём","11.89 cm³");
+ await waitMeasurement("Габариты X × Y × Z","4 × 3 × 1 cm");
+ await page.locator("#units").selectOption("mm");
+ await waitMeasurement("Объём","11886.9 mm³");
+ await page.locator("#measure-clear").click();
+ await menuCommand("view-top");
+ await page.waitForFunction(()=>{
+  const {position,target}=JSON.parse(document.body.dataset.camera);
+  return Math.hypot(position[0]-target[0],position[1]-target[1])<.001&&position[2]>target[2];
+ });
+ const measureView=await page.locator("#view > canvas").first().boundingBox();
+ const measureRuler=page.locator("#scale-bar");
+ const measureScale=(await measureRuler.locator("span").boundingBox()).width/parseFloat(await measureRuler.locator("b").textContent());
+ const {target:measureTarget}=JSON.parse(await page.locator("body").getAttribute("data-camera"));
+ async function pickMeasureAt(x,y){
+  await page.mouse.click(measureView.x+measureView.width/2+(x-measureTarget[0])*measureScale,
+                        measureView.y+measureView.height/2-(y-measureTarget[1])*measureScale);
+ }
+ await measureMode.selectOption("edge");await pickMeasureAt(23,15);
+ await waitMeasurement("Диаметр","6 mm");
+ await page.screenshot({path:"webcad-measurement.png"});
+ await page.locator("#measure-selection button").click();
+ await measureMode.selectOption("vertex");await pickMeasureAt(40,0);
+ await waitMeasurement("Координаты","(40, 0, 10) mm");
+ await pickMeasureAt(40,30);await waitMeasurement("Минимальное расстояние","30 mm");
+ assert.equal(await measurement("ΔX · ΔY · ΔZ").textContent(),"0 · 30 · 0 mm");
+ await page.keyboard.press("Escape");await measureDialog.waitFor({state:"hidden"});
+ const measuredFile=JSON.parse(await save()),beforeMeasurements=JSON.parse(drilledFile);
+ assert.deepEqual(measuredFile.features,beforeMeasurements.features);
+ assert.equal(measuredFile.units,beforeMeasurements.units);
+ assert(await page.locator("#undo").isDisabled());
+ console.log("PASS measure exact hole diameter, vertex distance, part volume and units without editing history");
+
  const threadTool=page.locator("#thread"),solidDialog=page.locator("#solid-dialog");
  const threadFeature=page.locator('#features button:has(img[src="icons/thread.png"])');
  const threadApply=page.locator("#solid-apply"),threadFaces=page.locator("#solid-faces");
