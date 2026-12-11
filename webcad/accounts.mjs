@@ -1,0 +1,273 @@
+import {chromium, firefox} from "playwright";
+import assert from "node:assert/strict";
+import {execFileSync} from "node:child_process";
+import {createHash, randomBytes, X509Certificate} from "node:crypto";
+import {once} from "node:events";
+import fs from "node:fs/promises";
+import http from "node:http";
+import https from "node:https";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import tls from "node:tls";
+
+const engine=process.env.CAD_BROWSER||"chromium";
+const image=process.env.POLDEN_TEST_IMAGE||"polden:test";
+const name="polden-accounts-"+randomBytes(6).toString("hex");
+const directory=await fs.mkdtemp(path.join(os.tmpdir(),name));
+const secret="disposable account test password";
+const administrator="admin@example.test";
+const volumes=[];
+let browser,container=false,upstream;
+const docker=(args,options={})=>execFileSync("docker",args,{encoding:"utf8",stdio:["pipe","pipe","pipe"],timeout:60000,...options});
+const keyFile=path.join(directory,"key.pem"),certFile=path.join(directory,"cert.pem");
+execFileSync("openssl",["req","-x509","-newkey","rsa:2048","-nodes","-days","1","-subj","/CN=polden-smtp.test",
+ "-addext","subjectAltName=IP:127.0.0.1,DNS:polden-smtp.test","-keyout",keyFile,"-out",certFile],{stdio:"ignore"});
+const key=await fs.readFile(keyFile),cert=await fs.readFile(certFile),letters=[];
+const certPin=createHash("sha256").update(new X509Certificate(cert).publicKey.export({type:"spki",format:"der"})).digest("base64");
+const proxy=https.createServer({key,cert},(request,response)=>{
+ if(!upstream){response.writeHead(503).end();return;}
+ const forwarded=http.request({hostname:"127.0.0.1",port:upstream,path:request.url,method:request.method,headers:request.headers},incoming=>{
+  response.writeHead(incoming.statusCode,incoming.headers);
+  incoming.pipe(response);
+ });
+ forwarded.on("error",()=>response.writeHead(503).end());
+ request.pipe(forwarded);
+});
+const secureContext=tls.createSecureContext({key,cert});
+const smtp=net.createServer(socket=>{
+ socket.on("error",()=>{});
+ socket.write("220 Polden SMTP fixture\r\n");
+ connect(socket,false);
+ function connect(stream,encrypted){
+  let buffer="",inMessage=false,message=[];
+  const onData=chunk=>{
+   buffer+=chunk.toString("utf8");
+   for(let pos; (pos=buffer.indexOf("\r\n"))>=0;){
+    const line=buffer.slice(0,pos);
+    buffer=buffer.slice(pos+2);
+    if(inMessage){
+     if(line==="."){letters.push(message.join("\n"));message=[];inMessage=false;stream.write("250 queued\r\n");}
+     else message.push(line);
+    }else if(line.startsWith("EHLO")){
+     stream.write(encrypted?"250 fixture\r\n":"250-fixture\r\n250 STARTTLS\r\n");
+    }else if(line==="STARTTLS"&&!encrypted){
+     stream.removeListener("data",onData);
+     stream.write("220 Begin TLS\r\n",()=>{
+      const session=new tls.TLSSocket(socket,{isServer:true,secureContext});
+      session.on("error",()=>{});
+      connect(session,true);
+     });
+     return;
+    }else if(line==="QUIT"){stream.end("221 bye\r\n");}
+    else if(encrypted&&line==="DATA"){inMessage=true;stream.write("354 Send mail\r\n");}
+    else if(encrypted&&/^(MAIL FROM|RCPT TO):/.test(line))stream.write("250 OK\r\n");
+    else stream.write("500 Unsupported\r\n");
+   }
+  };
+  stream.on("data",onData);
+ }
+});
+const bridge=docker(["network","inspect","bridge","--format","{{(index .IPAM.Config 0).Gateway}}"]).trim();
+proxy.listen(0,"127.0.0.1");smtp.listen(0,bridge);
+await Promise.all([once(proxy,"listening"),once(smtp,"listening")]);
+const origin=`https://127.0.0.1:${proxy.address().port}`;
+async function waitFor(condition){
+ for(let attempt=0;attempt<80;attempt++){
+  const result=await condition();
+  if(result)return result;
+  await new Promise(resolve=>setTimeout(resolve,150));
+ }
+ throw Error("Polden fixture did not become ready");
+}
+function stop(){
+ if(container){docker(["rm","-f",name]);container=false;upstream=null;}
+}
+function newVolume(){
+ const volume=name+"-"+volumes.length;
+ docker(["volume","create",volume]);volumes.push(volume);
+ docker(["run","--rm","-i","-e","POLDEN_DATA_DIR=/data","-v",volume+":/data",image,"bootstrap-admin",administrator],{input:secret+"\n"});
+ return volume;
+}
+async function start(volume,mode,approval=""){
+ stop();
+ docker(["run","-d","--name",name,"-p","127.0.0.1::8080","-v",volume+":/data","-e","POLDEN_DATA_DIR=/data",
+  "-e",`POLDEN_PUBLIC_URL=${origin}`,"-e",`REGISTRATION_MODE=${mode}`,"-e",`REGISTRATION_APPROVAL=${approval}`,
+  ...(["email","both"].includes(approval)?["--add-host","polden-smtp.test:"+bridge,"-v",certFile+":/test-ca.pem:ro",
+   "-e","SSL_CERT_FILE=/test-ca.pem","-e","SMTP_HOST=polden-smtp.test","-e",`SMTP_PORT=${smtp.address().port}`,"-e","SMTP_FROM=polden@example.test"]:[]),image]);
+ container=true;
+ upstream=Number(docker(["port",name,"8080/tcp"]).trim().split(":").at(-1));
+ await waitFor(async()=>{try{return (await fetch(`http://127.0.0.1:${upstream}/healthz`)).ok;}catch{return false;}});
+}
+async function pageAt(url=origin,locale="ru-RU"){
+ const context=await browser.newContext({ignoreHTTPSErrors:true,acceptDownloads:true,locale,viewport:{width:1280,height:900}});
+ const page=await context.newPage();
+ await page.goto(url);
+ await page.waitForFunction(()=>document.body.dataset.ready==="true",null,{timeout:180000});
+ return page;
+}
+const el=(page,id)=>page.locator("#projects-"+id);
+async function menu(page,id){
+ const button=page.locator("#"+id);
+ if(!await button.isVisible())await button.locator("xpath=ancestor::details[1]/summary").click();
+ await button.click();
+}
+async function projects(page){
+ const dialog=el(page,"dialog");
+ if(!await dialog.isVisible())await menu(page,"projects-menu");
+ await dialog.waitFor();
+}
+async function credentials(page,email,password=secret){
+ await el(page,"email").fill(email);
+ await el(page,"password").fill(password);
+}
+async function login(page,email,password=secret){
+ await credentials(page,email,password);
+ await el(page,"sign-in").click();
+ await page.getByText(email,{exact:true}).waitFor();
+}
+async function pending(page,email){
+ await credentials(page,email);
+ await el(page,"sign-in").click();
+ await page.getByText(/Не удалось войти/).waitFor();
+}
+async function register(page,email){
+ await credentials(page,email);
+ await el(page,"register").click();
+ await page.getByText(/можно войти|войдите/i).waitFor();
+}
+async function logout(page){
+ await el(page,"sign-out").click();
+ await el(page,"login").waitFor();
+}
+async function visitLink(page,url){
+ await page.goto(url);
+ await el(page,"confirm-link").waitFor({timeout:180000});
+}
+
+try{
+ const type=engine==="firefox"?firefox:chromium;
+ browser=await type.launch(engine==="firefox"?{headless:false,firefoxUserPrefs:{"network.proxy.type":0}}:
+  {args:["--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader","--no-proxy-server",
+   "--ignore-certificate-errors-spki-list="+certPin]});
+ const shared=newVolume();
+ await start(shared,"open");
+ const first=await pageAt(),second=await pageAt(),admin=await pageAt();
+ await projects(first);await register(first,"first@example.test");await login(first,"first@example.test");
+ await el(first,"close").click();await menu(first,"demo");
+ await first.waitForFunction(()=>Math.abs(Number(document.body.dataset.volume)-12000)<0.01);
+ await projects(first);await el(first,"folder-name").fill("Личная папка");
+ await el(first,"create-folder").click();
+ await el(first,"folders").locator("option").filter({hasText:"Личная папка"}).waitFor({state:"attached"});
+ await el(first,"project-name").fill("Личная модель");await el(first,"create").click();
+ await first.getByText("Проект сохранён.",{exact:true}).waitFor();
+ const id=await el(first,"list").inputValue();
+ assert.equal(await first.evaluate(id=>fetch(`/api/v1/projects/${id}/versions/1`).then(r=>r.status),id),200);
+ await el(first,"close").click();
+ await menu(first,"offline");
+ await first.waitForFunction(()=>document.body.dataset.offline==="ready"||!document.querySelector("#errors").hidden,null,{timeout:180000});
+ assert(await first.locator("#errors").isHidden(),await first.locator("#errors").textContent());
+ await first.context().setOffline(true);
+ assert.equal(await first.evaluate(id=>fetch(`/api/v1/projects/${id}/versions/1`).then(r=>r.status,()=>0),id),0);
+ const offlineFile=first.waitForEvent("download");
+ await menu(first,"save");
+ assert((await offlineFile).suggestedFilename().endsWith(".fshape"));
+ await first.context().setOffline(false);
+ await projects(second);await register(second,"second@example.test");await login(second,"second@example.test");
+ await projects(admin);await login(admin,administrator);
+ for(const visitor of [second,admin]){
+  assert.equal(await visitor.evaluate(id=>fetch(`/api/v1/projects/${id}/versions/1`).then(r=>r.status),id),404);
+ }
+ await start(shared,"closed");
+ await first.reload();await first.waitForFunction(()=>document.body.dataset.ready==="true",null,{timeout:180000});
+ await projects(first);await first.getByText("first@example.test",{exact:true}).waitFor();
+ await el(first,"list").locator("option").filter({hasText:"Личная модель"}).waitFor({state:"attached"});
+ await el(first,"list").selectOption(id);
+ await el(first,"open-version").click();await el(first,"dialog").waitFor({state:"hidden"});
+ await first.waitForFunction(()=>Math.abs(Number(document.body.dataset.volume)-12000)<0.01);
+ await projects(first);await logout(first);await first.waitForFunction(()=>Number(document.body.dataset.volume)===0);
+ assert.equal(await el(first,"project-name").inputValue(),"");
+ assert(await el(first,"register").isHidden());
+ await el(admin,"manage").click();await el(admin,"admin").waitFor();
+ const secondAccount=el(admin,"users").locator("option").filter({hasText:"second@example.test"});
+ await el(admin,"users").selectOption(await secondAccount.getAttribute("value"));
+ await admin.locator('[data-account-action="block"]').click();
+ await secondAccount.filter({hasText:"заблокирован"}).waitFor({state:"attached"});
+ assert.equal(await second.evaluate(()=>fetch("/api/v1/folders").then(r=>r.status)),401);
+ await admin.locator('[data-account-action="unblock"]').click();
+ await secondAccount.filter({hasText:"заблокирован"}).waitFor({state:"detached"});
+ assert.equal(await second.evaluate(()=>fetch("/api/v1/folders").then(r=>r.status)),401);
+ await second.context().close();
+ await el(admin,"invite-email").fill("invited@example.test");
+ await el(admin,"invite").locator("button").click();
+ await el(admin,"link").waitFor();
+ const invitation=await el(admin,"link").inputValue();
+ assert(invitation.startsWith(origin+"/#account-reset="));
+ await visitLink(first,invitation);
+ await el(first,"new-password").fill(secret);
+ await el(first,"apply-link").click();
+ await first.getByText(/Готово/).waitFor();
+ await login(first,"invited@example.test");
+ await first.screenshot({path:"polden-accounts-closed.png"});
+ await first.context().close();await admin.context().close();
+ console.log(`PASS ${engine} open, closed, private workspace, persistent session, invitation and local export offline`);
+ stop();
+ assert.throws(()=>docker(["run","--rm","-v",shared+":/data","-e","POLDEN_DATA_DIR=/data","-e","REGISTRATION_MODE=disabled",
+  "-e","POLDEN_BIND=127.0.0.1","-e","POLDEN_OWNER_ORIGIN=http://127.0.0.1:8086",image]),
+  error=>error.status!==0&&error.stderr.includes("containing accounts or account-owned projects"));
+
+ for(const approval of ["email","admin","both"]){
+  const before=letters.length;
+  await start(newVolume(),"approval",approval);
+  const page=await pageAt(),email="member-"+approval+"@example.test";
+  await projects(page);await register(page,email);await pending(page,email);
+  if(approval!=="admin"){
+   const letter=await waitFor(()=>letters.at(before));
+   const link=letter.split("\n").find(line=>line.startsWith(origin+"/#account-verify="));
+   assert(link,letter);
+   await visitLink(page,link);await el(page,"apply-link").click();
+   await page.getByText(/Готово/).waitFor();
+  }
+  if(approval!=="email"){
+   await pending(page,email);
+   const manager=await pageAt();
+   await projects(manager);await login(manager,administrator);
+   await el(manager,"manage").click();
+   const option=el(manager,"users").locator("option").filter({hasText:email});
+   await option.waitFor({state:"attached"});
+   await el(manager,"users").selectOption(await option.getAttribute("value"));
+   await manager.locator('[data-account-action="approve"]').click();
+   await option.filter({hasText:"ждёт одобрения"}).waitFor({state:"detached"});
+   await manager.context().close();
+  }
+  await login(page,email);
+  if(approval==="email"){
+   await logout(page);
+   const next=letters.length;
+   await el(page,"email").fill(email);
+   await el(page,"forgot").click();
+   const letter=await waitFor(()=>letters.at(next));
+   const reset=letter.split("\n").find(line=>line.startsWith(origin+"/#account-reset="));
+   assert(reset,letter);
+   await visitLink(page,reset);
+   await el(page,"new-password").fill("changed disposable account password");
+   await el(page,"apply-link").click();
+   await page.getByText(/Готово/).waitFor();
+   await login(page,email,"changed disposable account password");
+  }
+  await page.context().close();
+  console.log(`PASS ${engine} approval ${approval}`);
+ }
+ const english=await pageAt(origin,"en-US");
+ await projects(english);
+ await english.getByRole("button",{name:"Sign in",exact:true}).waitFor();
+ await english.context().close();
+}finally{
+ try{await browser?.close();}
+ finally{
+  stop();
+  for(const volume of volumes)docker(["volume","rm",volume]);
+  proxy.close();smtp.close();proxy.closeAllConnections();
+  await fs.unlink(keyFile);await fs.unlink(certFile);await fs.rmdir(directory);
+ }
+}

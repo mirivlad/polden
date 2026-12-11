@@ -104,6 +104,21 @@ jobs:
               fi
             )
           done
+      - name: Account registration, approval and isolation
+        run: |
+          root="$PWD"
+          for browser in chromium firefox; do
+            mkdir -p "captures/accounts/$browser"
+            (
+              cd "captures/accounts/$browser"
+              export CAD_BROWSER="$browser"
+              if [ "$browser" = firefox ]; then
+                xvfb-run -a -s '-screen 0 1280x1024x24' node "$root/webcad/accounts.mjs"
+              else
+                node "$root/webcad/accounts.mjs"
+              fi
+            )
+          done
       - name: Sketch interactions and feature history
         run: |
           node webcad/audit/browser.mjs captures/sketch

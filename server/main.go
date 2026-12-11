@@ -19,11 +19,14 @@ import (
 	"time"
 )
 
+const defaultAssets = "/usr/share/polden"
+
 type config struct {
-	assets  string
-	listen  string
-	dataDir string
-	owner   *url.URL
+	assets   string
+	listen   string
+	dataDir  string
+	owner    *url.URL
+	accounts accountConfig
 }
 
 func loopback(host string) bool {
@@ -36,10 +39,33 @@ func loopback(host string) bool {
 func configFromEnv(getenv func(string) string) (config, error) {
 	c := config{assets: getenv("POLDEN_ASSETS_DIR"), listen: getenv("POLDEN_LISTEN"), dataDir: getenv("POLDEN_DATA_DIR")}
 	if c.assets == "" {
-		c.assets = "/usr/share/polden"
+		c.assets = defaultAssets
 	}
-	if mode := getenv("REGISTRATION_MODE"); mode != "" && mode != "disabled" {
-		return c, errors.New("set REGISTRATION_MODE=disabled for this version")
+	mode, public := getenv("REGISTRATION_MODE"), getenv("POLDEN_PUBLIC_URL")
+	if mode == "" && public != "" {
+		mode = "closed"
+	}
+	if mode != "" && mode != "disabled" {
+		if c.dataDir == "" || getenv("POLDEN_OWNER_ORIGIN") != "" {
+			return c, errors.New("account mode requires POLDEN_DATA_DIR and POLDEN_PUBLIC_URL instead of POLDEN_OWNER_ORIGIN")
+		}
+		if bind := getenv("POLDEN_BIND"); bind != "" && !loopback(bind) {
+			return c, errors.New("expose the account service through HTTPS; POLDEN_BIND must be loopback")
+		}
+		var err error
+		if c.accounts, err = readAccountConfig(mode, getenv); err != nil {
+			return c, err
+		}
+		if c.owner, err = publicOrigin(public); err != nil {
+			return c, err
+		}
+		if c.listen == "" {
+			c.listen = "127.0.0.1:8080"
+		}
+		return c, nil
+	}
+	if public != "" {
+		return c, errors.New("REGISTRATION_MODE=disabled cannot use POLDEN_PUBLIC_URL")
 	}
 	origin := getenv("POLDEN_OWNER_ORIGIN")
 	if c.dataDir == "" {
@@ -91,10 +117,17 @@ func handler(c config, s *store, assets fs.FS) http.Handler {
 			replyError(w, http.StatusForbidden, "Use the configured loopback address")
 			return
 		}
-		reply(w, http.StatusOK, map[string]bool{"projects": s != nil})
+		reply(w, http.StatusOK, map[string]any{"projects": s != nil, "accounts": c.accounts.mode != ""})
 	})
 	if s != nil {
-		mux.Handle("/api/v1/", projectAPI{store: s}.routes(c))
+		projects := projectAPI{store: s, ownerID: localProjectOwner}
+		if c.accounts.mode != "" {
+			auth := newAccountAPI(c, s)
+			mux.Handle("/api/v1/account/", auth.routes())
+			mux.Handle("/api/v1/", projects.routes(c, auth.projectScope))
+		} else {
+			mux.Handle("/api/v1/", projects.routes(c, nil))
+		}
 	}
 	mux.HandleFunc("/api/", http.NotFound)
 	files := http.FileServerFS(assets)
@@ -149,15 +182,27 @@ func run(args []string) error {
 	if len(args) != 0 {
 		dir := os.Getenv("POLDEN_DATA_DIR")
 		if dir == "" || len(args) != 2 {
-			return errors.New("set POLDEN_DATA_DIR and use polden backup FILE or polden restore FILE")
+			return errors.New("set POLDEN_DATA_DIR and use polden backup FILE, restore FILE, bootstrap-admin EMAIL, or move-local-projects EMAIL")
 		}
 		switch args[0] {
 		case "backup":
 			return snapshotDatabase(context.Background(), filepath.Join(dir, databaseName), args[1])
 		case "restore":
 			return restoreDatabase(context.Background(), args[1], dir)
+		case "bootstrap-admin", "move-local-projects":
+			assets := os.Getenv("POLDEN_ASSETS_DIR")
+			if assets == "" {
+				assets = defaultAssets
+			}
+			if err := checkDataPath(assets, dir); err != nil {
+				return err
+			}
+			if args[0] == "bootstrap-admin" {
+				return bootstrapAdmin(context.Background(), dir, args[1], os.Stdin)
+			}
+			return moveLocalProjects(context.Background(), dir, args[1])
 		default:
-			return errors.New("use polden backup FILE or polden restore FILE")
+			return errors.New("use polden backup FILE, restore FILE, bootstrap-admin EMAIL, or move-local-projects EMAIL")
 		}
 	}
 	c, err := configFromEnv(os.Getenv)
@@ -179,6 +224,11 @@ func run(args []string) error {
 			return err
 		}
 		defer s.db.Close()
+		if c.accounts.mode == "" {
+			if err := s.requireLocalProjects(context.Background()); err != nil {
+				return err
+			}
+		}
 	}
 	if err := mime.AddExtensionType(".wasm", "application/wasm"); err != nil {
 		return err

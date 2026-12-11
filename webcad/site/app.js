@@ -8,6 +8,7 @@ const unitFactor=unit=>({mm:1,cm:10,m:1000,in:25.4,ft:304.8})[unit]||1;
 const displayUnit=unit=>({mm:"мм",cm:"см",m:"м",in:"in",ft:"ft"})[unit]||"мм";
 const worker=new Worker("./worker.js");
 let seq=0,current=null,selected=null,busy=false,ready=false;
+let accountModel=false;
 let selectedRows=new Set(),selectionAnchor=null,selectedFolder=null;
 const pending=new Map();
 function status(text){$("status").textContent=text==="Готово"?"":text;document.body.dataset.status=text;}
@@ -1093,7 +1094,7 @@ function buttons(){const active=sketchEditor?.active;
  $("sketch-plane-cancel").disabled=busy;
 }
 async function request(op,args={}){if(busy)throw Error("Вычисление уже выполняется");if(op!=="units")closeMeasurements();if(solidKind&&op!=="solid")closeSolid();if(editingVariable()&&op!=="variable")closeVariable();if(sketchEditor.active&&!op.startsWith("sketch_"))throw Error("Сначала завершите эскиз");busy=true;buttons();clearError();status("Вычисление…");try{const r=await call(op,args);status("Готово");return r;}catch(e){if(op==="sketch_install_font")status("Готово");else error(e);throw e;}finally{busy=false;buttons();}}
-async function run(op,args={},refit=false){try{const r=await request(op,args);if(r.file!==undefined){const bytes=op==="export"?Uint8Array.from(atob(r.file),c=>c.charCodeAt(0)):r.file;const url=URL.createObjectURL(new Blob([bytes],{type:"application/octet-stream"}));const a=document.createElement("a");a.href=url;a.download=r.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}else{if(["open","demo","new"].includes(op)){selected=null;selectedRows.clear();selectionAnchor=selectedFolder=null;selectStandardPlane(null);closeSketchPlanePrompt();}if(op==="solid"){solidOriginal=null;solidEdit=null;solidKind=null;solidContext=null;$("solid-dialog").hidden=true;}renderModel(r,refit);if(op==="units"&&measuring())updateMeasurements();}return r;}catch(e){return null;}}
+async function run(op,args={},refit=false){try{const r=await request(op,args);if(r.file!==undefined){const bytes=op==="export"?Uint8Array.from(atob(r.file),c=>c.charCodeAt(0)):r.file;const url=URL.createObjectURL(new Blob([bytes],{type:"application/octet-stream"}));const a=document.createElement("a");a.href=url;a.download=r.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}else{if(["open","demo","new"].includes(op)){accountModel=false;selected=null;selectedRows.clear();selectionAnchor=selectedFolder=null;selectStandardPlane(null);closeSketchPlanePrompt();}if(op==="solid"){solidOriginal=null;solidEdit=null;solidKind=null;solidContext=null;$("solid-dialog").hidden=true;}renderModel(r,refit);if(op==="units"&&measuring())updateMeasurements();}return r;}catch(e){return null;}}
 const diagnosticsPanel=$("errors").parentElement;
 const sketchEditor=new SketchEditor(request,(result,sketchView)=>{
  diagnosticsPanel.append($("errors"));renderModel(result);restoreSketchCamera(sketchView,sketchRotation);sketchRotation=null;buttons();
@@ -2007,7 +2008,14 @@ try{const info=await call("init");$("runtime").textContent="Python "+info.python
 
 setupProjects({
  saveModel:async()=> (await request("save")).file,
- openModel:content=>run("open",{content},true),
+ openModel:async(content,privateProject)=>{
+  const opened=await run("open",{content},true);
+  if(opened)accountModel=privateProject;
+  return opened;
+ },
+ clearAccountModel:async()=>{
+  if(accountModel&&!await run("new",{},true))throw Error("Закройте модель перед сменой аккаунта.");
+ },
  modelName:()=>current?.name||"",
  canOpen:()=>ready&&current&&!busy&&!sketchEditor.active&&!solidKind&&!choosingSketchPlane()&&!editingVariable(),
 });

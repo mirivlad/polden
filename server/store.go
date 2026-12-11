@@ -18,10 +18,22 @@ import (
 
 const databaseName = "polden.sqlite"
 const applicationID = 0x504f4c44 // POLD
-const schemaVersion = 1
+const schemaVersion = 4
+const localProjectOwner = ""
 
 //go:embed migrations/001_projects.sql
-var migration string
+var projectsMigration string
+
+//go:embed migrations/002_project_owners.sql
+var projectOwnersMigration string
+
+//go:embed migrations/003_accounts.sql
+var accountsMigration string
+
+//go:embed migrations/004_account_access.sql
+var accountAccessMigration string
+
+var migrations = [schemaVersion]string{projectsMigration, projectOwnersMigration, accountsMigration, accountAccessMigration}
 
 type store struct {
 	db *sql.DB
@@ -101,10 +113,7 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&schema); err != nil {
 		return err
 	}
-	switch {
-	case app == applicationID && schema == schemaVersion:
-		return tx.Commit()
-	case app == 0 && schema == 0:
+	if app == 0 && schema == 0 {
 		var objects int
 		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema`).Scan(&objects); err != nil {
 			return err
@@ -112,16 +121,38 @@ func migrate(ctx context.Context, db *sql.DB) error {
 		if objects != 0 {
 			return errors.New("database already contains a different schema")
 		}
-		if _, err := tx.ExecContext(ctx, migration); err != nil {
+		if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA application_id = %d", applicationID)); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA application_id = %d; PRAGMA user_version = %d", applicationID, schemaVersion)); err != nil {
-			return err
-		}
-		return tx.Commit()
-	default:
+	} else if !supportedDatabase(app, schema) {
 		return fmt.Errorf("unsupported Polden database format (application %d, schema %d)", app, schema)
 	}
+	for index := schema; index < schemaVersion; index++ {
+		if _, err := tx.ExecContext(ctx, migrations[index]); err != nil {
+			return fmt.Errorf("migrate database to version %d: %w", index+1, err)
+		}
+		if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", index+1)); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func supportedDatabase(app, schema int) bool {
+	return app == applicationID && schema >= 1 && schema <= schemaVersion
+}
+
+func (s *store) requireLocalProjects(ctx context.Context) error {
+	var hasAccounts bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM accounts)
+		OR EXISTS (SELECT 1 FROM folders WHERE owner_id <> ?)`, localProjectOwner).Scan(&hasAccounts)
+	if err != nil {
+		return err
+	}
+	if hasAccounts {
+		return errors.New("REGISTRATION_MODE=disabled cannot open a database containing accounts or account-owned projects")
+	}
+	return nil
 }
 
 func newID() (string, error) {
@@ -130,8 +161,8 @@ func newID() (string, error) {
 	return hex.EncodeToString(bytes[:]), err
 }
 
-func (s *store) folders(ctx context.Context) ([]folder, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, name FROM folders ORDER BY name, id`)
+func (s *store) folders(ctx context.Context, ownerID string) ([]folder, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name FROM folders WHERE owner_id = ? ORDER BY name, id`, ownerID)
 	if err != nil {
 		return nil, err
 	}
@@ -147,17 +178,18 @@ func (s *store) folders(ctx context.Context) ([]folder, error) {
 	return result, rows.Err()
 }
 
-func (s *store) createFolder(ctx context.Context, name string) (folder, error) {
+func (s *store) createFolder(ctx context.Context, ownerID, name string) (folder, error) {
 	id, err := newID()
 	if err != nil {
 		return folder{}, err
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO folders (id, name) VALUES (?, ?)`, id, name)
+	_, err = s.db.ExecContext(ctx, `INSERT INTO folders (id, name, owner_id) VALUES (?, ?, ?)`, id, name, ownerID)
 	return folder{ID: id, Name: name}, err
 }
 
-func (s *store) projects(ctx context.Context, folderID string) ([]project, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, name, latest, deleted FROM projects WHERE folder_id = ? ORDER BY deleted, name, id`, folderID)
+func (s *store) projects(ctx context.Context, ownerID, folderID string) ([]project, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT p.id, p.name, p.latest, p.deleted FROM projects p
+		JOIN folders f ON f.id = p.folder_id WHERE f.id = ? AND f.owner_id = ? ORDER BY p.deleted, p.name, p.id`, folderID, ownerID)
 	if err != nil {
 		return nil, err
 	}
@@ -173,7 +205,7 @@ func (s *store) projects(ctx context.Context, folderID string) ([]project, error
 	return result, rows.Err()
 }
 
-func (s *store) createProject(ctx context.Context, folderID, name string, content []byte) (project, error) {
+func (s *store) createProject(ctx context.Context, ownerID, folderID, name string, content []byte) (project, error) {
 	id, err := newID()
 	if err != nil {
 		return project{}, err
@@ -185,7 +217,7 @@ func (s *store) createProject(ctx context.Context, folderID, name string, conten
 	defer tx.Rollback()
 	var inserted string
 	if err := tx.QueryRowContext(ctx, `INSERT INTO projects (id, folder_id, name, latest)
-		SELECT ?, id, ?, 1 FROM folders WHERE id = ? RETURNING id`, id, name, folderID).Scan(&inserted); err != nil {
+		SELECT ?, id, ?, 1 FROM folders WHERE id = ? AND owner_id = ? RETURNING id`, id, name, folderID, ownerID).Scan(&inserted); err != nil {
 		return project{}, err
 	}
 	if _, err := addVersion(ctx, tx, id, 1, content); err != nil {
@@ -194,7 +226,7 @@ func (s *store) createProject(ctx context.Context, folderID, name string, conten
 	return project{ID: id, Name: name, Latest: 1}, tx.Commit()
 }
 
-func (s *store) appendVersion(ctx context.Context, projectID string, content []byte) (version, error) {
+func (s *store) appendVersion(ctx context.Context, ownerID, projectID string, content []byte) (version, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return version{}, err
@@ -202,7 +234,8 @@ func (s *store) appendVersion(ctx context.Context, projectID string, content []b
 	defer tx.Rollback()
 	var latest int64
 	if err := tx.QueryRowContext(ctx, `UPDATE projects SET latest = latest + 1
-		WHERE id = ? AND deleted = 0 RETURNING latest`, projectID).Scan(&latest); err != nil {
+		WHERE id = ? AND deleted = 0 AND EXISTS (SELECT 1 FROM folders WHERE id = projects.folder_id AND owner_id = ?)
+		RETURNING latest`, projectID, ownerID).Scan(&latest); err != nil {
 		return version{}, err
 	}
 	v, err := addVersion(ctx, tx, projectID, latest, content)
@@ -219,9 +252,10 @@ func addVersion(ctx context.Context, tx *sql.Tx, id string, revision int64, cont
 	return v, err
 }
 
-func (s *store) versions(ctx context.Context, projectID string) ([]version, error) {
+func (s *store) versions(ctx context.Context, ownerID, projectID string) ([]version, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT v.revision, v.created_at FROM versions v
-		JOIN projects p ON p.id = v.project_id WHERE p.id = ? AND p.deleted = 0 ORDER BY v.revision DESC`, projectID)
+		JOIN projects p ON p.id = v.project_id JOIN folders f ON f.id = p.folder_id
+		WHERE p.id = ? AND p.deleted = 0 AND f.owner_id = ? ORDER BY v.revision DESC`, projectID, ownerID)
 	if err != nil {
 		return nil, err
 	}
@@ -243,13 +277,16 @@ func (s *store) versions(ctx context.Context, projectID string) ([]version, erro
 	return result, nil
 }
 
-func (s *store) readVersion(ctx context.Context, projectID string, revision int64) (name string, content []byte, err error) {
+func (s *store) readVersion(ctx context.Context, ownerID, projectID string, revision int64) (name string, content []byte, err error) {
 	err = s.db.QueryRowContext(ctx, `SELECT p.name, v.content FROM versions v JOIN projects p ON p.id = v.project_id
-		WHERE p.id = ? AND p.deleted = 0 AND v.revision = ?`, projectID, revision).Scan(&name, &content)
+		JOIN folders f ON f.id = p.folder_id WHERE p.id = ? AND p.deleted = 0 AND v.revision = ? AND f.owner_id = ?`,
+		projectID, revision, ownerID).Scan(&name, &content)
 	return name, content, err
 }
 
-func (s *store) setDeleted(ctx context.Context, id string, deleted bool) error {
+func (s *store) setDeleted(ctx context.Context, ownerID, id string, deleted bool) error {
 	var updated string
-	return s.db.QueryRowContext(ctx, `UPDATE projects SET deleted = ? WHERE id = ? RETURNING id`, deleted, id).Scan(&updated)
+	return s.db.QueryRowContext(ctx, `UPDATE projects SET deleted = ?
+		WHERE id = ? AND EXISTS (SELECT 1 FROM folders WHERE id = projects.folder_id AND owner_id = ?)
+		RETURNING id`, deleted, id, ownerID).Scan(&updated)
 }

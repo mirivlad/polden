@@ -17,7 +17,8 @@ import (
 const modelLimit = 100 * 1024 * 1024
 
 type projectAPI struct {
-	store *store
+	store   *store
+	ownerID string
 }
 
 func ownerOrigin(c config, r *http.Request) bool {
@@ -35,7 +36,14 @@ func ownerOrigin(c config, r *http.Request) bool {
 	return r.Method == http.MethodGet || r.Method == http.MethodHead
 }
 
-func (a projectAPI) routes(c config) http.Handler {
+func (a projectAPI) owner(r *http.Request) string {
+	if owner, ok := r.Context().Value(accountContextKey{}).(string); ok {
+		return owner
+	}
+	return a.ownerID
+}
+
+func (a projectAPI) routes(c config, protect func(http.Handler) http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/folders", a.listFolders)
 	mux.HandleFunc("POST /api/v1/folders", a.createFolder)
@@ -46,13 +54,17 @@ func (a projectAPI) routes(c config) http.Handler {
 	mux.HandleFunc("GET /api/v1/projects/{project}/versions/{revision}", a.readVersion)
 	mux.HandleFunc("DELETE /api/v1/projects/{project}", a.deleteProject)
 	mux.HandleFunc("POST /api/v1/projects/{project}/restore", a.restoreProject)
+	var projects http.Handler = mux
+	if protect != nil {
+		projects = protect(projects)
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if !ownerOrigin(c, r) {
-			replyError(w, http.StatusForbidden, "Use the configured loopback address")
+			replyError(w, http.StatusForbidden, "Use the configured Polden address")
 			return
 		}
-		mux.ServeHTTP(w, r)
+		projects.ServeHTTP(w, r)
 	})
 }
 
@@ -110,7 +122,7 @@ func modelBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 }
 
 func (a projectAPI) listFolders(w http.ResponseWriter, r *http.Request) {
-	folders, err := a.store.folders(r.Context())
+	folders, err := a.store.folders(r.Context(), a.owner(r))
 	if err != nil {
 		databaseError(w, err)
 		return
@@ -128,7 +140,7 @@ func (a projectAPI) createFolder(w http.ResponseWriter, r *http.Request) {
 		replyError(w, http.StatusBadRequest, "Enter a folder name up to 128 characters")
 		return
 	}
-	f, err := a.store.createFolder(r.Context(), strings.TrimSpace(form.Name))
+	f, err := a.store.createFolder(r.Context(), a.owner(r), strings.TrimSpace(form.Name))
 	if err != nil {
 		databaseError(w, err)
 		return
@@ -137,7 +149,7 @@ func (a projectAPI) createFolder(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a projectAPI) listProjects(w http.ResponseWriter, r *http.Request) {
-	projects, err := a.store.projects(r.Context(), r.PathValue("folder"))
+	projects, err := a.store.projects(r.Context(), a.owner(r), r.PathValue("folder"))
 	if err != nil {
 		databaseError(w, err)
 		return
@@ -155,7 +167,7 @@ func (a projectAPI) createProject(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	p, err := a.store.createProject(r.Context(), r.PathValue("folder"), name, data)
+	p, err := a.store.createProject(r.Context(), a.owner(r), r.PathValue("folder"), name, data)
 	if err != nil {
 		databaseError(w, err)
 		return
@@ -164,7 +176,7 @@ func (a projectAPI) createProject(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a projectAPI) listVersions(w http.ResponseWriter, r *http.Request) {
-	versions, err := a.store.versions(r.Context(), r.PathValue("project"))
+	versions, err := a.store.versions(r.Context(), a.owner(r), r.PathValue("project"))
 	if err != nil {
 		databaseError(w, err)
 		return
@@ -177,7 +189,7 @@ func (a projectAPI) appendVersion(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	v, err := a.store.appendVersion(r.Context(), r.PathValue("project"), data)
+	v, err := a.store.appendVersion(r.Context(), a.owner(r), r.PathValue("project"), data)
 	if err != nil {
 		databaseError(w, err)
 		return
@@ -191,7 +203,7 @@ func (a projectAPI) readVersion(w http.ResponseWriter, r *http.Request) {
 		replyError(w, http.StatusBadRequest, "Invalid revision")
 		return
 	}
-	name, data, err := a.store.readVersion(r.Context(), r.PathValue("project"), revision)
+	name, data, err := a.store.readVersion(r.Context(), a.owner(r), r.PathValue("project"), revision)
 	if err != nil {
 		databaseError(w, err)
 		return
@@ -204,7 +216,7 @@ func (a projectAPI) readVersion(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a projectAPI) deleteProject(w http.ResponseWriter, r *http.Request) {
-	if err := a.store.setDeleted(r.Context(), r.PathValue("project"), true); err != nil {
+	if err := a.store.setDeleted(r.Context(), a.owner(r), r.PathValue("project"), true); err != nil {
 		databaseError(w, err)
 		return
 	}
@@ -212,7 +224,7 @@ func (a projectAPI) deleteProject(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a projectAPI) restoreProject(w http.ResponseWriter, r *http.Request) {
-	if err := a.store.setDeleted(r.Context(), r.PathValue("project"), false); err != nil {
+	if err := a.store.setDeleted(r.Context(), a.owner(r), r.PathValue("project"), false); err != nil {
 		databaseError(w, err)
 		return
 	}
