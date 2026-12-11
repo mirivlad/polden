@@ -189,18 +189,18 @@ func TestProjectAccessBoundary(t *testing.T) {
 func TestConcurrentSavesKeepBothRevisions(t *testing.T) {
 	ctx := context.Background()
 	s := openTestStore(t, t.TempDir())
-	f, err := s.createFolder(ctx, "Cad")
+	f, err := s.createFolder(ctx, localProjectOwner, "Cad")
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := s.createProject(ctx, f.ID, "Model", []byte("initial"))
+	p, err := s.createProject(ctx, localProjectOwner, f.ID, "Model", []byte("initial"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var saves sync.WaitGroup
 	for _, text := range []string{"from A", "from B"} {
 		saves.Go(func() {
-			if _, err := s.appendVersion(ctx, p.ID, []byte(text)); err != nil {
+			if _, err := s.appendVersion(ctx, localProjectOwner, p.ID, []byte(text)); err != nil {
 				t.Error(err)
 			}
 		})
@@ -208,7 +208,7 @@ func TestConcurrentSavesKeepBothRevisions(t *testing.T) {
 	saves.Wait()
 	seen := map[string]bool{}
 	for _, revision := range []int64{2, 3} {
-		_, data, err := s.readVersion(ctx, p.ID, revision)
+		_, data, err := s.readVersion(ctx, localProjectOwner, p.ID, revision)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -36,7 +36,7 @@ func snapshotDatabase(ctx context.Context, source, destination string) error {
 	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&schema); err != nil {
 		return err
 	}
-	if app != applicationID || schema != schemaVersion {
+	if !supportedDatabase(app, schema) {
 		return errors.New("source is not a supported Polden database")
 	}
 	var check string

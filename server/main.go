@@ -94,7 +94,7 @@ func handler(c config, s *store, assets fs.FS) http.Handler {
 		reply(w, http.StatusOK, map[string]bool{"projects": s != nil})
 	})
 	if s != nil {
-		mux.Handle("/api/v1/", projectAPI{store: s}.routes(c))
+		mux.Handle("/api/v1/", projectAPI{store: s, ownerID: localProjectOwner}.routes(c))
 	}
 	mux.HandleFunc("/api/", http.NotFound)
 	files := http.FileServerFS(assets)
@@ -179,6 +179,9 @@ func run(args []string) error {
 			return err
 		}
 		defer s.db.Close()
+		if err := s.requireLocalProjects(context.Background()); err != nil {
+			return err
+		}
 	}
 	if err := mime.AddExtensionType(".wasm", "application/wasm"); err != nil {
 		return err
