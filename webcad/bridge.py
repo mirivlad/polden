@@ -16,7 +16,7 @@ from freeshape.sketch import Sketch
 from freeshape import sketch_ops as OPS
 from freeshape.ui import smart_snap as SS
 from freeshape.expr import parse_number, has_vars, var_names, check_units, text_problem, with_unit, eval_text, is_text_expr
-from freeshape import measure_value as MV, units as U
+from freeshape import measure, measure_value as MV, units as U
 from freeshape import feature_clipboard as FC
 
 doc = None
@@ -1462,6 +1462,36 @@ def ref_for_pick(state,pick,kind):
     return F.make_ref(part.id,seq[index],kind,part.shape)
 
 
+def measure_selection(picks):
+    if not isinstance(picks, list) or not 1 <= len(picks) <= 2:
+        raise ValueError("Выберите один или два объекта")
+    items = []
+    for pick in picks:
+        kind, part_id = pick.get("kind"), pick.get("part")
+        part = doc.state.parts.get(part_id)
+        if part is None:
+            raise ValueError("Выбранное тело больше недоступно")
+        if kind == "part":
+            items.append((kind, part.shape))
+            continue
+        if kind == "face":
+            shapes = K.faces(part.shape)
+        elif kind == "edge":
+            shapes = K.edges(part.shape)
+        elif kind == "vertex":
+            shapes = K.vertex_points(part.shape)
+        else:
+            raise ValueError("Выберите тело, грань, ребро или вершину")
+        index = pick.get("index")
+        if type(index) is not int or not 0 <= index < len(shapes):
+            raise ValueError("Выбранная геометрия больше недоступна")
+        shape = MV._vertex(shapes[index]) if kind == "vertex" else shapes[index]
+        items.append((kind, shape))
+    result = measure.measure(items, unit=doc.units)
+    line = result["line"]
+    return {"rows": result["rows"], "line": [p.tolist() for p in line] if line is not None else None}
+
+
 def target_ref(state,pick,end):
     if not pick:raise ValueError("Select end target")
     kind=pick["kind"]
@@ -2125,6 +2155,8 @@ def call(request):
         draft = None
     elif doc is None:
         raise ValueError("Open or create a document first")
+    elif op == "measure":
+        return measure_selection(request.get("picks"))
     elif op == "feature_faces":
         return visible_feature_faces(doc, request["id"])
     elif op == "copy_features":
