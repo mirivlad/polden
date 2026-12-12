@@ -890,7 +890,7 @@ def stage_variable(req):
         kind=next(c["type"] for c in draft["sketch"].constraints if c["id"]==req["id"])
     if kind not in ("distance","hdistance","vdistance","radius","diameter","angle"):
         raise ValueError("Select a length or angle dimension")
-    mtype="fixed_"+kind
+    mtype="fixed_angle" if kind=="angle" else "fixed_length"
     params=dict(MV.DEFAULTS,name=name,mtype=mtype,expr=expr,unit=doc.units,aunit="deg",entities=[])
     state=F.ModelState(vars=dict(draft["variables"]),var_kinds=dict(draft["variable_kinds"]))
     value,vkind=MV.fixed_value(state,params)
