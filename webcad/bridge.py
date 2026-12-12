@@ -890,7 +890,7 @@ def stage_variable(req):
         kind=next(c["type"] for c in draft["sketch"].constraints if c["id"]==req["id"])
     if kind not in ("distance","hdistance","vdistance","radius","diameter","angle"):
         raise ValueError("Select a length or angle dimension")
-    mtype="fixed_angle" if kind=="angle" else "fixed_length"
+    mtype="fixed_"+kind
     params=dict(MV.DEFAULTS,name=name,mtype=mtype,expr=expr,unit=doc.units,aunit="deg",entities=[])
     state=F.ModelState(vars=dict(draft["variables"]),var_kinds=dict(draft["variable_kinds"]))
     value,vkind=MV.fixed_value(state,params)
@@ -1440,7 +1440,9 @@ def finish_sketch():
     draft = None
 
 
-SOLID_KINDS=("extrude","revolve","fillet","chamfer","hole","thread","shell","draft","sweep","loft","split","mirror")
+REPLICATION_KINDS = ("mirror", "linear_pattern", "circular_pattern")
+BODY_TOOL_KINDS = ("split", "move", *REPLICATION_KINDS)
+SOLID_KINDS=("extrude","revolve","fillet","chamfer","hole","thread","shell","draft","sweep","loft",*BODY_TOOL_KINDS)
 
 
 def solid_base(req):
@@ -1657,16 +1659,28 @@ def saved_solid_picks(state,p,kind):
             "lock_dir":recover(axis_pick,"axis",p["lock_dir"]) if p.get("lock_dir") else None,
             "missing":missing}
 
-    if kind in ("split", "mirror"):
+    if kind in BODY_TOOL_KINDS:
         def existing(id_, choices):
             if id_ not in choices:
                 raise ValueError("Missing reference")
             return id_
         result["parts"] = batch(lambda pid: existing(pid, state.parts), "part", p.get("parts") or [])
+        if kind in REPLICATION_KINDS:
+            result["features"] = batch(lambda fid: existing(fid, state.history), "feature", p.get("features") or [])
         if kind == "mirror":
             result["plane"] = recover(neutral, "plane", p["plane"]) if p.get("plane") else None
-            result["features"] = batch(lambda fid: existing(fid, state.history), "feature", p.get("features") or [])
-        else:
+        elif kind == "linear_pattern":
+            for key in ("direction", "direction2"):
+                if p.get(key) and (key == "direction" or p.get("second")):
+                    result[key] = recover(axis_pick, "axis", p[key])
+        elif kind == "move":
+            for key in ("from_point", "to_point", "about"):
+                if p.get(key):
+                    result[key] = recover(lambda r: target({"kind": "vertex", "ref": r}), "point", p[key])
+            if p.get("type") == "mates":
+                for key in ("from_mc", "to_mc"):
+                    result[key] = recover(lambda fid: existing(fid, state.connectors), "connector", p.get(key))
+        elif kind == "split":
             def tool(t):
                 k, ref = t["kind"], t["ref"]
                 if k == "plane":
@@ -1686,12 +1700,15 @@ def saved_solid_picks(state,p,kind):
 def solid_context(req):
     state,index,f=solid_base(req)
     kind=f["type"] if f else req.get("kind")
-    result={"catalog":solid_catalog(state, thread=kind=="thread", body_faces=kind in ("shell", "draft", "split", "mirror")),"variables":dict(state.vars),"variable_kinds":dict(state.var_kinds),"units":doc.units,
+    result={"catalog":solid_catalog(state, thread=kind=="thread", body_faces=kind in ("shell", "draft", *BODY_TOOL_KINDS)),"variables":dict(state.vars),"variable_kinds":dict(state.var_kinds),"units":doc.units,
             "defaults":F.default_params(kind,state) if kind in SOLID_KINDS else {}}
     if kind == "thread":
         result["thread_sizes"] = list(K.ISO_PITCH)
-    if kind == "mirror":
-        result["mirror_features"] = [fid for fid, (before, after) in state.history.items()
+    if kind == "move":
+        result["connectors"] = list(state.connectors)
+    if kind in REPLICATION_KINDS:
+        feature_key = "mirror_features" if kind == "mirror" else "pattern_features"
+        result[feature_key] = [fid for fid, (before, after) in state.history.items()
                                      if any(pid not in before.parts or before.parts[pid].shape is not part.shape
                                             for pid, part in after.parts.items())]
     if f:
@@ -1725,11 +1742,11 @@ def solid_pending(state,req):
     state=state.copy();extra=[]
     for item in req.get("new_variables",[]):
         name=str(item.get("name",""));expr=str(item.get("expr",""));kind=item.get("kind")
-        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}",name) or name in state.vars or kind not in ("length","angle") or len(expr)>256:
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}",name) or name in state.vars or kind not in ("length","angle","number") or len(expr)>256:
             raise ValueError("Invalid new variable")
         f=doc.make_feature("measure_value",state)
         f["name"]="#"+name
-        f["params"].update(name=name,expr=expr,mtype="fixed_angle" if kind=="angle" else "fixed_length",unit=doc.units,aunit="deg")
+        f["params"].update(name=name,expr=expr,mtype="fixed_"+kind,unit=doc.units,aunit="deg")
         F.RUNNERS["measure_value"](state,F.prepare(f,state))
         extra.append(f)
     return state,extra
@@ -1747,12 +1764,13 @@ def build_solid(req,base=None):
         v=req.get(key,default)
         if v not in options:raise ValueError("Invalid "+key)
         return v
-    def val(key,default,minval=None,angle=False):
+    def val(key,default,minval=None,angle=False,dimensionless=False):
         raw=req.get(key,default)
+        quantity = "number" if dimensionless else "angle" if angle else "length"
         if isinstance(raw,str):
             if len(raw)>256:raise ValueError("Expression too long")
-            if not angle:raw=with_unit(raw,doc.units,state.var_kinds)
-            why=text_problem(raw,state.vars) or check_units(raw,"angle" if angle else "length",state.var_kinds)
+            if quantity == "length":raw=with_unit(raw,doc.units,state.var_kinds)
+            why=text_problem(raw,state.vars) or check_units(raw,quantity,state.var_kinds)
             if why:raise ValueError(key+": "+why)
         n=parse_number(raw,angle=angle,variables=state.vars)
         if n is None:raise ValueError("Invalid "+key)
@@ -1807,6 +1825,37 @@ def build_solid(req,base=None):
         if any(pid not in state.parts for pid in parts):
             raise ValueError("Выбранное тело больше недоступно")
         return parts
+    def axis_ref(raw):
+        if not raw:
+            raise ValueError("Выберите ось или направление")
+        ref = {"kind": "std", "name": raw} if isinstance(raw, str) else dict(raw)
+        if ref["kind"] == "edge":
+            ref = {"kind": "edge", "edge": ref_for_pick(state, ref, "edge")}
+        F.resolve_axis(state, ref)
+        return ref
+    def replicate_targets(mode):
+        p.update(type=mode, parts=[], faces=[], features=[], scope=[])
+        if mode == "parts":
+            p["parts"] = selected_parts("parts")
+            if not p["parts"] or any(not K.solids(state.parts[pid].shape) for pid in p["parts"]):
+                raise ValueError("Выберите твёрдые тела")
+            p["op"] = choice("operation", ("new", "add", "remove", "intersect"), "new")
+            p["scope"] = selected_parts("scope") if p["op"] != "new" else []
+        elif mode == "faces":
+            p["faces"] = [ref_for_pick(state, pick, "face") for pick in req.get("faces", [])]
+            if not p["faces"]:
+                raise ValueError("Выберите грани")
+        else:
+            p["features"] = list(dict.fromkeys(req.get("features", [])))
+            if not p["features"] or any(fid not in state.history for fid in p["features"]):
+                raise ValueError("Выберите предшествующие операции")
+    def count(key,default,minimum=1):
+        raw = val(key, default, minimum, dimensionless=True)
+        current = parse_number(raw, variables=state.vars)
+        if current != int(current):
+            raise ValueError("Число экземпляров должно быть целым")
+        p[key] = raw if isinstance(raw, str) else int(current)
+        return int(current)
     if kind == "hole":
         if old and not editable_web_hole(p):
             raise ValueError("Этот тип отверстия пока редактируется только в FreeShape / Edit these hole parameters in FreeShape")
@@ -1893,23 +1942,53 @@ def build_solid(req,base=None):
         p.update(parts=parts, tools=tools)
         p.pop("plane", None)
         p.pop("keep", None)
-    elif kind == "mirror":
+    elif kind in REPLICATION_KINDS:
         mode = choice("mirror_type", ("parts", "faces", "features"), "parts")
-        p.update(type=mode, plane=plane_ref(req.get("plane")), parts=[], faces=[], features=[], scope=[])
-        if mode == "parts":
-            p["parts"] = selected_parts("parts")
-            if not p["parts"] or any(not K.solids(state.parts[pid].shape) for pid in p["parts"]):
-                raise ValueError("Выберите твёрдые тела для отражения")
-            p["op"] = choice("operation", ("new", "add", "remove", "intersect"), "new")
-            p["scope"] = selected_parts("scope") if p["op"] != "new" else []
-        elif mode == "faces":
-            p["faces"] = [ref_for_pick(state, pick, "face") for pick in req.get("faces", [])]
-            if not p["faces"]:
-                raise ValueError("Выберите грани для отражения")
+        replicate_targets(mode)
+        if kind == "mirror":
+            p["plane"] = plane_ref(req.get("plane"))
+        elif kind == "linear_pattern":
+            second = bool(req.get("second"))
+            n = count("count", 3, 1 if second else 2)
+            p.update(direction=axis_ref(req.get("axis", "X")), spacing=val("spacing", 30),
+                     flip=bool(req.get("flip")), second=second)
+            if second:
+                n2 = count("count2", 2)
+                number(n * n2, 2)
+                p.update(direction2=axis_ref(req.get("axis2", "Y")), spacing2=val("spacing2", 30),
+                         flip2=bool(req.get("flip2")))
         else:
-            p["features"] = list(dict.fromkeys(req.get("features", [])))
-            if not p["features"] or any(fid not in state.history for fid in p["features"]):
-                raise ValueError("Выберите предшествующие операции для отражения")
+            p.update(axis=axis_ref(req.get("axis", "Z")), angle=val("pattern_angle", 360, angle=True))
+            count("count", 6, 2)
+    elif kind == "move":
+        mode = choice("move_type", tuple(key for key, _ in F.MOVE_TYPES), "xyz")
+        parts = selected_parts("parts")
+        if not parts:
+            raise ValueError("Выберите тела для преобразования")
+        p.update(type=mode, parts=parts, copy=bool(req.get("copy")), flip=bool(req.get("flip")),
+                 axis=None, from_point=None, to_point=None, about=None, from_mc="", to_mc="")
+        if mode == "xyz":
+            p.update(dx=val("dx", 0), dy=val("dy", 0), dz=val("dz", 0), rotate=val("rotation", 0, angle=True),
+                     axis=axis_ref(req.get("axis") or "Z"))
+        elif mode in ("line", "distance", "rotate"):
+            p["axis"] = axis_ref(req.get("axis"))
+            if mode == "distance":
+                p["distance"] = val("move_distance", 10)
+            elif mode == "rotate":
+                p["rotate"] = val("rotation", 0, angle=True)
+        elif mode == "points":
+            for key in ("from_point", "to_point"):
+                p[key] = target_ref(state, req.get(key), "up_to_vertex")["ref"]
+        elif mode == "scale":
+            p["scale"] = val("scale", 1, 1e-9, dimensionless=True)
+            if req.get("about"):
+                p["about"] = target_ref(state, req["about"], "up_to_vertex")["ref"]
+        elif mode == "mates":
+            for key in ("from_mc", "to_mc"):
+                connector = req.get(key)
+                if connector not in state.connectors:
+                    raise ValueError("Выберите два соединителя")
+                p[key] = connector
     elif kind in ("sweep", "loft"):
         creation = choice("creation", ("solid", "surface", "thin"), "solid")
         scope = list(dict.fromkeys(req.get("scope", [])))
@@ -1951,13 +2030,7 @@ def build_solid(req,base=None):
                      curves=[i["ref"] for i in sections if i["kind"] == "path"],
                      control=control, lock_dir=None, support=[], guide=[])
             if control == "lock_direction":
-                axis = req.get("lock_dir")
-                if not axis:
-                    raise ValueError("Выберите направление профиля")
-                if axis["kind"] == "edge":
-                    axis = {"kind": "edge", "edge": ref_for_pick(state, axis, "edge")}
-                F.resolve_axis(state, axis)
-                p["lock_dir"] = axis
+                p["lock_dir"] = axis_ref(req.get("lock_dir"))
             elif control == "lock_faces":
                 p["support"] = [ref_for_pick(state, pick, "face") for pick in req.get("support", [])]
             elif control == "guide":

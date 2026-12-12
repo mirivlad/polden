@@ -1,5 +1,5 @@
 const CACHE_PREFIX=`polden-web-${self.registration.scope}-`;
-const VERSION=`${CACHE_PREFIX}0.2.0-split-mirror`;
+const VERSION=`${CACHE_PREFIX}0.2.0-patterns-transform`;
 self.addEventListener("install",event=>event.waitUntil((async()=>{
  const response=await fetch("./offline-files.json",{cache:"no-store"});
  if(!response.ok)throw Error("Offline manifest unavailable");

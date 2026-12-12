@@ -1001,6 +1001,62 @@ try {
   console.log("PASS Split and Mirror validation, cancel, multi-cuts, edited sides and planes, feature replication, reload and STEP");
  }
 
+ // Body patterns and transformations reuse the native geometry and the feature history.
+ {
+  const dialog=page.locator("#solid-dialog"),apply=page.locator("#solid-apply"),previewError=page.locator("#preview-error");
+  const history=kind=>page.locator(`#features button:has(img[src="icons/${kind}.png"])`);
+  const preview=expected=>page.waitForFunction(v=>Math.abs(Number(document.body.dataset.previewVolume)-v)<.1&&
+   !document.querySelector("#solid-apply").disabled,expected);
+  const std=name=>JSON.stringify({kind:"std",name});
+  const pickBody=async kind=>{
+   await page.locator("#"+kind).click();await dialog.waitFor({state:"visible"});
+   await page.locator("#parts button").first().click();
+  };
+  const setupGrid=async ()=>{
+   await page.locator("#solid-count").fill("2");await page.locator("#solid-spacing").fill("60");
+   await page.locator("#solid-grid").check();await page.locator("#solid-count2").fill("2");await page.locator("#solid-spacing2").fill("50");
+  };
+  await menuCommand("demo");await volume(12000);
+  await pickBody("linear_pattern");await page.locator("#solid-count").fill("2.5");
+  await previewError.waitFor({state:"visible"});assert(await apply.isDisabled());
+  await setupGrid();await preview(48000);
+  await page.locator("#solid-cancel").click();await dialog.waitFor({state:"hidden"});await volume(12000,.1);
+  assert.equal(await history("linear_pattern").count(),0);
+  await pickBody("linear_pattern");await setupGrid();await preview(48000);await apply.click();await volume(48000,.1);
+  await history("linear_pattern").dblclick();await dialog.waitFor({state:"visible"});
+  assert(await page.locator("#solid-grid").isChecked());
+  await page.locator("#solid-grid").uncheck();await page.locator("#solid-placement-axis").selectOption(std("Y"));
+  await page.locator("#solid-count").fill("3");await page.locator("#solid-spacing").fill("40");
+  await page.locator("#solid-placement-flip").check();await preview(36000);await apply.click();await volume(36000,.1);
+  const grid=await save(),pattern=JSON.parse(grid).features.at(-1).params;
+  assert.equal(pattern.count,3);assert.equal(pattern.spacing,40);assert.equal(pattern.flip,true);assert.equal(pattern.direction.name,"Y");
+  await open(grid);await volume(36000,.1);
+
+  await menuCommand("demo");await volume(12000);
+  await pickBody("circular_pattern");await page.locator("#solid-count").fill("4");await preview(48000);
+  await apply.click();await volume(48000,.1);
+  await history("circular_pattern").dblclick();await dialog.waitFor({state:"visible"});
+  await page.locator("#solid-placement-axis").selectOption(std("Y"));
+  await page.locator("#solid-count").fill("3");await page.locator("#solid-pattern-angle").fill("90");
+  await preview(36000);await apply.click();await volume(36000,.1);
+  const circular=await save(),arc=JSON.parse(circular).features.at(-1).params;
+  assert.equal(arc.angle,90);assert.equal(arc.axis.name,"Y");await open(circular);await volume(36000,.1);
+
+  await menuCommand("demo");await volume(12000);
+  await pickBody("move");await page.locator("#solid-dx").fill("-10");await page.locator("#solid-rotation").fill("45");
+  await preview(12000);await apply.click();await dialog.waitFor({state:"hidden"});await volume(12000,.1);
+  await history("move").dblclick();await dialog.waitFor({state:"visible"});
+  assert.equal(await page.locator("#solid-dx").inputValue(),"-10");assert.equal(await page.locator("#solid-rotation").inputValue(),"45");
+  await page.locator("#solid-move-type").selectOption("scale");await page.locator("#solid-scale").fill("2");
+  await page.locator("#solid-copy").check();await preview(108000);await apply.click();await volume(108000,.1);
+  const moved=await save(),transform=JSON.parse(moved).features.at(-1).params;
+  assert.equal(transform.type,"scale");assert.equal(transform.scale,2);assert.equal(transform.copy,true);
+  await open(moved);await volume(108000,.1);
+  const step=page.waitForEvent("download",{timeout:90000});await menuCommand("step");
+  assert.match(await fs.readFile(await (await step).path(),"utf8"),/MANIFOLD_SOLID_BREP/);
+  console.log("PASS body patterns and Transform validation, cancel, grid, edited axes and parameters, reload and STEP");
+ }
+
  // Interaction parity: box selection, live native drag and dimensions with expressions.
  await menuCommand("new");await volume(0);
  await beginSketch();
