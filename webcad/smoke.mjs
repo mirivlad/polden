@@ -2035,10 +2035,15 @@ print(json.dumps([root.get('unit'), dimensions, len(root.findall('.//m:triangle'
  });
  const plateView=await page.locator("#view > canvas").first().boundingBox();
  const plateShot=await page.screenshot({path:"webcad-isometric-through-hole.png"});
- const isoPlatePixel=([x,y,z])=>[
-  plateView.x+plateView.width/2+(x+y)/Math.SQRT2*plateScale,
-  plateView.y+plateView.height/2-(-x+y+2*z)/Math.sqrt(6)*plateScale,
- ];
+ const plateTarget=JSON.parse(await page.locator("body").getAttribute("data-camera")).target;
+ assert(Math.hypot(plateTarget[0],plateTarget[1],plateTarget[2]-5)<.01,"orbit center after extrusion");
+ const isoPlatePixel=point=>{
+  const [x,y,z]=point.map((coordinate,i)=>coordinate-plateTarget[i]);
+  return [
+   plateView.x+plateView.width/2+(x+y)/Math.SQRT2*plateScale,
+   plateView.y+plateView.height/2-(-x+y+2*z)/Math.sqrt(6)*plateScale,
+  ];
+ };
  const [frontCorner,throughHole]=await page.evaluate(async ({png,points})=>{
   const image=new Image();image.src="data:image/png;base64,"+png;await image.decode();
   const cv=document.createElement("canvas");cv.width=cv.height=1;
