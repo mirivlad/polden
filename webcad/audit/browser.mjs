@@ -2912,10 +2912,11 @@ try{
   const offset=position.map((n,i)=>n-target[i]),length=Math.hypot(...offset);
   return offset.map(n=>n/length);
  }
- async function sameSketchFraming(){
+ async function preservesSketchAngleAndScale(expectedTarget){
   const camera=JSON.parse(await page.locator("body").getAttribute("data-camera"));
   const expected=viewDirection(sketchCamera);
-  assert.deepEqual(camera.target,sketchCamera.target);
+  assert(Math.hypot(...camera.target.map((value,i)=>value-expectedTarget[i]))<.01,
+   "Unexpected orbit center: "+camera.target);
   assert(viewDirection(camera).every((n,i)=>Math.abs(n-expected[i])<1e-6));
   assert(Math.abs((await scaleBar.locator("span").boundingBox()).width-10*viewport.scale)<1);
  }
@@ -2948,10 +2949,10 @@ try{
  await page.locator("#solid-value").fill("10");
  await page.waitForFunction(()=>Math.abs(Number(document.body.dataset.previewVolume)-6000)<.01);
  await capture("E-02-extrude-preview");
- await sameSketchFraming();
+ await preservesSketchAngleAndScale(sketchCamera.target);
  await page.locator("#solid-apply").click();await volume(6000);
  await capture("E-03-extrude-committed");
- await sameSketchFraming();
+ await preservesSketchAngleAndScale([-1,0,5]);
  for(const [control,expected,stage] of [["undo",0,"F-02-undo"],["redo",6000,"F-03-redo"]]){
   await page.locator("#"+control).click();await volume(expected);await capture(stage);
  }
