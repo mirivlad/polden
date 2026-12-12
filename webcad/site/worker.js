@@ -3,6 +3,7 @@ const send = stage => postMessage({stage});
 const local = new URL("./", self.location.href);
 const fontDirectory="/cad/fonts";
 const geometryUploads={import_step:{format:"STEP",path:"/tmp/polden-import.step"},
+  import_stl:{format:"STL",path:"/tmp/polden-import.stl"},
   sketch_import_dxf:{format:"DXF",path:"/tmp/polden-import.dxf"},
   sketch_import_svg:{format:"SVG",path:"/tmp/polden-import.svg"}};
 let dxfWheel, dxfReady=false;

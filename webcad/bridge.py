@@ -24,6 +24,7 @@ draft = None
 solid_preview_pick_state = None
 TEXT_INPUT_LIMIT = 32767
 STEP_UPLOAD_PATH = pathlib.Path("/tmp/polden-import.step")
+STL_UPLOAD_PATH = pathlib.Path("/tmp/polden-import.stl")
 DXF_UPLOAD_PATH = pathlib.Path("/tmp/polden-import.dxf")
 SVG_UPLOAD_PATH = pathlib.Path("/tmp/polden-import.svg")
 
@@ -2435,6 +2436,23 @@ def import_step_file(filename, path=STEP_UPLOAD_PATH):
             raise ValueError("Не удалось прочитать STEP") from error
     if not items or any(shape.IsNull() or not (K.faces(shape) or K.edges(shape)) for shape, *_ in items):
         raise ValueError("В STEP нет геометрии, которую можно добавить в модель")
+    attach_import(name, items)
+
+
+def import_stl_file(filename, path=STL_UPLOAD_PATH):
+    if not isinstance(filename, str):
+        raise ValueError("Выберите файл STL")
+    name = pathlib.PurePosixPath(filename.replace("\\", "/")).name
+    if not name or not name.lower().endswith(".stl"):
+        raise ValueError("Выберите файл .stl")
+    try:
+        items = [(shape, None, None, {}) for shape in K.import_stl(path)]
+    except (K.KernelError, RuntimeError, OSError) as exc:
+        raise ValueError("Не удалось прочитать STL или построить из него геометрию") from exc
+    attach_import(name, items)
+
+
+def attach_import(name, items):
     brep, meta = K.pack_import(items)
     K.remember_step(K.saved_import_key(brep), items)
 
@@ -2463,6 +2481,8 @@ def call(request):
         raise ValueError("Open or create a document first")
     elif op == "import_step":
         import_step_file(request.get("filename"))
+    elif op == "import_stl":
+        import_stl_file(request.get("filename"))
     elif op == "measure":
         return measure_selection(request.get("picks"))
     elif op == "feature_faces":
