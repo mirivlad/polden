@@ -28,7 +28,7 @@ FEATURE_LABELS = {
     "linear_pattern": "Linear pattern", "circular_pattern": "Circular pattern",
     "curve_pattern": "Curve pattern", "point_pattern": "Point pattern", "mate_connector": "Mate connector",
     "boolean": "Boolean", "import": "Import", "hole": "Hole", "variable": "Variable", "measure_value": "Variable", "derived": "Derived",
-    "sweep": "Sweep", "loft": "Loft", "draft": "Draft", "split": "Split", "move": "Transform", "thread": "Thread", "spur_gear": "Spur gear",
+    "sweep": "Sweep", "loft": "Loft", "draft": "Draft", "split": "Split", "move": "Transform", "thread": "Thread", "spur_gear": "Spur gear", "standard_part": "Standard part",
     "sm_base": "Sheet metal", "sm_flange": "Flange", "sm_hem": "Hem", "sm_jog": "Jog", "sm_tab": "Tab",
     "sm_convert": "Convert to sheet metal", "delete_face": "Delete face", "move_face": "Move face", "offset_surface": "Offset surface",
 }
@@ -2271,6 +2271,31 @@ def run_spur_gear(state, f):
     state.parts[part.id] = Part(part.id, f["name"], shape, part.color)
 
 
+def run_standard_part(state, f):
+    from . import stdparts as SP
+    p = f["params"]
+    SP.check(p)
+    family = p["family"]
+    if SP.FAMILIES[family][2] is not None:
+        length = p["length"]
+        if not math.isfinite(length) or length <= 0:
+            raise K.KernelError("Length must be positive and finite")
+        if family == "iso10642" and length <= (SP.ISO10642[p["size"]][0] - SP._d(p["size"])) / 2:
+            raise K.KernelError("The length must leave a shank below the screw head")
+    offset = p.get("offset", 0.)
+    if not math.isfinite(offset):
+        raise K.KernelError("The placement offset must be finite")
+    plane = resolve_plane(state, p["plane"]).offset(offset)
+    shape = SP.build_threaded(p, left=p.get("left_hand", False), clearance=p.get("clearance", 0.)) if p.get("threaded") else SP.build(p)
+    placement = np.eye(4)
+    placement[:3, :3] = np.column_stack((plane.xdir, plane.ydir, plane.normal))
+    placement[:3, 3] = plane.origin
+    if len(K.solids(shape)) != 1 or not K.is_valid(shape):
+        raise K.KernelError("The component did not produce one valid solid")
+    part = state.new_part(K.located(shape, placement), f["id"], SP.color(p))
+    state.parts[part.id] = Part(part.id, SP.name(p), part.shape, part.color)
+
+
 def run_sm_base(state, f):
     """Sheet metal from sketch regions: a flat sheet of the given thickness (one part per region)."""
     from . import sheetmetal as SM
@@ -2439,7 +2464,7 @@ RUNNERS = {
     "boolean": run_boolean, "import": run_import, "hole": run_hole, "variable": run_variable, "measure_value": run_measure_value,
     "derived": run_derived,
     "sweep": run_sweep, "loft": run_loft, "draft": run_draft, "split": run_split, "move": run_move,
-    "thread": run_thread, "spur_gear": run_spur_gear, "sm_base": run_sm_base, "sm_flange": run_sm_flange,
+    "thread": run_thread, "spur_gear": run_spur_gear, "standard_part": run_standard_part, "sm_base": run_sm_base, "sm_flange": run_sm_flange,
     "sm_hem": run_sm_hem, "sm_jog": run_sm_jog, "sm_tab": run_sm_tab, "sm_convert": run_sm_convert,
     "delete_face": run_delete_face, "move_face": run_move_face, "offset_surface": run_offset_surface,
 }
@@ -2506,6 +2531,8 @@ def default_params(ftype: str, state: ModelState | None = None) -> dict:
         "derived": {"uid": "", "path": "", "studio_name": "", "parts": ["*"], "config": None},
         "spur_gear": {"plane": {"kind": "std", "name": "Top"}, "module": 2.0, "teeth": 20,
                       "thickness": 8.0, "bore": 8.0, "pressure_angle": 20.0},
+        "standard_part": {"plane": {"kind": "std", "name": "Top"}, "family": "iso4017", "size": "M4",
+                          "length": 10.0, "offset": 0.0, "threaded": False, "left_hand": False, "clearance": 0.0},
         "thread": {"faces": [], "size": "auto", "major": 6.0, "pitch": 1.0, "length_mode": "full", "length": 10.0,
                    "left_hand": False, "clearance": 0.0},
         "hole": {"sketch": None, "standard": "clearance", "size": "M4", "fit": "normal", "diameter": 5.0,

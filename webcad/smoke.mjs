@@ -1271,6 +1271,42 @@ print(json.dumps([root.get('unit'), dimensions, len(root.findall('.//m:triangle'
   console.log("PASS native gear validation, cancel, dimensions, reopened plane and parameter edit, and 3MF");
  }
 
+ // The catalog builds an editable physical screw and nut on a shared axis.
+ {
+  await menuCommand("new");await volume(0);await page.locator("#units").selectOption("cm");
+  const dialog=page.locator("#solid-dialog"),apply=page.locator("#solid-apply"),
+   error=page.locator("#preview-error"),family=page.locator("#solid-standard-family"),
+   size=page.locator("#solid-standard-size"),length=page.locator("#solid-standard-length"),
+   threaded=page.locator("#solid-standard-threaded");
+  const preview=()=>page.waitForFunction(()=>Number(document.body.dataset.previewVolume)>0&&
+   !document.querySelector("#solid-apply").disabled);
+  const previewVolume=async()=>{await preview();return Number(await page.locator("body").getAttribute("data-preview-volume"));};
+  const start=async()=>{await page.locator("#standard_part").click();await dialog.waitFor({state:"visible"});};
+  await start();await family.selectOption("iso7089");
+  assert(await length.isHidden()&&await threaded.isHidden());
+  await family.selectOption("iso4017");await size.selectOption("M3");
+  await length.fill("-1");await error.waitFor({state:"visible"});assert(await apply.isDisabled());
+  await page.locator("#solid-cancel").click();await dialog.waitFor({state:"hidden"});await volume(0);
+  await start();await size.selectOption("M3");await length.fill("0.5");await threaded.check();
+  assert.match(await page.locator("#solid-standard-pitch").textContent(),/0,5 мм/);
+  const screw=await previewVolume();await apply.click();await volume(screw,.1);
+  await start();await family.selectOption("iso4032");await size.selectOption("M3");await threaded.check();
+  await page.locator("#solid-standard-offset").fill("-0.45");await page.locator("#solid-standard-clearance").fill("0.015");
+  const pair=await previewVolume();assert(pair>screw);await apply.click();await volume(pair,.1);
+  const original=await save(),parts=JSON.parse(original).features;
+  assert.equal(parts[0].params.length,5);assert.equal(parts[1].params.offset,-4.5);assert.equal(parts[1].params.clearance,.15);
+  await open(original);await volume(pair,.1);
+  await page.locator(`#features button[data-feature="${parts[0].id}"]`).dblclick();await dialog.waitFor({state:"visible"});
+  assert.equal(await length.inputValue(),"0.5");assert(await threaded.isChecked());
+  await length.fill("0.6");const edited=await previewVolume();assert(edited>screw);
+  await apply.click();await volume(edited+pair-screw,.1);
+  assert.equal(JSON.parse(await save()).features[0].params.length,6);
+  const download=page.waitForEvent("download",{timeout:90000});await menuCommand("export-3mf");
+  const model=await download;assert.equal(model.suggestedFilename(),"model.3mf");
+  assert.equal((await fs.readFile(await model.path())).subarray(0,2).toString(),"PK");
+  console.log("PASS catalog sizes, validation, threaded connection, reopened edit and 3MF");
+ }
+
  // Interaction parity: box selection, live native drag and dimensions with expressions.
  await menuCommand("new");await volume(0);
  await beginSketch();

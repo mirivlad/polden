@@ -16,7 +16,7 @@ from freeshape.sketch import Sketch
 from freeshape import sketch_ops as OPS
 from freeshape.ui import smart_snap as SS
 from freeshape.expr import parse_number, has_vars, var_names, check_units, text_problem, with_unit, eval_text, is_text_expr
-from freeshape import measure, measure_value as MV, units as U
+from freeshape import measure, measure_value as MV, stdparts as SP, units as U
 from freeshape import feature_clipboard as FC
 
 doc = None
@@ -1460,7 +1460,7 @@ def finish_sketch():
 
 REPLICATION_KINDS = ("mirror", "linear_pattern", "circular_pattern")
 BODY_TOOL_KINDS = ("split", "move", *REPLICATION_KINDS)
-SOLID_KINDS=("extrude","revolve","fillet","chamfer","hole","thread","shell","draft","sweep","loft","spur_gear",*BODY_TOOL_KINDS)
+SOLID_KINDS=("extrude","revolve","fillet","chamfer","hole","thread","shell","draft","sweep","loft","spur_gear","standard_part",*BODY_TOOL_KINDS)
 
 
 def solid_base(req):
@@ -1677,7 +1677,7 @@ def saved_solid_picks(state,p,kind):
             "lock_dir":recover(axis_pick,"axis",p["lock_dir"]) if p.get("lock_dir") else None,
             "missing":missing}
 
-    if kind == "spur_gear":
+    if kind in ("spur_gear", "standard_part"):
         result["plane"] = recover(neutral, "plane", p["plane"])
     if kind in BODY_TOOL_KINDS:
         def existing(id_, choices):
@@ -1726,6 +1726,10 @@ def solid_context(req):
         result["thread_sizes"] = list(K.ISO_PITCH)
     if kind == "move":
         result["connectors"] = list(state.connectors)
+    if kind == "standard_part":
+        result["standard_parts"] = {family: {"sizes": sizes, "length": lengths is not None,
+            "pitches": {size: K.ISO_PITCH[size] for size in sizes} if family in SP.THREAD_FAMILIES else {}}
+            for family, (_, sizes, lengths, _) in SP.FAMILIES.items()}
     if kind in REPLICATION_KINDS:
         feature_key = "mirror_features" if kind == "mirror" else "pattern_features"
         result[feature_key] = [fid for fid, (before, after) in state.history.items()
@@ -1929,6 +1933,18 @@ def build_solid(req,base=None):
                  bore=val("bore", p["bore"], 0), pressure_angle=val("pressure_angle", p["pressure_angle"], angle=True))
         if old is None:
             f["name"] = "Шестерня"
+    elif kind == "standard_part":
+        family = choice("family", SP.FAMILIES, p["family"])
+        size = choice("size", SP.FAMILIES[family][1], p["size"])
+        threaded = bool(req.get("threaded"))
+        if threaded and family not in SP.THREAD_FAMILIES:
+            raise ValueError("Для этой детали нет моделируемой резьбы")
+        p.update(plane=plane_ref(req.get("plane")), family=family, size=size, offset=val("offset", 0),
+                 length=val("length", p["length"] or 10, 1e-8) if SP.FAMILIES[family][2] is not None else None,
+                 threaded=threaded, left_hand=threaded and bool(req.get("left_hand")),
+                 clearance=val("clearance", 0, 0) if threaded else 0)
+        if old is None:
+            f["name"] = "Стандартная деталь"
     elif kind in ("shell", "draft"):
         refs = []
         for pick in req.get("faces", []):

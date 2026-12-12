@@ -239,17 +239,20 @@ function updateSelection(){
  $("selection-info").textContent=measuring()?"":facePick?"Грань "+(facePick.index+1):edgePicks.length?"Рёбра: "+edgePicks.length:partPick?"Деталь: "+(current?.parts?.find(p=>p.id===partPick)?.name||partPick):"";
  invalidate();
 }
-const solidTitles={extrude:"Выдавливание",revolve:"Вращение",fillet:"Скругление",chamfer:"Фаска",thread:"Резьба",shell:"Оболочка",draft:"Уклон",sweep:"По траектории",loft:"По сечениям",split:"Разбиение",mirror:"Зеркальное отражение",linear_pattern:"Линейный массив",circular_pattern:"Круговой массив",move:"Преобразование",spur_gear:"Цилиндрическая шестерня"};
+const solidTitles={extrude:"Выдавливание",revolve:"Вращение",fillet:"Скругление",chamfer:"Фаска",thread:"Резьба",shell:"Оболочка",draft:"Уклон",sweep:"По траектории",loft:"По сечениям",split:"Разбиение",mirror:"Зеркальное отражение",linear_pattern:"Линейный массив",circular_pattern:"Круговой массив",move:"Преобразование",spur_gear:"Цилиндрическая шестерня",standard_part:"Стандартная деталь"};
+const standardPartTitles={iso4017:"Болт ISO 4017",iso4762:"Винт ISO 4762",iso10642:"Потайной винт ISO 10642",
+ iso4032:"Гайка ISO 4032",iso7089:"Шайба ISO 7089",iso8734:"Штифт ISO 8734",bearing:"Подшипник",insert:"Резьбовая вставка"};
 const faceTitles={thread:"Цилиндрические грани отверстий или валов",shell:"Удаляемые грани",draft:"Грани для уклона"};
 function faceMode(kind=solidKind){return Object.hasOwn(faceTitles,kind);}
 function sweepLoftMode(kind=solidKind){return kind==="sweep"||kind==="loft";}
 function patternMode(kind=solidKind){return kind==="linear_pattern"||kind==="circular_pattern";}
 function replicationMode(kind=solidKind){return kind==="mirror"||patternMode(kind);}
 function bodyToolMode(kind=solidKind){return kind==="split"||kind==="move"||replicationMode(kind);}
-function needsValidPreview(kind=solidKind){return faceMode(kind)||sweepLoftMode(kind)||bodyToolMode(kind)||kind==="spur_gear";}
+function generatorMode(kind=solidKind){return kind==="spur_gear"||kind==="standard_part";}
+function needsValidPreview(kind=solidKind){return faceMode(kind)||sweepLoftMode(kind)||bodyToolMode(kind)||generatorMode(kind);}
 function profileMode(){return solidKind==="extrude"||solidKind==="revolve";}
 function regionSketch(){
- if(measuring()||faceMode()||sweepLoftMode()||bodyToolMode())return null;
+ if(measuring()||faceMode()||sweepLoftMode()||bodyToolMode()||generatorMode())return null;
  return profileMode()?$("solid-sketch").value:selectedFeature()?.type==="sketch"?selected:!current?.meshes.length?current?.features.filter(f=>f.type==="sketch"&&!f.suppressed).at(-1)?.id:null;
 }
 function drawRegions(){
@@ -1076,7 +1079,7 @@ function renderModel(result,refit=false){
  document.body.dataset.volume=String(result.volume);document.body.dataset.meshes=String(result.meshes.length);
 }
 function treeButton(kind,label){const b=document.createElement("button"),img=document.createElement("img"),span=document.createElement("span");img.src="icons/"+(ICON_NAMES.has(kind)?kind:"part")+".png";img.alt="";img.draggable=false;span.textContent=label;b.append(img,span);return b;}
-const ICON_NAMES=new Set(["part","origin","plane","sketch","extrude","revolve","fillet","chamfer","undo","redo","line","rect","circle","arc3","point","construction","dimension","horizontal","vertical","parallel","perpendicular","equal","fix","coincident","midpoint","concentric","delete","fit","iso","finish_sketch","error","select","history","folder","variable","hole","thread","shell","sweep","loft","mirror","boolean","split","move","linear_pattern","circular_pattern","derived","configs","spur_gear","offset_surface","thicken","rib","draft","delete_face","move_face","bounding_box","compound","explode_part","helix","measure_value","mate_connector","sm_base","sm_flange","ellipse","spline","polygon","polygon_out","center_rect","arc_center","sk_fillet","sk_chamfer","trim","use","offset","slot","sk_mirror","sk_lpattern","sk_cpattern"]);
+const ICON_NAMES=new Set(["part","origin","plane","sketch","extrude","revolve","fillet","chamfer","undo","redo","line","rect","circle","arc3","point","construction","dimension","horizontal","vertical","parallel","perpendicular","equal","fix","coincident","midpoint","concentric","delete","fit","iso","finish_sketch","error","select","history","folder","variable","hole","thread","shell","sweep","loft","mirror","boolean","split","move","linear_pattern","circular_pattern","derived","configs","spur_gear","standard_part","offset_surface","thicken","rib","draft","delete_face","move_face","bounding_box","compound","explode_part","helix","measure_value","mate_connector","sm_base","sm_flange","ellipse","spline","polygon","polygon_out","center_rect","arc_center","sk_fillet","sk_chamfer","trim","use","offset","slot","sk_mirror","sk_lpattern","sk_cpattern"]);
 function filterTree(){
  const query=$("feature-filter").value.toLowerCase(),rows=$("features").children;
  const active=current?.active_features||0,features=current?.features||[];
@@ -1100,9 +1103,9 @@ function filterTree(){
 function selectedFeature(){return current?.features.find(x=>x.id===selected);}
 function selectFeature(){const f=selectedFeature();$("feature-actions").hidden=!f;$("edit-sketch").hidden=f?.type!=="sketch";$("edit-plane").hidden=f?.plane_type!=="offset";$("edit-hole").hidden=!f?.editable_hole;$("edit-solid").hidden=!Object.hasOwn(solidTitles,f?.type);$("suppress").textContent=f?.suppressed?"Восстановить":"Подавить";$("edit").hidden=sketchEditor.active||!(f?.type==="extrude"&&typeof f.depth==="number"&&(f.params?.end||"blind")==="blind")||!!solidKind||editingVariable();if(!$("edit").hidden){const factor=unitFactor(current.units);$("depth").value=Number((f.depth/factor).toFixed(8));$("depth").min=.001/factor;$("quick-depth-label").textContent="Глубина, "+displayUnit(current.units);}drawRegions();updateFeatureHighlight();buttons();}
 function buttons(){const active=sketchEditor?.active;
- for(const id of ["new","demo","open","import-step","import-stl","projects-menu","import-font","save","step","stl","export-3mf","rebuild","variable","datum-plane","hole","measure","fit","apply","sketch","extrude","revolve","fillet","chamfer","thread","shell","draft","sweep","loft","split","mirror","linear_pattern","circular_pattern","move","spur_gear","undo","redo"]){
+ for(const id of ["new","demo","open","import-step","import-stl","projects-menu","import-font","save","step","stl","export-3mf","rebuild","variable","datum-plane","hole","measure","fit","apply","sketch","extrude","revolve","fillet","chamfer","thread","shell","draft","sweep","loft","split","mirror","linear_pattern","circular_pattern","move","spur_gear","standard_part","undo","redo"]){
   const needsDoc=!["new","demo","open"].includes(id);
-  $(id).disabled=!ready||busy||!!active||((choosingSketchPlane()||editingVariable())&&["variable","datum-plane","hole","measure","sketch","extrude","revolve","fillet","chamfer","thread","shell","draft","sweep","loft","split","mirror","linear_pattern","circular_pattern","move","spur_gear"].includes(id))||(needsDoc&&!current)||(id==="measure"&&!current?.parts.length)||(id==="undo"&&!current?.undo)||(id==="redo"&&!current?.redo)||(["fillet","chamfer","thread","shell","draft","split","mirror","linear_pattern","circular_pattern","move","step","stl","export-3mf"].includes(id)&&!current?.meshes.length)||(["extrude","revolve","sweep","loft"].includes(id)&&!current?.features.some(f=>f.type==="sketch")&&!current?.meshes.length);
+  $(id).disabled=!ready||busy||!!active||((choosingSketchPlane()||editingVariable())&&["variable","datum-plane","hole","measure","sketch","extrude","revolve","fillet","chamfer","thread","shell","draft","sweep","loft","split","mirror","linear_pattern","circular_pattern","move","spur_gear","standard_part"].includes(id))||(needsDoc&&!current)||(id==="measure"&&!current?.parts.length)||(id==="undo"&&!current?.undo)||(id==="redo"&&!current?.redo)||(["fillet","chamfer","thread","shell","draft","split","mirror","linear_pattern","circular_pattern","move","step","stl","export-3mf"].includes(id)&&!current?.meshes.length)||(["extrude","revolve","sweep","loft"].includes(id)&&!current?.features.some(f=>f.type==="sketch")&&!current?.meshes.length);
  }
  $("system-fonts").disabled=$("import-font").disabled||openingSystemFonts;
  $("projects-menu").disabled||=!!solidKind||choosingSketchPlane()||editingVariable();
@@ -1436,6 +1439,10 @@ function fillTargets(suffix="",initial){
  field.dataset.end=end;
  options(id,[["","— Выбрать —"],...(catalogItems().targets[end]||[])],[selected??""]);
 }
+function fillStandardSizes(selected){
+ const sizes=solidContext.standard_parts[$("solid-standard-family").value].sizes;
+ options("solid-standard-size",sizes.map(size=>[size,size]),[sizes.includes(selected)?selected:sizes[0]]);
+}
 function solidVisibility(){
  for(const {select,choices} of solidOptions)for(const choice of choices)choice.checked=choice.value===select.value;
  const profile=profileMode(),extr=solidKind==="extrude",rev=solidKind==="revolve",fil=solidKind==="fillet",ch=solidKind==="chamfer",creation=$("solid-creation").value,thin=creation==="thin",surface=creation==="surface",end=$("solid-end").value,end2=$("solid-end2").value,up=end.startsWith("up_to"),up2=end2.startsWith("up_to"),second=extr&&!["symmetric","through"].includes(end)&&$("solid-second").checked,ct=$("solid-chamfer-type").value;
@@ -1443,7 +1450,15 @@ function solidVisibility(){
  const swept=sweepLoftMode(),sweep=solidKind==="sweep",bodies=bodyToolMode(),mirror=solidKind==="mirror",replicate=replicationMode();
  const mirrorType=$("solid-mirror-type").value,replicateParts=replicate&&mirrorType==="parts",control=$("solid-control").value;
  const linear=solidKind==="linear_pattern",circular=solidKind==="circular_pattern",move=solidKind==="move",moveType=$("solid-move-type").value;
- const gear=solidKind==="spur_gear";vis("solid-gear",gear);
+ const standard=solidKind==="standard_part";
+ vis("solid-gear",solidKind==="spur_gear");vis("solid-standard",standard);
+ if(standard){
+  const family=solidContext.standard_parts[$("solid-standard-family").value];
+  const pitch=family.pitches[$("solid-standard-size").value];
+  vis("solid-standard-length-label",family.length);vis("solid-standard-threaded-label",!!pitch);
+  vis("solid-standard-thread-options",!!pitch&&$("solid-standard-threaded").checked);
+  $("solid-standard-pitch").textContent=pitch?`Шаг резьбы ${pitch.toLocaleString("ru-RU")} мм`:"";
+ }
  const xyz=move&&moveType==="xyz",rotatable=move&&["xyz","rotate"].includes(moveType);
  const thread=solidKind==="thread",customThread=thread&&$("solid-thread-size").value==="custom";
  vis("solid-body-tools",bodies);vis("solid-mirror-type-label",replicate);vis("solid-mirror-plane-label",mirror);
@@ -1473,7 +1488,7 @@ function solidVisibility(){
  vis("solid-curves-label",profile&&creation!=="solid");
  vis("solid-op-label",replicateParts||(profile||swept)&&!surface);vis("solid-surface-op-label",(profile||swept)&&surface);vis("solid-scope-label",(replicateParts||(profile||swept)&&!surface)&&$("solid-op").value!=="new");
  vis("solid-separate-label",profile&&creation==="solid"&&$("solid-op").value==="new");vis("solid-separate-colors-label",!$("solid-separate-label").hidden&&$("solid-separate").checked);vis("solid-thin",(profile||swept)&&thin);vis("solid-thickness2-label",thin&&$("solid-thin-side").value==="two");
- vis("solid-axis-label",rev);vis("solid-axis-std-label",rev);vis("solid-value-row",!bodies&&!swept&&!thread&&!gear&&(!profile||(!up&&!["through","full"].includes(end))));
+ vis("solid-axis-label",rev);vis("solid-axis-std-label",rev);vis("solid-value-row",!bodies&&!swept&&!thread&&!generatorMode()&&(!profile||(!up&&!["through","full"].includes(end))));
  vis("solid-target-label",profile&&up&&end!=="up_to_next");vis("solid-offset-label",profile&&(end==="up_to_face"||(extr&&end==="up_to_vertex")));
  vis("solid-flip-label",solidKind==="draft"||(profile&&end!=="symmetric"&&end!=="full")||(ch&&ct!=="equal"));
  vis("solid-both-label",extr&&end==="through");vis("solid-mirror-end-label",rev&&up);
@@ -1484,7 +1499,7 @@ function solidVisibility(){
  const bodyModes=solidKind==="split"?[["body-parts","Тела"],["split-tools","Режущие грани"]]:
   (move||replicateParts)?[["body-parts","Тела"],...(replicateParts&&$("solid-op").value!=="new"?[["scope","Область объединения"]]:[])]:
   mirrorType==="faces"?[["body-faces","Грани"]]:[];
- const modes=bodies?bodyModes:swept||gear?[]:faceMode()?[["profile",faceTitles[solidKind]]]:profile?[...(creation==="solid"?[["profile","Профиль / область / грань"]]:[["curve","Кривая или ребро"]]),...(rev?[["axis","Ось"]]:[]),...(!surface&&$("solid-op").value!=="new"?[["scope","Область объединения"]]:[]),...(up&&end!=="up_to_next"?[["target","Цель первого направления"]]:[]),...(second&&up2&&end2!=="up_to_next"?[["target2","Цель второго направления"]]:[])]:[["edge","Рёбра или грани"]];
+ const modes=bodies?bodyModes:swept||generatorMode()?[]:faceMode()?[["profile",faceTitles[solidKind]]]:profile?[...(creation==="solid"?[["profile","Профиль / область / грань"]]:[["curve","Кривая или ребро"]]),...(rev?[["axis","Ось"]]:[]),...(!surface&&$("solid-op").value!=="new"?[["scope","Область объединения"]]:[]),...(up&&end!=="up_to_next"?[["target","Цель первого направления"]]:[]),...(second&&up2&&end2!=="up_to_next"?[["target2","Цель второго направления"]]:[])]:[["edge","Рёбра или грани"]];
  vis("solid-pick-label",modes.length>1);
  const mode=$("solid-pick").value;options("solid-pick",modes,[mode]);if(!$("solid-pick").value)$("solid-pick").selectedIndex=0;
 }
@@ -1509,8 +1524,17 @@ async function openSolid(kind,id=null){
  if(sweepLoftMode(kind))fillSweepLoftControls(kind,p,saved,cat);
  if(bodyToolMode(kind))fillBodyToolControls(kind,p,saved,cat);
  if(kind==="move"||patternMode(kind))fillPlacementControls(kind,p,saved,cat,put,check);
+ if(generatorMode(kind)){
+  const field=kind==="spur_gear"?"solid-gear-plane":"solid-standard-plane";
+  options(field,[["","— Выбрать —"],...cat.neutral],[saved.plane??(id?"":{kind:"plane",name:"Top"})]);
+ }
+ if(kind==="standard_part"){
+  options("solid-standard-family",Object.keys(ctx.standard_parts).map(family=>[family,standardPartTitles[family]]),[p.family]);
+  fillStandardSizes(p.size);
+  put("solid-standard-length",p.length??10);put("solid-standard-offset",p.offset??0);put("solid-standard-clearance",p.clearance??0);
+  check("solid-standard-threaded",p.threaded);check("solid-standard-left",p.left_hand);
+ }
  if(kind==="spur_gear"){
-  options("solid-gear-plane",[["","— Выбрать —"],...cat.neutral],[saved.plane??(id?"":{kind:"plane",name:"Top"})]);
   for(const [key,value] of Object.entries({module:p.module,teeth:p.teeth,angle:p.pressure_angle,thickness:p.thickness,bore:p.bore}))put("solid-gear-"+key,value);
  }
  if(kind==="draft")options("solid-neutral",[["","— Выбрать —"],...cat.neutral],[saved.neutral??(saved.missing?.includes("neutral")?"":{kind:"plane",name:"Top"})]);
@@ -1631,6 +1655,10 @@ function moveSolidProfiles(next){
 function angleValue(kind=solidKind){return kind==="revolve"||kind==="draft";}
 function solidArgs(){
  saveRegionChecks();const num=id=>{const input=$("solid-"+id);return input.closest("[hidden]")?(solidDefaults.get(input.id)||input.value.trim()):input.value.trim();},checked=id=>$("solid-"+id).checked,choice=id=>$("solid-"+id).value,axis=choice("axis-std"),creation=choice("creation");
+ if(solidKind==="standard_part")return {id:solidEdit,kind:solidKind,name:$("solid-name").value,plane:val("solid-standard-plane"),
+  family:choice("standard-family"),size:choice("standard-size"),length:num("standard-length"),offset:num("standard-offset"),
+  threaded:!$("solid-standard-threaded-label").hidden&&checked("standard-threaded"),left_hand:checked("standard-left"),
+  clearance:num("standard-clearance"),new_variables:solidVars,replace_missing:checked("replace-missing")};
  if(solidKind==="spur_gear")return {id:solidEdit,kind:solidKind,name:$("solid-name").value,plane:val("solid-gear-plane"),
   module:num("gear-module"),teeth:num("gear-teeth"),pressure_angle:num("gear-angle"),thickness:num("gear-thickness"),bore:num("gear-bore"),
   new_variables:solidVars,replace_missing:checked("replace-missing")};
@@ -1910,13 +1938,13 @@ async function renderPreview(){
  previewQueued=false;const version=previewVersion,args=solidArgs();
  if(!$("solid-missing").hidden&&!args.replace_missing){clearPreview();return;}
  const faceFeature=faceMode(args.kind),swept=sweepLoftMode(args.kind),bodies=bodyToolMode(args.kind),blend=["fillet","chamfer"].includes(args.kind);
- const gear=args.kind==="spur_gear";
- const missingSelection=gear?!args.plane:bodies?args.kind==="split"?!args.parts.length||!args.tools.length:
+ const generator=generatorMode(args.kind);
+ const missingSelection=generator?!args.plane:bodies?args.kind==="split"?!args.parts.length||!args.tools.length:
   args.kind==="move"?!args.parts.length:!args[args.mirror_type]?.length||args.kind==="mirror"&&!args.plane:
   swept?args.sections.length<(args.kind==="loft"?2:1)||args.kind==="sweep"&&!args.path.length:
   faceFeature?!args.faces.length||args.kind==="draft"&&!args.neutral:
   blend?!args.edges.length:!args.profiles.length&&!args.faces.length&&!args.curves.length;
- if(missingSelection||!gear&&!bodies&&!swept&&args.kind!=="thread"&&!args.value){clearPreview();return;}
+ if(missingSelection||!generator&&!bodies&&!swept&&args.kind!=="thread"&&!args.value){clearPreview();return;}
  previewInFlight=true;
  try{
   const result=await call("solid_preview",{...args,preview_token:version});
@@ -2050,6 +2078,7 @@ for(const [id,mode] of Object.entries({"solid-faces":"profile","solid-curves":"c
   $("solid-pick").value=mode;syncSolidHighlights();
  }
 });
+$("solid-standard-family").onchange=()=>fillStandardSizes($("solid-standard-size").value);
 $("solid-dialog").addEventListener("input",schedulePreview);
 $("solid-dialog").addEventListener("change",event=>{
  saveRegionChecks();solidVisibility();syncSolidHighlights();

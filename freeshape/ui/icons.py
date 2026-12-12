@@ -73,7 +73,14 @@ def draw(name: str, p: QPainter):
     p.setBrush(Qt.NoBrush)
     if name.startswith("plugin:"):
         name = "plugin"
-    if name == "spur_gear":
+    if name == "standard_part":
+        p.setPen(_pen(INK, 1.6))
+        p.setBrush(QColor("#dbe9f5"))
+        p.drawRect(QRectF(8, 4, 16, 5))
+        p.drawRect(QRectF(12, 9, 8, 18))
+        for y in range(13, 27, 4):
+            p.drawLine(QPointF(12, y), QPointF(20, y - 2))
+    elif name == "spur_gear":
         outline = []
         for tooth in range(8):
             for offset, radius in ((-.4, 10), (-.28, 14), (.28, 14), (.4, 10)):
