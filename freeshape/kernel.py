@@ -2114,6 +2114,93 @@ def export_stl(shapes, path, defl=0.05, angle=17.0):
         raise KernelError("STL export failed")
 
 
+def _stl_shells(shape):
+    """Return editable surfaces and solids, keeping nested closed shells as cavities."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeSolid
+    from OCP.BRepLib import BRepLib
+    from OCP.TopAbs import TopAbs_SHELL
+
+    def subshapes(kind, exclude=None):
+        it = TopExp_Explorer(shape, kind) if exclude is None else TopExp_Explorer(shape, kind, exclude)
+        while it.More():
+            yield it.Current()
+            it.Next()
+
+    parts = [_as_face(face) for face in subshapes(TopAbs_FACE, TopAbs_SHELL)]
+    closed = []
+    for component in subshapes(TopAbs_SHELL):
+        shell = _as_shell(component)
+        if not BRep_Tool.IsClosed_s(shell):
+            parts.append(shell)
+            continue
+        solid = BRepBuilderAPI_MakeSolid(shell).Solid()
+        if not BRepLib.OrientClosedSolid_s(solid) or not is_valid(solid):
+            raise KernelError("Invalid closed STL shell")
+        oriented = _as_shell(TopExp_Explorer(solid, TopAbs_SHELL).Current())
+        closed.append((rough_volume(solid), oriented, solid, *bbox(solid)))
+
+    closed.sort(key=lambda item: item[0])
+    parents = [None] * len(closed)
+    children = [[] for _ in closed]
+    for i, (_, shell, _, lo, hi) in enumerate(closed):
+        first = TopExp_Explorer(shell, TopAbs_VERTEX).Current()
+        probe = _np(BRep_Tool.Pnt_s(_as_vertex(first)))
+        for j in range(i + 1, len(closed)):
+            _, _, outside, outside_lo, outside_hi = closed[j]
+            if np.all(outside_lo <= lo) and np.all(outside_hi >= hi) and material_at(outside, probe):
+                parents[i] = j
+                children[j].append(i)
+                break
+
+    depths = [0] * len(closed)
+    for i in reversed(range(len(closed))):
+        parent = parents[i]
+        if parent is not None:
+            depths[i] = depths[parent] + 1
+        if depths[i] % 2:
+            continue
+        builder = BRepBuilderAPI_MakeSolid(closed[i][1])
+        for hole in children[i]:
+            builder.Add(_as_shell(closed[hole][1].Reversed()))
+        parts.append(builder.Solid())
+    return parts
+
+
+def import_stl(path):
+    """Read binary or ASCII STL coordinates as mm and build OpenCascade topology."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakePolygon, BRepBuilderAPI_Sewing
+    from OCP.RWStl import RWStl
+
+    mesh = RWStl.ReadFile_s(str(path), math.pi)
+    if mesh is None or not mesh.NbTriangles():
+        raise KernelError("Could not read STL")
+    sewing = BRepBuilderAPI_Sewing(1e-6, True, True, True, True)
+    for index in range(1, mesh.NbTriangles() + 1):
+        nodes = mesh.Triangle(index).Get()
+        if len(set(nodes)) != 3:
+            continue
+        a, b, c = (mesh.Node(node) for node in nodes)
+        if not all(math.isfinite(value) for point in (a, b, c) for value in point.Coord()):
+            raise KernelError("Invalid vertex in STL")
+        if gp_Vec(a, b).Crossed(gp_Vec(a, c)).SquareMagnitude() == 0:
+            continue
+        wire = BRepBuilderAPI_MakePolygon(a, b, c, True)
+        if wire.IsDone():
+            triangle = BRepBuilderAPI_MakeFace(wire.Wire(), True)
+            if triangle.IsDone():
+                sewing.Add(triangle.Face())
+    sewing.Perform()
+    shape = sewing.SewedShape()
+    if shape.IsNull() or sewing.NbMultipleEdges():
+        raise KernelError("STL needs usable manifold triangles")
+    parts = _stl_shells(shape)
+    if not parts or any(not is_valid(part) for part in parts):
+        raise KernelError("Could not build usable geometry from STL")
+    simplified = [clean(part) for part in parts]
+    return [result if is_valid(result) and not result.IsNull() else part
+            for result, part in zip(simplified, parts)]
+
+
 _STEP_CACHE: dict = {}      # sha1 of a STEP file's bytes -> import result (filled by the background reader too)
 
 

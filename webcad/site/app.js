@@ -1100,7 +1100,7 @@ function filterTree(){
 function selectedFeature(){return current?.features.find(x=>x.id===selected);}
 function selectFeature(){const f=selectedFeature();$("feature-actions").hidden=!f;$("edit-sketch").hidden=f?.type!=="sketch";$("edit-plane").hidden=f?.plane_type!=="offset";$("edit-hole").hidden=!f?.editable_hole;$("edit-solid").hidden=!Object.hasOwn(solidTitles,f?.type);$("suppress").textContent=f?.suppressed?"Восстановить":"Подавить";$("edit").hidden=sketchEditor.active||!(f?.type==="extrude"&&typeof f.depth==="number"&&(f.params?.end||"blind")==="blind")||!!solidKind||editingVariable();if(!$("edit").hidden){const factor=unitFactor(current.units);$("depth").value=Number((f.depth/factor).toFixed(8));$("depth").min=.001/factor;$("quick-depth-label").textContent="Глубина, "+displayUnit(current.units);}drawRegions();updateFeatureHighlight();buttons();}
 function buttons(){const active=sketchEditor?.active;
- for(const id of ["new","demo","open","import-step","projects-menu","import-font","save","step","stl","rebuild","variable","datum-plane","hole","measure","fit","apply","sketch","extrude","revolve","fillet","chamfer","thread","shell","draft","sweep","loft","split","mirror","linear_pattern","circular_pattern","move","undo","redo"]){
+ for(const id of ["new","demo","open","import-step","import-stl","projects-menu","import-font","save","step","stl","rebuild","variable","datum-plane","hole","measure","fit","apply","sketch","extrude","revolve","fillet","chamfer","thread","shell","draft","sweep","loft","split","mirror","linear_pattern","circular_pattern","move","undo","redo"]){
   const needsDoc=!["new","demo","open"].includes(id);
   $(id).disabled=!ready||busy||!!active||((choosingSketchPlane()||editingVariable())&&["variable","datum-plane","hole","measure","sketch","extrude","revolve","fillet","chamfer","thread","shell","draft","sweep","loft","split","mirror","linear_pattern","circular_pattern","move"].includes(id))||(needsDoc&&!current)||(id==="measure"&&!current?.parts.length)||(id==="undo"&&!current?.undo)||(id==="redo"&&!current?.redo)||(["fillet","chamfer","thread","shell","draft","split","mirror","linear_pattern","circular_pattern","move","step","stl"].includes(id)&&!current?.meshes.length)||(["extrude","revolve","sweep","loft"].includes(id)&&!current?.features.some(f=>f.type==="sketch")&&!current?.meshes.length);
  }
@@ -2153,13 +2153,14 @@ $("variable-menu").onclick=()=>$("variable").click();
 $("units").onchange=()=>run("units",{unit:$("units").value});
 $("new").onclick=()=>run("new",{},true);$("demo").onclick=()=>run("demo",{},true);$("open").onclick=()=>$("file").click();
 $("file").onchange=async()=>{const f=$("file").files[0];if(f){if(f.size>100*1024*1024)error("Файл больше 100 МиБ");else await run("open",{content:await f.text()},true);}$("file").value="";};
-$("import-step").onclick=()=>$("step-file").click();
-$("step-file").onchange=async()=>{
- const input=$("step-file"),file=input.files[0];input.value="";
- if(!file)return;
- if(file.size>100*1024*1024){error("Файл больше 100 МиБ");return;}
- await run("import_step",{file},true);
-};
+for(const format of ["step","stl"]){
+ const input=$(`${format}-file`);
+ $(`import-${format}`).onclick=()=>input.click();
+ input.onchange=async()=>{
+  const file=input.files[0];input.value="";
+  if(file)await run(`import_${format}`,{file},true);
+ };
+}
 async function importFont(file,session=null){
  if(file.size>100*1024*1024)throw Error("Шрифт больше 100 МиБ");
  if(session)return sketchEditor.importTextFont(session,async()=>request("sketch_install_font",{font:await file.arrayBuffer()}));

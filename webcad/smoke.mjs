@@ -1156,6 +1156,35 @@ try {
   console.log("PASS SVG physical size and viewBox, native ellipse, failed partial import rollback, undo/redo and extrusion");
  }
 
+ // The unitless STL uses millimeters even when the workbench displays centimeters.
+ {
+  await menuCommand("demo");await volume(12000);
+  const download=page.waitForEvent("download",{timeout:90000});await menuCommand("stl");
+  const mesh=await fs.readFile(await (await download).path());
+  assert.equal(mesh.length,84+50*mesh.readUInt32LE(80));
+  await menuCommand("new");await volume(0);await page.locator("#units").selectOption("cm");
+  const file=page.waitForEvent("filechooser");await menuCommand("import-stl");
+  await (await file).setFiles({name:"geometry.STL",mimeType:"model/stl",buffer:mesh});
+  await volume(12000,.1);
+  await page.locator("#features button").filter({hasText:"Импорт geometry.STL"}).waitFor();
+  await page.locator("#undo").click();await volume(0);
+  await page.locator("#redo").click();await volume(12000,.1);
+  const stored=await save(),feature=JSON.parse(stored).features[0];
+  assert.equal(feature.type,"import");assert(feature.params.brep);assert.equal(feature.params.data,undefined);
+  await open(stored);await volume(12000,.1);assert.equal(await page.locator("#units").inputValue(),"cm");
+  await page.locator("#mirror").click();await page.locator("#solid-dialog").waitFor({state:"visible"});
+  await page.locator("#parts button").first().click();
+  await page.waitForFunction(()=>Math.abs(Number(document.body.dataset.previewVolume)-24000)<.1&&
+   !document.querySelector("#solid-apply").disabled);
+  await page.locator("#solid-apply").click();await volume(24000,.1);
+  const mirrored=await save();
+  await page.locator("#stl-file").setInputFiles({name:"broken.stl",mimeType:"model/stl",buffer:Buffer.from("bad STL")});
+  await page.locator("#errors").waitFor({state:"visible"});
+  assert.match(await page.locator("#errors").textContent(),/Не удалось прочитать STL/);
+  assert.deepEqual(JSON.parse(await save()).features,JSON.parse(mirrored).features);
+  console.log("PASS STL millimeter coordinates, undo/redo, BREP roundtrip, mirror and malformed file rollback");
+ }
+
  // Interaction parity: box selection, live native drag and dimensions with expressions.
  await menuCommand("new");await volume(0);
  await beginSketch();
