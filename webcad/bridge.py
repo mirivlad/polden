@@ -1440,7 +1440,7 @@ def finish_sketch():
     draft = None
 
 
-SOLID_KINDS=("extrude","revolve","fillet","chamfer","hole","thread","shell","draft")
+SOLID_KINDS=("extrude","revolve","fillet","chamfer","hole","thread","shell","draft","sweep","loft")
 
 
 def solid_base(req):
@@ -1629,6 +1629,13 @@ def saved_solid_picks(state,p):
     def axis_pick(r):
         F.resolve_axis(state,r)
         return {"kind":"edge",**pick(r["edge"],"edge")} if r["kind"]=="edge" else r
+    def section(item):
+        kind, ref = item["kind"], item["ref"]
+        if kind == "region":
+            return {"kind": kind, **region(ref)}
+        if kind == "face":
+            return {"kind": kind, **pick(ref, "face")}
+        return curve(ref)
     def batch(fn,label,items):
         return [x for r in items if (x:=recover(fn,label,r)) is not None]
     old_scope=p.get("scope") or []
@@ -1643,6 +1650,11 @@ def saved_solid_picks(state,p):
             "target":recover(target,"target",p["up_to"]) if p.get("up_to") else None,
             "target2":recover(target,"target2",p["up_to2"]) if p.get("up_to2") else None,
             "neutral":recover(neutral,"neutral",p["neutral"]) if p.get("neutral") else None,
+            "sections":batch(section,"section",p.get("profiles") or []),
+            "path":batch(curve,"path",p.get("path") or []),
+            "guide":batch(curve,"guide",p.get("guide") or []),
+            "support":batch(lambda r:pick(r,"face"),"face",p.get("support") or []),
+            "lock_dir":recover(axis_pick,"axis",p["lock_dir"]) if p.get("lock_dir") else None,
             "missing":missing}
 
 
@@ -1721,6 +1733,41 @@ def build_solid(req,base=None):
         sr=state.sketches[pick["sketch"]];i=int(pick["index"])
         if not 0<=i<len(sr.regions):raise ValueError("Invalid sketch region")
         return F.region_ref(sr,pick["sketch"],sr.regions[i])
+    def curve_ref(r):
+        k=r["kind"]
+        if k=="sketch_chain":
+            sr=state.sketches[r["sketch"]];e=sr.sketch.entities[r["entity"]]
+            if e["type"] in ("point","text","image") or e.get("helper"):raise ValueError("Invalid sketch curve")
+            ref={"kind":k,"sketch":r["sketch"],"entity":r["entity"]}
+            if r.get("only"):
+                if any(x not in sr.sketch.entities for x in r["only"]):raise ValueError("Unknown curve")
+                ref["only"]=list(r["only"])
+        elif k=="edge":ref={"kind":k,"edge":ref_for_pick(state,r,"edge")}
+        elif k=="outline_region":ref={"kind":"outline","of":"region","ref":region(r)}
+        elif k=="outline_face":ref={"kind":"outline","of":"face","ref":ref_for_pick(state,r,"face")}
+        elif k=="region_edge":
+            rr=region(r);face=F.resolve_regions(state,[rr])[0];i=int(r["edge"]);es=K.edges(face)
+            if not 0<=i<len(es):raise ValueError("Invalid region edge")
+            ref={"kind":k,"region":rr,"c":K.edge_info(es[i])["c"]}
+        else:raise ValueError("Invalid profile curve")
+        src=r.get("from")
+        if src:
+            of=src["of"]
+            n=number(src["n"],1)
+            if n!=int(n):
+                raise ValueError("Invalid profile edge count")
+            if k=="region_edge" and of=="region" and region(src["ref"])==ref["region"]:
+                original=ref["region"]
+            elif k=="edge" and of=="face":
+                original=ref_for_pick(state,src["ref"],"face")
+                owner,face=F.resolve(state,original,"face")
+                pid,edge=F.resolve(state,ref["edge"],"edge")
+                if pid!=owner or not any(edge.IsSame(e) for e in K.edges(face)):
+                    raise ValueError("Edge does not belong to its source face")
+            else:
+                raise ValueError("Invalid profile edge origin")
+            ref["from"]={"of":of,"ref":original,"n":int(n)}
+        return ref
     if kind == "hole":
         if old and not editable_web_hole(p):
             raise ValueError("Этот тип отверстия пока редактируется только в FreeShape / Edit these hole parameters in FreeShape")
@@ -1786,45 +1833,65 @@ def build_solid(req,base=None):
             neutral = {"kind": "face", "face": target["ref"]} if target["kind"] == "face" else target["ref"]
             F.resolve_plane(state, neutral)
             p.update(neutral=neutral, angle=val("value", 3, angle=True), flip=bool(req.get("flip")))
+    elif kind in ("sweep", "loft"):
+        creation = choice("creation", ("solid", "surface", "thin"), "solid")
+        scope = list(dict.fromkeys(req.get("scope", [])))
+        if any(pid not in state.parts for pid in scope):
+            raise ValueError("Invalid merge scope")
+        p.update(creation=creation, scope=scope,
+                 op=choice("operation", ("new", "add", "remove", "intersect"), "new"),
+                 surface_op=choice("surface_op", ("new", "add"), "new"),
+                 thickness=val("thickness", 2, 1e-8), thickness2=val("thickness2", 1, 0),
+                 thin_side=choice("thin_side", ("mid", "one", "other", "two"), "mid"),
+                 path=[curve_ref(pick) for pick in req.get("path", [])])
+        sections = []
+        for pick in req.get("sections", []):
+            if pick["kind"] == "region":
+                item = {"kind": "region", "ref": region(pick)}
+            elif pick["kind"] == "face":
+                ref = ref_for_pick(state, pick, "face")
+                if K.planar_face_plane(F.resolve(state, ref, "face")[1]) is None:
+                    raise ValueError("Выберите плоскую грань для сечения")
+                item = {"kind": "face", "ref": ref}
+            else:
+                item = {"kind": "path", "ref": curve_ref(pick)}
+            if item not in sections:
+                sections.append(item)
+        if kind == "loft":
+            if len(sections) < 2:
+                raise ValueError("Выберите минимум два разных сечения")
+            p.update(profiles=sections, ruled=bool(req.get("ruled")))
+        else:
+            if not sections:
+                raise ValueError("Выберите профиль")
+            if creation == "solid" and any(item["kind"] == "path" for item in sections):
+                raise ValueError("Для твёрдого тела выберите область эскиза или плоскую грань")
+            if not p["path"]:
+                raise ValueError("Выберите траекторию")
+            control = choice("control", tuple(key for key, _ in K.SWEEP_CONTROLS), "none")
+            p.update(regions=[i["ref"] for i in sections if i["kind"] == "region"],
+                     faces=[i["ref"] for i in sections if i["kind"] == "face"],
+                     curves=[i["ref"] for i in sections if i["kind"] == "path"],
+                     control=control, lock_dir=None, support=[], guide=[])
+            if control == "lock_direction":
+                axis = req.get("lock_dir")
+                if not axis:
+                    raise ValueError("Выберите направление профиля")
+                if axis["kind"] == "edge":
+                    axis = {"kind": "edge", "edge": ref_for_pick(state, axis, "edge")}
+                F.resolve_axis(state, axis)
+                p["lock_dir"] = axis
+            elif control == "lock_faces":
+                p["support"] = [ref_for_pick(state, pick, "face") for pick in req.get("support", [])]
+            elif control == "guide":
+                p["guide"] = [curve_ref(pick) for pick in req.get("guide", [])]
     elif kind in ("extrude","revolve"):
         creation=choice("creation",("solid","surface","thin"),"solid")
         profiles=req.get("profiles",[{"sketch":req.get("sketch"),"index":i} for i in req.get("regions",[])])
         p.update(creation=creation,regions=[region(r) for r in profiles],
                  faces=[ref_for_pick(state,r,"face") for r in req.get("faces",[])],curves=[])
         for r in req.get("curves",[]) if creation!="solid" else []:
-            k=r["kind"]
-            if k=="sketch_chain":
-                sr=state.sketches[r["sketch"]];e=sr.sketch.entities[r["entity"]]
-                if e["type"] in ("point","text","image") or e.get("helper"):raise ValueError("Invalid sketch curve")
-                ref={"kind":k,"sketch":r["sketch"],"entity":r["entity"]}
-                if r.get("only"):
-                    if any(x not in sr.sketch.entities for x in r["only"]):raise ValueError("Unknown curve")
-                    ref["only"]=list(r["only"])
-            elif k=="edge":ref={"kind":k,"edge":ref_for_pick(state,r,"edge")}
-            elif k=="outline_region":ref={"kind":"outline","of":"region","ref":region(r)}
-            elif k=="outline_face":ref={"kind":"outline","of":"face","ref":ref_for_pick(state,r,"face")}
-            elif k=="region_edge":
-                rr=region(r);face=F.resolve_regions(state,[rr])[0];i=int(r["edge"]);es=K.edges(face)
-                if not 0<=i<len(es):raise ValueError("Invalid region edge")
-                ref={"kind":k,"region":rr,"c":K.edge_info(es[i])["c"]}
-            else:raise ValueError("Invalid profile curve")
-            src=r.get("from")
-            if src:
-                of=src["of"]
-                n=number(src["n"],1)
-                if n!=int(n):
-                    raise ValueError("Invalid profile edge count")
-                if k=="region_edge" and of=="region" and region(src["ref"])==ref["region"]:
-                    original=ref["region"]
-                elif k=="edge" and of=="face":
-                    original=ref_for_pick(state,src["ref"],"face")
-                    owner,face=F.resolve(state,original,"face")
-                    pid,edge=F.resolve(state,ref["edge"],"edge")
-                    if pid!=owner or not any(edge.IsSame(e) for e in K.edges(face)):
-                        raise ValueError("Edge does not belong to its source face")
-                else:
-                    raise ValueError("Invalid profile edge origin")
-                ref["from"]={"of":of,"ref":original,"n":int(n)}
+            ref=curve_ref(r)
             if ref not in p["curves"]:p["curves"].append(ref)
         if not (p["regions"] or p["faces"] or p["curves"]):raise ValueError("Select profiles")
         p.update(op=choice("operation",("new","add","remove","intersect"),"new"),

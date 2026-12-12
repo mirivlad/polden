@@ -868,6 +868,77 @@ try {
   console.log("PASS Shell and Draft picking, preview, invalid input, cancel, edit, reload and STEP");
  }
 
+ // Sweep and Loft exercise ordered references and native geometry on prepared sketches.
+ {
+  const dialog=page.locator("#solid-dialog"),apply=page.locator("#solid-apply"),previewError=page.locator("#preview-error");
+  const sectionList=page.locator("#solid-section-list"),pathList=page.locator("#solid-path-list");
+  const preview=expected=>page.waitForFunction(v=>Math.abs(Number(document.body.dataset.previewVolume)-v)<.1&&
+   !document.querySelector("#solid-apply").disabled,expected);
+  const history=kind=>page.locator(`#features button:has(img[src="icons/${kind}.png"])`);
+  const pick=async (name,kind,id)=>{
+   const field=page.locator(`#solid-${name}-add`);
+   const match=await field.locator("option").evaluateAll((choices,[kind,id])=>choices.find(o=>{
+    const ref=o.value&&JSON.parse(o.value);return ref.kind===kind&&ref.sketch===id;
+   })?.value,[kind,id]);
+   assert(match,`Missing ${kind} pick for ${id}`);
+   await field.selectOption(match);
+  };
+  const std=name=>({kind:"std",name});
+  function sketchFeature(id,name,plane,coordinates,closed=false){
+   const points=Object.fromEntries(coordinates.map((xy,i)=>[`p${i+1}`,xy]));
+   const entities=Object.fromEntries(coordinates.slice(0,closed?coordinates.length:-1).map((_,i)=>[`l${i+1}`,
+    {type:"line",p1:`p${i+1}`,p2:`p${(i+1)%coordinates.length+1}`,construction:false}]));
+   return {id,type:"sketch",name,params:{plane,sketch:{points:{origin:[0,0],...points},entities,constraints:[]}}};
+  }
+  const square=half=>[[-half,-half],[half,-half],[half,half],[-half,half]];
+  const first=sketchFeature("F1","Base",std("Top"),square(1),true);
+  const path20=sketchFeature("F2","Short path",std("Front"),[[0,0],[0,20]]);
+  const path30=sketchFeature("F3","Long path",std("Front"),[[0,0],[0,30]]);
+  const load=(name,features)=>open(Buffer.from(JSON.stringify({version:2,format:"freeshape",name,features})));
+  await load("Sweep profiles",[first,path20,path30]);await volume(0);
+  await page.locator("#sweep").click();await dialog.waitFor({state:"visible"});
+  await pick("section","region","F1");await pick("path","sketch_chain","F2");await preview(80);
+  await page.locator("#solid-control").selectOption("guide");await previewError.waitFor({state:"visible"});
+  assert(await apply.isDisabled());
+  await page.locator("#solid-cancel").click();await dialog.waitFor({state:"hidden"});await volume(0);
+  assert.equal(await history("sweep").count(),0);
+  await page.locator("#sweep").click();await pick("section","region","F1");await pick("path","sketch_chain","F2");
+  await preview(80);await apply.click();await volume(80,.1);
+  await history("sweep").dblclick();await dialog.waitFor({state:"visible"});
+  assert.match(await pathList.textContent(),/Short path/);
+  await pathList.getByRole("button",{name:/Удалить/}).click();await pick("path","sketch_chain","F3");
+  await page.locator("#solid-control").selectOption("lock_direction");
+  await page.locator("#solid-lock-dir").selectOption(JSON.stringify(std("Y")));
+  await preview(120);await apply.click();await volume(120,.1);
+  const swept=await save(),sweepParams=JSON.parse(swept).features.at(-1).params;
+  assert.equal(sweepParams.path[0].sketch,"F3");assert.deepEqual(sweepParams.lock_dir,std("Y"));
+  await open(swept);await volume(120,.1);
+
+  const loftSeed=[sketchFeature("F1","Base",std("Top"),square(5),true)];
+  for(const [plane,id,label,height,half] of [["F2","F3","Middle",12,3],["F4","F5","End",20,4]]){
+   loftSeed.push({id:plane,name:label+" plane",type:"plane",params:{type:"offset",refs:[{k:"plane",ref:std("Top")}],offset:height}},
+    sketchFeature(id,label,{kind:"plane",fid:plane},square(half),true));
+  }
+  await load("Loft profiles",loftSeed);await volume(0);
+  await page.locator("#loft").click();await dialog.waitFor({state:"visible"});
+  await pick("section","region","F1");assert(await apply.isDisabled());
+  await pick("section","region","F3");await pick("section","region","F5");
+  await page.locator("#solid-ruled").check();
+  const full=(100+60+36)*12/3+(36+48+64)*8/3;
+  await preview(full);await apply.click();await volume(full,.1);
+  await history("loft").dblclick();await dialog.waitFor({state:"visible"});
+  assert.equal(await sectionList.locator("li").count(),3);
+  await sectionList.getByRole("button",{name:/Удалить: Middle/}).click();
+  await sectionList.getByRole("button",{name:/Поднять: End/}).click();
+  const edited=(100+80+64)*20/3;
+  await preview(edited);await apply.click();await volume(edited,.1);
+  const lofted=await save();assert.deepEqual(JSON.parse(lofted).features.at(-1).params.profiles.map(p=>p.ref.sketch),["F5","F1"]);
+  await open(lofted);await volume(edited,.1);
+  const loftStep=page.waitForEvent("download",{timeout:90000});await menuCommand("step");
+  assert.match(await fs.readFile(await (await loftStep).path(),"utf8"),/MANIFOLD_SOLID_BREP/);
+  console.log("PASS Sweep and Loft preview, validation, cancel, ordered references, history edit, reload and STEP");
+ }
+
  // Interaction parity: box selection, live native drag and dimensions with expressions.
  await menuCommand("new");await volume(0);
  await beginSketch();
