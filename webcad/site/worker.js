@@ -3,7 +3,8 @@ const send = stage => postMessage({stage});
 const local = new URL("./", self.location.href);
 const fontDirectory="/cad/fonts";
 const geometryUploads={import_step:{format:"STEP",path:"/tmp/polden-import.step"},
-  sketch_import_dxf:{format:"DXF",path:"/tmp/polden-import.dxf"}};
+  sketch_import_dxf:{format:"DXF",path:"/tmp/polden-import.dxf"},
+  sketch_import_svg:{format:"SVG",path:"/tmp/polden-import.svg"}};
 let dxfWheel, dxfReady=false;
 let bundledFonts;
 const localFonts=[];
@@ -152,6 +153,7 @@ onmessage = ({data}) => {
           await py.runPythonAsync("await micropip.install(dxf_wheel_url, deps=False)");
           dxfReady=true;
         }
+        if(payload.op==="sketch_import_svg")await py.loadPackage("fonttools");
         const bytes=new Uint8Array(await file.arrayBuffer());
         uploadPath=path;
         py.FS.writeFile(uploadPath,bytes,{canOwn:true});

@@ -150,16 +150,18 @@ export class SketchEditor {
   $("sk-op-prompt").onsubmit=e=>{e.preventDefault();this.confirmOperation();};
   $("sk-op-cancel").onclick=()=>this.cancelOperation();
   $("sk-text-modal").oncancel=e=>{e.preventDefault();if(!this.busy)this.cancelOperation();};
-  const dxfFile=$("sk-dxf-file");
-  $("sk-import-dxf").onclick=()=>{if(this.active&&!this.busy)dxfFile.click();};
-  dxfFile.onchange=async()=>{
-   const file=dxfFile.files[0];
-   dxfFile.value="";
-   if(file&&await this.change("sketch_import_dxf",{file,construction:$("construction").checked})){
-    this.setTool("select");
-    this.fit();
-   }
-  };
+  for(const format of ["dxf","svg"]){
+   const input=$(`sk-${format}-file`);
+   $(`sk-import-${format}`).onclick=()=>{if(this.active&&!this.busy)input.click();};
+   input.onchange=async()=>{
+    const file=input.files[0];
+    input.value="";
+    if(file&&await this.change(`sketch_import_${format}`,{file,construction:$("construction").checked})){
+     this.setTool("select");
+     this.fit();
+    }
+   };
+  }
   $("sk-delete").onclick=()=>this.remove();
   $("sk-undo").onclick=()=>this.change("sketch_undo");
   $("sk-redo").onclick=()=>this.change("sketch_redo");
