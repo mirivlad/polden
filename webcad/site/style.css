@@ -202,3 +202,166 @@
 #font-notice{padding:7px 8px;color:#684c0f;background:#fff2cf;font-size:12px;overflow-wrap:anywhere}
 
 #hole-dialog{margin-right:12px;max-height:calc(100% - 24px);overflow:auto}
+
+/* Workspace chrome, shared by modeling and sketch editing. */
+:root {
+  --ink: #172f40;
+  --border: #d3dee6;
+  --selected: #dceff2;
+}
+
+body { background: #e8eef2; }
+:where(button, summary, input, select):focus-visible {
+  outline: 2px solid #228297;
+  outline-offset: 2px;
+}
+
+.menubar {
+  height: 56px;
+  padding-inline: 19px;
+  gap: 7px;
+  color: #eef6fa;
+  background: #163247;
+  border-bottom-color: #24455a;
+}
+.brand {
+  flex: none;
+  gap: 9px;
+  margin: 0;
+  letter-spacing: -.025em;
+}
+.brand img { width: 31px; height: 31px; }
+.document-name {
+  min-width: 0;
+  margin: 0 13px 0 9px;
+  padding-left: 15px;
+  border-left: 1px solid #537082;
+  font-size: 14px;
+}
+.menubar > .menu { flex: none; }
+.menubar summary { border-radius: 6px; }
+.menubar > .menu > summary { color: #eef6fa; }
+.menubar > .menu:is([open], :hover) > summary { background: #28485d; }
+.menubar .menu-items { color: var(--ink); }
+
+.toolbar {
+  align-items: stretch;
+  padding: 6px 13px 5px;
+  background: #f7fafb;
+}
+.toolbar .tool-group {
+  position: relative;
+  min-height: 48px;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 0 9px 16px;
+  border-right-color: #dce5eb;
+}
+#main-tools .tool-group:has(> :only-child) { min-width: 76px; }
+.toolbar .tool-group::after {
+  content: attr(aria-label);
+  position: absolute;
+  left: 9px;
+  bottom: 1px;
+  color: #506876;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.toolbar .tool {
+  min-width: 34px;
+  height: 34px;
+  border-radius: 6px;
+}
+.toolbar .tool:hover:not(:disabled) {
+  background: #e2eff1;
+  border-color: #b6d5dc;
+}
+.toolbar .text-tool {
+  padding-inline: 8px;
+  font-size: 12px;
+  font-weight: 650;
+}
+#sketch:not(:disabled) {
+  background: #e4f0f3;
+  color: #0e4f62;
+  border-color: #c9dde4;
+}
+
+.tree-panel { width: 266px; background: #f8fafc; }
+.tree-top {
+  padding: 12px;
+  border-bottom: 1px solid #e1e9ee;
+}
+.tree-top h2 { font-size: 14px; }
+.tree-top input {
+  padding: 8px 9px;
+  border-radius: 7px;
+  background: #fff;
+}
+.tree-scroll { padding: 9px 7px; }
+.tree-heading { color: #496273; font-size: 11px; font-weight: 650; }
+:is(.tree-row, #features button, #parts button) { min-height: 32px; border-radius: 6px; }
+:is(.tree-row, #features button, #parts button).selected { box-shadow: inset 3px 0 0 #25788a; }
+.parts-panel { height: 27%; }
+.parts-panel h2 { padding: 12px; font-size: 13px; background: #ecf2f6; }
+#parts { padding: 5px 7px; }
+
+#view { --inspector-width: min(320px, 42%); }
+#view > .dialog {
+  top: 16px;
+  left: auto;
+  right: 16px;
+  width: var(--inspector-width);
+  max-height: calc(100% - 32px);
+  padding: 12px;
+  border: 1px solid #cad9e2;
+  border-radius: 12px;
+  box-shadow: 0 10px 24px #132f4326;
+  font-size: 13px;
+}
+#view > .dialog .dialog-head {
+  padding: 2px 0 8px;
+  border-bottom: 1px solid #e3ebf0;
+}
+#view > .dialog .dialog-head strong { font-size: 14px; }
+#view:has(> .dialog:not([hidden])) > #view-controls {
+  right: calc(var(--inspector-width) + 16px);
+  transform: scale(.78);
+  transform-origin: top right;
+}
+#view > .dialog .dialog-icon.accept { background: #d9edf0; color: #15515d; }
+#view > .dialog :is(select, input:not([type=checkbox])) { border-radius: 6px; }
+
+.document-tabs {
+  height: 34px;
+  padding-inline: 8px;
+  background: #eaf1f5;
+  color: #446173;
+}
+.document-tab {
+  border-color: #d3dee6;
+  border-bottom-color: #25788a;
+  background: #f9fbfc;
+  font-weight: 600;
+}
+.document-tabs .units select { border-radius: 5px; }
+
+@media (max-width: 950px) {
+  .toolbar .tool-group { padding-inline: 4px; gap: 1px; }
+  .toolbar .tool-group::after { left: 4px; }
+  .toolbar .text-tool span { display: none; }
+  .tree-panel { width: 210px; }
+  #view { --inspector-width: min(280px, max(225px, 44%), calc(100% - 32px)); }
+}
+@media (max-width: 720px) {
+  .menubar { gap: 3px; padding-inline: 8px; }
+  .menubar > .menu > summary { padding-inline: 6px; }
+  .document-name { margin-inline: 4px; padding-left: 6px; }
+  .tree-panel { width: 170px; }
+  #view:has(> .dialog:not([hidden])) > #view-controls {
+    inset: auto auto 40px 8px;
+    transform: scale(.6);
+    transform-origin: bottom left;
+  }
+}

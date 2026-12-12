@@ -45,6 +45,8 @@ The full texts of the GNU LGPL v2.1 and v3 are available at https://www.gnu.org/
 Polden browser distribution
 ---------------------------
 The FreeShape source and icons retain their original copyright and GPL terms.
+Polden's original workbench icons are defined in webcad/polden_icons.py
+and distributed under GPL-3.0-or-later.
 The browser builds vendor these runtime components as separate files:
 
 Pyodide (MPL-2.0) — https://github.com/pyodide/pyodide
