@@ -25,3 +25,5 @@
 Код унаследованных операций доступен в [исходной ревизии FreeShape Web](https://github.com/mirivlad/FreeShape/tree/72fbcf3fccc831e82e63d28310a1444fa1e3241e).
 
 Прямозубая цилиндрическая шестерня использует профиль из [примера FreeShape `spur_gear.py`](https://github.com/mirivlad/FreeShape/blob/ee9db4d024c14c0e412f8280625175f904d4c1a1/freeshape/plugin_examples/spur_gear.py). Polden и пример используют одну геометрическую реализацию. В браузере шестерня хранится как встроенная параметрическая операция с опорной плоскостью и редактированием в истории.
+
+Библиотека стандартных деталей использует таблицы и детали из [FreeShape `stdparts.py`](https://github.com/mirivlad/FreeShape/blob/4de20972aa3970a7b8cb35c08b4606117d80f790/freeshape/stdparts.py). Геометрическая резьба на стержне и в гайке строится существующими операциями OpenCascade. Детали сохраняются параметрическими операциями Polden.

@@ -2,8 +2,8 @@
 
 Every part is described by a small dict (its "source" in an assembly), e.g.
     {"kind": "std", "family": "iso4762", "size": "M5", "length": 16}
-and `build(spec)` makes its solid. Threads are shown as plain cylinders at the nominal diameter, as most CAD
-libraries do; dimensions follow the standards' nominal values.
+and `build(spec)` makes its simplified solid at nominal dimensions. `build_threaded` builds physical threads
+for screws and hex nuts.
 
 Placement, so a mate on the obvious face just works:
 * screws and bolts: axis along Z, the underside of the head on z = 0, head above, shank going down (-Z);
@@ -63,6 +63,8 @@ FAMILIES = {
     "insert": ("Heat-set threaded insert", list(INSERTS), None, (0.80, 0.66, 0.36)),
 }
 
+
+THREAD_FAMILIES = ("iso4762", "iso10642", "iso4017", "iso4032")
 
 def _d(size):
     return float(str(size).lstrip("M"))
@@ -200,3 +202,31 @@ def build(spec):
         _CACHE.clear()
     _CACHE[key] = shape
     return shape
+
+
+def build_threaded(spec, *, left=False, clearance=0.0):
+    """Use the nominal shape and the native thread tools to model a screw or nut."""
+    check(spec)
+    family, size = spec["family"], spec["size"]
+    if family not in THREAD_FAMILIES:
+        raise K.KernelError("This standard part has no modeled thread")
+    diameter, pitch = _d(size), K.ISO_PITCH[size]
+    if not math.isfinite(clearance) or clearance < 0:
+        raise K.KernelError("Thread clearance must be non-negative and finite")
+    axis = (0, 0, 1)
+    origin = (0, 0, 0)
+    if family == "iso4032":
+        width, height = ISO4032[size]
+        if diameter / 2 + clearance >= width / 2:
+            raise K.KernelError("Thread clearance leaves no material at the flats")
+        return K.cut_internal_thread(_hex_prism(width, height), origin, axis, diameter, pitch, 0, height,
+                                     left=left, clearance=clearance)
+    radius = diameter / 2
+    if radius - clearance <= K.THREAD_H * pitch:
+        raise K.KernelError("Thread clearance leaves no screw core")
+    length = float(spec["length"])
+    end = -(ISO10642[size][0] - diameter) / 2 if family == "iso10642" else 0.
+    if length <= -end:
+        raise K.KernelError("The length must leave a shank below the screw head")
+    return K.external_thread(build(spec), origin, axis, radius, pitch, -length, end,
+                             left=left, clearance=clearance)
