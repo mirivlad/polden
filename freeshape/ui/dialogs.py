@@ -2641,6 +2641,9 @@ class FeatureDialog(_ResizableFrame):
     def schedule_preview(self):
         self._timer.start(90)
 
+    def stop_preview(self):
+        self._timer.stop()
+
     def _num_text(self, key, v):
         """A number box's text: a length in the document's unit; expressions as typed."""
         if key in self.__dict__.get("_len_keys", ()) and not isinstance(v, str):
@@ -2729,7 +2732,7 @@ class FeatureDialog(_ResizableFrame):
         if self._field_errors:
             self._show_field_errors()                 # a box can't be used: say so rather than accept it
             return
-        self._timer.stop()
+        self.stop_preview()
         self._stop_shift_filter()
         if self.ftype == "measure_value":
             self.main.viewport.measure_line = None
@@ -2754,7 +2757,7 @@ class FeatureDialog(_ResizableFrame):
         self.accepted.emit()
 
     def reject(self):
-        self._timer.stop()
+        self.stop_preview()
         self._stop_shift_filter()
         if self.ftype == "measure_value":
             self.main.viewport.measure_line = None

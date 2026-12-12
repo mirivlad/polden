@@ -81,6 +81,7 @@ def test_the_purple_goes_when_the_dialog_closes():
     app, w, vp, d, *_ = _fillet_dialog_on_top_edge()
     _set_radius(app, d, 50.0)
     assert vp.outlines
+    d._timer.start(0)                                              # a preview is due when Qt next handles events
     w.cancel_dialog()
     app.processEvents()
     assert vp.outlines == []
