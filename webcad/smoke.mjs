@@ -846,6 +846,11 @@ try {
   const neutral=page.locator("#solid-neutral");
   assert.deepEqual(JSON.parse(await neutral.inputValue()),{kind:"plane",name:"Top"});
   const slope=Math.tan(5*Math.PI/180),tapered=12000-7000*slope+4000/3*slope**2;
+  await field.fill("unknown_angle");await previewError.waitFor({state:"visible"});assert(await apply.isDisabled());
+  await field.fill("5");await hasPreview(tapered);
+  await page.locator("#solid-cancel").click();await dial.waitFor({state:"hidden"});await volume(12000);
+  assert.equal(await history("draft").count(),0);
+  await page.locator("#draft").click();await faces.selectOption([{index:0},{index:1},{index:2},{index:3}]);
   await field.fill("5");await hasPreview(tapered);await apply.click();await volume(tapered,.1);
   await history("draft").dblclick();await dial.waitFor({state:"visible"});
   assert.equal(await faces.locator("option:checked").count(),4);
@@ -925,7 +930,15 @@ try {
   await pick("section","region","F3");await pick("section","region","F5");
   await page.locator("#solid-ruled").check();
   const full=(100+60+36)*12/3+(36+48+64)*8/3;
-  await preview(full);await apply.click();await volume(full,.1);
+  await page.locator('[data-solid-segment="solid-creation:thin"]').click();
+  await page.locator("#solid-thickness").fill("unknown_thickness");
+  await previewError.waitFor({state:"visible"});assert(await apply.isDisabled());
+  await page.locator('[data-solid-segment="solid-creation:solid"]').click();await preview(full);
+  await page.locator("#solid-cancel").click();await dialog.waitFor({state:"hidden"});await volume(0);
+  assert.equal(await history("loft").count(),0);
+  await page.locator("#loft").click();await dialog.waitFor({state:"visible"});
+  await pick("section","region","F1");await pick("section","region","F3");await pick("section","region","F5");
+  await page.locator("#solid-ruled").check();await preview(full);await apply.click();await volume(full,.1);
   await history("loft").dblclick();await dialog.waitFor({state:"visible"});
   assert.equal(await sectionList.locator("li").count(),3);
   await sectionList.getByRole("button",{name:/Удалить: Middle/}).click();
@@ -978,6 +991,14 @@ try {
   await open(splitFile);await volume(1500,.1);
 
   await open(source);await volume(12000,.1);
+  await page.locator("#mirror").click();await dialog.waitFor({state:"visible"});
+  await page.locator("#parts button").first().click();
+  await page.locator('[data-solid-segment="solid-op:intersect"]').click();
+  await page.locator("#solid-scope").selectOption({index:0});
+  await previewError.waitFor({state:"visible"});assert(await apply.isDisabled());
+  await page.locator('[data-solid-segment="solid-op:new"]').click();await preview(24000);
+  await page.locator("#solid-cancel").click();await dialog.waitFor({state:"hidden"});await volume(12000,.1);
+  assert.equal(await history("mirror").count(),0);
   await page.locator("#mirror").click();await dialog.waitFor({state:"visible"});
   await page.locator("#parts button").first().click();
   await preview(24000);await apply.click();await volume(24000,.1);
@@ -1033,6 +1054,11 @@ try {
   await open(grid);await volume(36000,.1);
 
   await menuCommand("demo");await volume(12000);
+  await pickBody("circular_pattern");await page.locator("#solid-count").fill("1");
+  await previewError.waitFor({state:"visible"});assert(await apply.isDisabled());
+  await page.locator("#solid-count").fill("4");await preview(48000);
+  await page.locator("#solid-cancel").click();await dialog.waitFor({state:"hidden"});await volume(12000,.1);
+  assert.equal(await history("circular_pattern").count(),0);
   await pickBody("circular_pattern");await page.locator("#solid-count").fill("4");await preview(48000);
   await apply.click();await volume(48000,.1);
   await history("circular_pattern").dblclick();await dialog.waitFor({state:"visible"});
@@ -1043,6 +1069,11 @@ try {
   assert.equal(arc.angle,90);assert.equal(arc.axis.name,"Y");await open(circular);await volume(36000,.1);
 
   await menuCommand("demo");await volume(12000);
+  await pickBody("move");await page.locator("#solid-move-type").selectOption("scale");
+  await page.locator("#solid-scale").fill("0");await previewError.waitFor({state:"visible"});assert(await apply.isDisabled());
+  await page.locator("#solid-scale").fill("2");await preview(96000);
+  await page.locator("#solid-cancel").click();await dialog.waitFor({state:"hidden"});await volume(12000,.1);
+  assert.equal(await history("move").count(),0);
   await pickBody("move");await page.locator("#solid-dx").fill("-10");await page.locator("#solid-rotation").fill("45");
   await preview(12000);await apply.click();await dialog.waitFor({state:"hidden"});await volume(12000,.1);
   await history("move").dblclick();await dialog.waitFor({state:"visible"});

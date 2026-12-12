@@ -13,7 +13,7 @@ docker compose --env-file accounts.env -p polden-accounts -f webcad/compose.yaml
 Для сетевого доступа задайте следующие общие параметры.
 
 ```dotenv
-POLDEN_IMAGE=ghcr.io/mirivlad/polden:v0.2.0
+POLDEN_IMAGE=ghcr.io/mirivlad/polden:v0.3.0
 POLDEN_DATA_DIR=/data
 POLDEN_PUBLIC_URL=https://cad.example.org
 POLDEN_BIND=127.0.0.1
