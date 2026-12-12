@@ -2,6 +2,7 @@ let py;
 const send = stage => postMessage({stage});
 const local = new URL("./", self.location.href);
 const fontDirectory="/cad/fonts";
+const stepUpload="/tmp/polden-import.step";
 let bundledFonts;
 const localFonts=[];
 async function fontStorage(mode, action) {
@@ -109,14 +110,16 @@ async function boot() {
   }
   writeFontCatalog();
   py.globals.set("web_font_directory",fontDirectory);
-  py.runPython("import sys, os\nsys.path.insert(0, '/cad')\nos.environ['FREESHAPE_NO_PLUGINS']='1'\nos.environ['FREESHAPE_WEB_FONT_DIR']=web_font_directory");
+  py.runPython("import sys, os\nsys.path.insert(0, '/cad')\nos.environ['FREESHAPE_NO_PLUGINS']='1'\nos.environ['FREESHAPE_STEP_CACHE']='off'\nos.environ['FREESHAPE_WEB_FONT_DIR']=web_font_directory");
   py.runPython(await response.text());
   return JSON.parse(py.runPython("runtime_info()"));
 }
 let queue = Promise.resolve();
 onmessage = ({data}) => {
-  const {requestId,payload}=data;
+  const {requestId}=data;
+  let {payload}=data;
   queue = queue.then(async () => {
+    let uploadedStep=false;
     try {
       if (payload.op === "init") {
         postMessage({requestId, result: await boot()});
@@ -133,6 +136,17 @@ onmessage = ({data}) => {
           return;
         }
       }
+      if(payload.op==="import_step"){
+        const file=payload.file;
+        if(!(file instanceof File)||!file.size||file.size>100*1024*1024){
+          postMessage({requestId,error:"Выберите непустой STEP размером до 100 МиБ"});
+          return;
+        }
+        const bytes=new Uint8Array(await file.arrayBuffer());
+        uploadedStep=true;
+        py.FS.writeFile(stepUpload,bytes,{canOwn:true});
+        payload={op:"import_step",filename:file.name};
+      }
       py.globals.set("request_json",JSON.stringify(installedFaces?{op:"refresh_fonts"}:payload));
       const reply=JSON.parse(py.runPython("dispatch(request_json)"));
       if(reply.error){console.error(reply.detail);postMessage({requestId,error:reply.error});}
@@ -146,6 +160,11 @@ onmessage = ({data}) => {
     } catch (err) {
       console.error(err);
       postMessage({requestId, error: payload.op==="init"?"Не удалось загрузить ядро FreeShape":"Ошибка вычисления"});
+    } finally {
+      if(uploadedStep){
+        try{if(py.FS.analyzePath(stepUpload).exists)py.FS.unlink(stepUpload);}
+        catch(err){console.error(err);}
+      }
     }
   });
 };
