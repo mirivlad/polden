@@ -9,10 +9,10 @@ from . import kernel as K
 MIN_VOLUME = 1e-3          # mm³: less than this is touching, not overlapping
 
 
-def overlaps(shapes: dict, progress=None, min_volume=MIN_VOLUME) -> list:
+def overlaps(shapes: dict, progress=None, min_volume=MIN_VOLUME, *, on_error=None) -> list:
     """Every pair of the given shapes ({id: shape}, in order) whose solids overlap:
     [(id_a, id_b, overlap volume, overlap shape)]. Pairs whose boxes don't meet are skipped without a boolean.
-    progress(n, total), if given, is called before each pair."""
+    progress(n, total) is called before each pair. on_error(a, b) receives pairs that could not be checked."""
     ids = list(shapes)
     boxes = {}
     for k in ids:
@@ -26,14 +26,20 @@ def overlaps(shapes: dict, progress=None, min_volume=MIN_VOLUME) -> list:
         if progress:
             progress(n, len(pairs))
         if boxes[a] is None or boxes[b] is None:
+            if on_error is not None:
+                on_error(a, b)
             continue
         (la, ha), (lb, hb) = boxes[a], boxes[b]
         if np.any(ha < lb - 1e-6) or np.any(hb < la - 1e-6):
             continue
         try:
             ov = K.common(shapes[a], shapes[b])
+            if on_error is not None and ov.IsNull():
+                on_error(a, b)
             v = K.volume(ov) if not ov.IsNull() else 0.0
         except Exception:
+            if on_error is not None:
+                on_error(a, b)
             continue
         if v > min_volume:
             out.append((a, b, v, ov))

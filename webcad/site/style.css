@@ -202,3 +202,10 @@
 #font-notice{padding:7px 8px;color:#684c0f;background:#fff2cf;font-size:12px;overflow-wrap:anywhere}
 
 #hole-dialog{margin-right:12px;max-height:calc(100% - 24px);overflow:auto}
+
+#print-check-dialog{width:min(580px,calc(100% - 32px));max-height:calc(100% - 32px);border:1px solid var(--border);border-radius:8px;padding:16px;color:var(--ink)}
+#print-check-dialog::backdrop{background:#1b2b3d59}
+#print-check-title{font-size:16px;margin:0 0 12px}
+#print-check-dialog ul{padding-left:22px;line-height:1.55}
+#print-check-dialog ul:empty{display:none}
+#print-check-dialog form{display:flex;justify-content:flex-end;margin-top:12px}

@@ -177,9 +177,12 @@ def _list(shapes) -> TopTools_ListOfShape:
     return lst
 
 
-def bbox(shape):
+def bbox(shape, precise=False):
     b = Bnd_Box()
-    BRepBndLib.Add_s(shape, b, False)
+    if precise:
+        BRepBndLib.AddOptimal_s(shape, b, False, False)
+    else:
+        BRepBndLib.Add_s(shape, b, False)
     if b.IsVoid():
         return np.zeros(3), np.zeros(3)
     return _np(b.CornerMin()), _np(b.CornerMax())
