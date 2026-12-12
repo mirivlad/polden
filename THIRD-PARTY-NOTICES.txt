@@ -32,7 +32,7 @@ NumPy
   Licence: BSD 3-Clause
   https://numpy.org
 
-ezdxf — DXF export
+ezdxf — DXF import and export (also distributed as a wheel in Polden)
   Licence: MIT
   https://github.com/mozman/ezdxf
 

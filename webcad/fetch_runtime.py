@@ -44,13 +44,16 @@ def vendor(name):
     download(CDN + filename, DEST / filename, package.get("sha256"))
 
 
-for name in ("numpy", "micropip", "fonttools"):
+for name in ("numpy", "micropip", "fonttools", "pyparsing", "typing-extensions"):
     vendor(name)
 with urllib.request.urlopen(f"https://pypi.org/pypi/cadquery-ocp-novtk-ocp-wasm/{OCP}/json", timeout=90) as response:
     info = json.load(response)
 wheel = next(w for w in info["urls"] if "cp313-cp313-pyemscripten_2025_0_wasm32.whl" in w["filename"])
 download(wheel["url"], DEST / wheel["filename"], wheel["digests"]["sha256"])
-(ROOT / "runtime.json").write_text(json.dumps({"pyodide": PYODIDE, "ocp": OCP,
+dxf_wheel = "ezdxf-1.4.5-py3-none-any.whl"
+download("https://files.pythonhosted.org/packages/fb/d7/9f420747a1edf562cabff228f8d1f7a16530ad021ea6f84c775ca15dec9b/" + dxf_wheel,
+         DEST / dxf_wheel, "70a79ec7d40990f60453e3c87ffe9f668907ee061cf6f4c0a3794d032ec2b40e")
+(ROOT / "runtime.json").write_text(json.dumps({"dxfWheel": dxf_wheel, "pyodide": PYODIDE, "ocp": OCP,
                                                 "wheel": wheel["filename"], "three": THREE}))
 with tempfile.TemporaryDirectory() as tmp:
     archive = pathlib.Path(tmp) / "three.tgz"
