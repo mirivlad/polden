@@ -28,7 +28,7 @@ FEATURE_LABELS = {
     "linear_pattern": "Linear pattern", "circular_pattern": "Circular pattern",
     "curve_pattern": "Curve pattern", "point_pattern": "Point pattern", "mate_connector": "Mate connector",
     "boolean": "Boolean", "import": "Import", "hole": "Hole", "variable": "Variable", "measure_value": "Variable", "derived": "Derived",
-    "sweep": "Sweep", "loft": "Loft", "draft": "Draft", "split": "Split", "move": "Transform", "thread": "Thread",
+    "sweep": "Sweep", "loft": "Loft", "draft": "Draft", "split": "Split", "move": "Transform", "thread": "Thread", "spur_gear": "Spur gear",
     "sm_base": "Sheet metal", "sm_flange": "Flange", "sm_hem": "Hem", "sm_jog": "Jog", "sm_tab": "Tab",
     "sm_convert": "Convert to sheet metal", "delete_face": "Delete face", "move_face": "Move face", "offset_surface": "Offset surface",
 }
@@ -732,7 +732,7 @@ NUMERIC_KEYS = {"depth", "depth2", "angle", "radius", "distance", "thickness", "
                 # second-direction / other-side boxes, transform scale and helix: every number box a feature dialog
                 # has must be listed here, or an expression typed in it reaches the geometry as text
                 "thickness2", "offset2", "draft_angle", "draft_angle2", "angle2", "radius2", "distance2", "spacing2",
-                "count2", "scale", "turns", "height", "start_angle"}
+                "count2", "scale", "turns", "height", "start_angle", "pressure_angle"}
 
 # number boxes that hold a whole count
 WHOLE_KEYS = {"count", "count2"}
@@ -757,7 +757,7 @@ def param_kind(key) -> str:
 
 # numeric params of plugin features: feature type -> set of keys (filled in by freeshape.plugins)
 EXTRA_NUMERIC: dict = {"measure_value": {"round_to", "ray_offset", "ray_index", "density"}, "compound": {"tolerance"},
-                       "constrained_surface": {"tolerance"}}
+                       "constrained_surface": {"tolerance"}, "spur_gear": {"module", "teeth", "bore"}}
 
 
 def prepare(f, state):
@@ -2262,6 +2262,15 @@ def run_move(state, f):
                 state.sheet.pop(pid, None)
 
 
+def run_spur_gear(state, f):
+    from .gears import spur_gear
+    p = f["params"]
+    plane = resolve_plane(state, p["plane"])
+    shape = spur_gear(plane, p["module"], p["teeth"], p["thickness"], p["bore"], p["pressure_angle"])
+    part = state.new_part(shape, f["id"])
+    state.parts[part.id] = Part(part.id, f["name"], shape, part.color)
+
+
 def run_sm_base(state, f):
     """Sheet metal from sketch regions: a flat sheet of the given thickness (one part per region)."""
     from . import sheetmetal as SM
@@ -2430,7 +2439,7 @@ RUNNERS = {
     "boolean": run_boolean, "import": run_import, "hole": run_hole, "variable": run_variable, "measure_value": run_measure_value,
     "derived": run_derived,
     "sweep": run_sweep, "loft": run_loft, "draft": run_draft, "split": run_split, "move": run_move,
-    "thread": run_thread, "sm_base": run_sm_base, "sm_flange": run_sm_flange,
+    "thread": run_thread, "spur_gear": run_spur_gear, "sm_base": run_sm_base, "sm_flange": run_sm_flange,
     "sm_hem": run_sm_hem, "sm_jog": run_sm_jog, "sm_tab": run_sm_tab, "sm_convert": run_sm_convert,
     "delete_face": run_delete_face, "move_face": run_move_face, "offset_surface": run_offset_surface,
 }
@@ -2495,6 +2504,8 @@ def default_params(ftype: str, state: ModelState | None = None) -> dict:
         "variable": {"name": "", "expr": "10"},
         "measure_value": dict(_MV.DEFAULTS, entities=[]),
         "derived": {"uid": "", "path": "", "studio_name": "", "parts": ["*"], "config": None},
+        "spur_gear": {"plane": {"kind": "std", "name": "Top"}, "module": 2.0, "teeth": 20,
+                      "thickness": 8.0, "bore": 8.0, "pressure_angle": 20.0},
         "thread": {"faces": [], "size": "auto", "major": 6.0, "pitch": 1.0, "length_mode": "full", "length": 10.0,
                    "left_hand": False, "clearance": 0.0},
         "hole": {"sketch": None, "standard": "clearance", "size": "M4", "fit": "normal", "diameter": 5.0,
