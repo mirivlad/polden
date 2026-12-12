@@ -121,7 +121,7 @@ def summary(d):
             "folders": d.folders, "variable_names": sorted(d.state.vars), "next_variable_title": d.next_name("measure_value"),
             "errors": d.errors, "missing_fonts": missing_web_fonts(d.state), "meshes": meshes,
             "datum_planes": {fid: plane.to_dict() for fid, plane in d.state.planes.items()},
-            "hidden_sketches":sorted(d.hidden_features & d.state.sketches.keys()),
+            "hidden_sketches":sorted(f["id"] for f in d.features if f["type"]=="sketch" and f["id"] in d.hidden_features),
             "sketch_regions": {fid: sketch_regions_view(sr) for fid, sr in d.state.sketches.items()},"sketch_curves":model_sketch_curves(d.state),
             "volume": sum(abs(float(K.volume(sol))) for p in d.state.parts.values() for sol in K.solids(p.shape))}
 
@@ -2099,6 +2099,7 @@ def build_solid(req,base=None):
             second=bool(req.get("second")) and end not in ("symmetric","through")
             end2=choice("end2",("blind","symmetric","through")+F.UP_TO,"blind")
             p.update(end=end,depth=val("value",25,1e-8),second=second,end2=end2,
+                     strict_direction=True,
                      depth2=val("depth2",10,1e-8),both=bool(req.get("both")),
                      draft=bool(req.get("draft")),draft_angle=val("draft_angle",3,angle=True),
                      draft2=bool(req.get("draft2")),draft_angle2=val("draft_angle2",3,angle=True))
@@ -2248,6 +2249,11 @@ def preview_solid(req):
                     outlines.extend({"points":np.asarray(poly).ravel().tolist(),"color":"purple"} for poly in K.fillet_outline(shape,e,p["radius"]))
                     outlines.append({"points":np.asarray(K.discretize_edge(e)).ravel().tolist(),"color":"red"})
                 return {"error":str(error),"outlines":outlines,"manipulators":solid_manipulators(base,f)}
+            if f["type"] == "extrude" and req.get("diagnostic"):
+                message = str(error)
+                if message == "Feature does not intersect any part":
+                    message = "Выдавливание не пересекает выбранные тела. Проверьте направление и глубину."
+                return {"error": message, "manipulators": solid_manipulators(base, f)}
             raise ValueError(str(error))
         if f["type"] in ("fillet","chamfer") and req.get("preview_token") is not None:
             solid_preview_pick_state=(doc,req["preview_token"],state)
@@ -2269,16 +2275,30 @@ def add_solid(req):
     base,index,old=solid_base(req)
     base,extra=solid_pending(base,req)
     f=build_solid(req,(base,index,old))
-    if not extra:
-        transaction(lambda:doc.replace_feature(f) if old else doc.add_feature(f), (f["id"],))
-        return
     def commit():
-        doc.checkpoint()
-        doc.features[index:index+bool(old)]=extra+[f]
-        if doc.rollback is not None and doc.rollback>=index:
-            doc.rollback+=len(extra)+(0 if old else 1)
-            if doc.rollback>=len(doc.features):doc.rollback=None
-        doc.rebuild()
+        if not extra:
+            if old:
+                doc.replace_feature(f)
+            else:
+                doc.add_feature(f)
+        else:
+            doc.checkpoint()
+            doc.features[index:index+bool(old)]=extra+[f]
+            if doc.rollback is not None and doc.rollback>=index:
+                doc.rollback+=len(extra)+(0 if old else 1)
+                if doc.rollback>=len(doc.features):doc.rollback=None
+            doc.rebuild()
+        if not old and not doc.errors.get(f["id"]):
+            p = f["params"]
+            profiles = [*p.get("regions", ()), *p.get("curves", ()),
+                        *p.get("profiles", ()), *p.get("path", ()), *p.get("guide", ())]
+            sketches = {p["sketch"]} if f["type"] == "hole" else set()
+            for profile in profiles:
+                ref = profile.get("ref", profile.get("region", profile))
+                if ref.get("sketch") in base.sketches:
+                    sketches.add(ref["sketch"])
+            if sketches:
+                doc.set_features_hidden(sketches, True)
     transaction(commit, (f["id"],))
 
 
@@ -2586,6 +2606,14 @@ def call(request):
     elif op == "sketch_spline_preview":
         pts = [[number(v) for v in p] for p in request["points"]]
         return {"points": K.spline_sample(pts, bool(request.get("closed")), 24, poles=bool(request.get("poles"))).tolist()}
+    elif op == "sketch_visibility":
+        feature = doc.feature(request["id"])
+        if feature is None or feature["type"] != "sketch":
+            raise ValueError("Выберите эскиз")
+        hidden = bool(request["hidden"])
+        if (feature["id"] in doc.hidden_features) != hidden:
+            doc.checkpoint()
+            doc.set_features_hidden([feature["id"]], hidden)
     elif op == "sketch_finish":
         finish_sketch()
     elif op == "sketch_cancel":
