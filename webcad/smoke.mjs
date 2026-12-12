@@ -1122,6 +1122,40 @@ try {
   console.log("PASS DXF units, sketch undo/redo, malformed file rollback, re-open and extrude with hole");
  }
 
+ // Import an SVG profile with a native elliptical hole and a physical viewport size.
+ {
+  const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="4cm" height="30mm" viewBox="10 20 80 60">
+   <g transform="translate(20 30)"><rect width="60" height="40"/>
+    <path d="M20 20 a10 8 0 0 1 20 0 a10 8 0 0 1 -20 0 Z"/>
+   </g></svg>`;
+  await menuCommand("new");await volume(0);await page.locator("#units").selectOption("mm");await beginSketch();
+  const file=page.waitForEvent("filechooser");await page.locator("#sk-import-svg").click();
+  await (await file).setFiles({name:"profile.svg",mimeType:"image/svg+xml",buffer:Buffer.from(svg)});
+  await objects(6);
+  const before=await page.locator("#sk-info").getAttribute("data-revision");
+  await page.locator("#sk-svg-file").setInputFiles({name:"broken.svg",mimeType:"image/svg+xml",
+   buffer:Buffer.from('<svg><rect width="20" height="20"/><path d="M0 0 L"/></svg>')});
+  await page.locator("#errors").waitFor({state:"visible"});
+  assert.match(await page.locator("#errors").textContent(),/Не удалось прочитать SVG/);
+  assert.equal(await page.locator("#sk-info").getAttribute("data-revision"),before);
+  await page.locator("#sk-undo").click();await objects(0);
+  await page.locator("#sk-redo").click();await objects(6);
+  await page.locator("#sk-finish").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});
+  const profile=await save(),entities=Object.values(JSON.parse(profile).features[0].params.sketch.entities);
+  assert.equal(entities.filter(e=>e.type==="ellipse_arc").length,2);
+  assert.equal(entities.filter(e=>e.type==="line").length,4);
+  await open(profile);await volume(0);await extrudeSketch();
+  await page.locator("#solid-value").fill("10");
+  const area=600-20*Math.PI;
+  for(const region of await page.locator("#solid-regions input").all()){
+   await region.setChecked(Math.abs(Number(await region.getAttribute("data-area"))-area)<.01);
+  }
+  await page.waitForFunction(v=>Math.abs(Number(document.body.dataset.previewVolume)-v)<.1&&
+   !document.querySelector("#solid-apply").disabled,area*10);
+  await page.locator("#solid-apply").click();await volume(area*10,.1);
+  console.log("PASS SVG physical size and viewBox, native ellipse, failed partial import rollback, undo/redo and extrusion");
+ }
+
  // Interaction parity: box selection, live native drag and dimensions with expressions.
  await menuCommand("new");await volume(0);
  await beginSketch();

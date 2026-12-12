@@ -732,12 +732,12 @@ def draw(name: str, p: QPainter):
         p.drawLine(QPointF(12, 17), QPointF(17, 13))
         p.drawLine(QPointF(17, 13), QPointF(14, 13))
         p.drawLine(QPointF(17, 13), QPointF(17, 16))
-    elif name in ("insert_dxf", "insert_image"):
+    elif name in ("insert_dxf", "insert_svg", "insert_image"):
         p.setPen(_pen(INK, 1.6))
         p.setBrush(QColor("white"))
         p.drawRect(QRectF(5, 4, 19, 24))
-        if name == "insert_dxf":
-            _text(p, "DXF", BLUE, 7, True, QRectF(5, 7, 19, 10))
+        if name in ("insert_dxf", "insert_svg"):
+            _text(p, name[-3:].upper(), BLUE, 7, True, QRectF(5, 7, 19, 10))
             p.setPen(_pen(INK, 1.4))
             p.drawLine(QPointF(8, 23), QPointF(20, 23))
             p.drawArc(QRectF(8, 17, 8, 8), 0, 180 * 16)
