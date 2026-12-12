@@ -939,6 +939,68 @@ try {
   console.log("PASS Sweep and Loft preview, validation, cancel, ordered references, history edit, reload and STEP");
  }
 
+ // Split and Mirror use the native cutters, selection references and edit history.
+ {
+  const dialog=page.locator("#solid-dialog"),apply=page.locator("#solid-apply"),previewError=page.locator("#preview-error");
+  const tools=page.locator("#solid-split-tool-list");
+  const history=kind=>page.locator(`#features button:has(img[src="icons/${kind}.png"])`);
+  const preview=expected=>page.waitForFunction(v=>Math.abs(Number(document.body.dataset.previewVolume)-v)<.1&&
+   !document.querySelector("#solid-apply").disabled,expected);
+  const plane=(key,ref)=>({kind:"plane",[key]:ref});
+  const tool=ref=>page.locator("#solid-split-tool-add").selectOption(JSON.stringify(ref));
+  await menuCommand("demo");await volume(12000);
+  const seed=JSON.parse(await save());
+  for(const [id,label,base,offset] of [["F3","Top 5","Top",5],["F4","Right 20","Right",20],["F5","Right 10","Right",10]]){
+   seed.features.push({id,name:label,type:"plane",params:{type:"offset",refs:[{k:"plane",ref:{kind:"std",name:base}}],offset}});
+  }
+  const source=Buffer.from(JSON.stringify(seed));
+  await open(source);await volume(12000,.1);await page.locator('[data-feature="F5"]').waitFor();
+  await page.locator("#split").click();await dialog.waitFor({state:"visible"});
+  await page.locator("#parts button").first().click();
+  await tool(plane("name","Top"));await previewError.waitFor({state:"visible"});
+  assert(await apply.isDisabled());assert.match(await previewError.textContent(),/don't cut through/);
+  await page.locator("#solid-cancel").click();await dialog.waitFor({state:"hidden"});await volume(12000,.1);
+  assert.equal(await history("split").count(),0);
+  await page.locator("#split").click();await dialog.waitFor({state:"visible"});
+  await page.locator("#parts button").first().click();
+  await tool(plane("id","F3"));await tool(plane("id","F4"));await preview(12000);
+  await apply.click();await volume(12000,.1);await page.waitForFunction(()=>document.body.dataset.meshes==="4");
+  await history("split").dblclick();await dialog.waitFor({state:"visible"});
+  assert.equal(await tools.locator("li").count(),2);
+  await tools.getByRole("button",{name:/Удалить: Right 20/}).click();await tool(plane("id","F5"));
+  await tools.getByRole("combobox",{name:/Top 5/}).selectOption("front");
+  await tools.getByRole("combobox",{name:/Right 10/}).selectOption("back");
+  await preview(1500);
+  await page.waitForFunction(()=>document.querySelectorAll('[data-arrow-key="split"]').length===2);
+  await apply.click();await volume(1500,.1);
+  const splitFile=await save(),cut=JSON.parse(splitFile).features.at(-1);
+  assert.deepEqual(cut.params.tools.map(t=>[t.ref.fid,t.both,t.flip]),[["F3",false,false],["F5",false,true]]);
+  await open(splitFile);await volume(1500,.1);
+
+  await open(source);await volume(12000,.1);
+  await page.locator("#mirror").click();await dialog.waitFor({state:"visible"});
+  await page.locator("#parts button").first().click();
+  await preview(24000);await apply.click();await volume(24000,.1);
+  await history("mirror").dblclick();await dialog.waitFor({state:"visible"});
+  assert.deepEqual(JSON.parse(await page.locator("#solid-mirror-plane").inputValue()),plane("name","Right"));
+  await page.locator("#solid-mirror-plane").selectOption(JSON.stringify(plane("id","F5")));
+  await page.locator('[data-solid-segment="solid-op:remove"]').click();
+  await page.locator("#solid-scope").selectOption({index:0});
+  await preview(6000);await apply.click();await volume(6000,.1);
+  const mirrorFile=await save(),params=JSON.parse(mirrorFile).features.at(-1).params;
+  assert.equal(params.plane.fid,"F5");assert.equal(params.op,"remove");assert.equal(params.scope.length,1);
+  await open(mirrorFile);await volume(6000,.1);
+  const step=page.waitForEvent("download",{timeout:90000});await menuCommand("step");
+  assert.match(await fs.readFile(await (await step).path(),"utf8"),/MANIFOLD_SOLID_BREP/);
+  await history("mirror").dblclick();await dialog.waitFor({state:"visible"});
+  await page.locator("#solid-mirror-type").selectOption("features");
+  await page.locator("#solid-body-features").selectOption(JSON.stringify("F2"));
+  await page.locator("#solid-mirror-plane").selectOption(JSON.stringify(plane("name","Right")));
+  await preview(24000);await apply.click();await volume(24000,.1);
+  assert.deepEqual(JSON.parse(await save()).features.at(-1).params.features,["F2"]);
+  console.log("PASS Split and Mirror validation, cancel, multi-cuts, edited sides and planes, feature replication, reload and STEP");
+ }
+
  // Interaction parity: box selection, live native drag and dimensions with expressions.
  await menuCommand("new");await volume(0);
  await beginSketch();
