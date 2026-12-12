@@ -73,7 +73,18 @@ def draw(name: str, p: QPainter):
     p.setBrush(Qt.NoBrush)
     if name.startswith("plugin:"):
         name = "plugin"
-    if name == "undo" or name == "redo":
+    if name == "spur_gear":
+        outline = []
+        for tooth in range(8):
+            for offset, radius in ((-.4, 10), (-.28, 14), (.28, 14), (.4, 10)):
+                angle = math.tau * (tooth + offset) / 8
+                outline.append(QPointF(16 + radius * math.cos(angle), 16 + radius * math.sin(angle)))
+        p.setPen(_pen(INK, 1.5))
+        p.setBrush(QColor("#dbe9f5"))
+        p.drawPolygon(QPolygonF(outline))
+        p.setBrush(QColor("white"))
+        p.drawEllipse(QRectF(12, 12, 8, 8))
+    elif name == "undo" or name == "redo":
         if name == "redo":
             p.translate(32, 0)
             p.scale(-1, 1)

@@ -1235,6 +1235,42 @@ print(json.dumps([root.get('unit'), dimensions, len(root.findall('.//m:triangle'
   console.log("PASS 3MF export from the workbench, millimeter model and 12 triangles");
  }
 
+ // The gear is native feature history with dimensional input and an editable reference plane.
+ {
+  await menuCommand("new");await volume(0);await page.locator("#units").selectOption("cm");
+  const dialog=page.locator("#solid-dialog"),apply=page.locator("#solid-apply"),
+   error=page.locator("#preview-error"),teeth=page.locator("#solid-gear-teeth");
+  const preview=()=>page.waitForFunction(()=>Number(document.body.dataset.previewVolume)>0&&
+   !document.querySelector("#solid-apply").disabled);
+  await page.locator("#spur_gear").click();await dialog.waitFor({state:"visible"});
+  assert.equal(await page.locator("#solid-gear-module").inputValue(),"0.2");
+  await teeth.fill("20.5");await error.waitFor({state:"visible"});assert(await apply.isDisabled());
+  await teeth.fill("20");await preview();
+  await page.locator("#solid-cancel").click();await dialog.waitFor({state:"hidden"});await volume(0);
+  assert.equal(await page.locator('#features button:has(img[src="icons/spur_gear.png"])').count(),0);
+  await page.locator("#spur_gear").click();await preview();
+  const before=Number(await page.locator("body").getAttribute("data-preview-volume"));
+  await apply.click();await volume(before,.1);
+  const original=await save(),feature=JSON.parse(original).features[0];
+  assert.equal(feature.type,"spur_gear");assert.equal(feature.params.module,2);assert.equal(feature.params.teeth,20);
+  await open(original);await volume(before,.1);
+  await page.locator(`#features button[data-feature="${feature.id}"]`).dblclick();await dialog.waitFor({state:"visible"});
+  assert.equal(await teeth.inputValue(),"20");
+  await teeth.fill("24");await page.locator("#solid-gear-thickness").fill("1");
+  await page.locator("#solid-gear-plane").selectOption(JSON.stringify({kind:"plane",name:"Front"}));
+  await page.waitForFunction(v=>Number(document.body.dataset.previewVolume)>v*1.5&&
+   !document.querySelector("#solid-apply").disabled,before);
+  const after=Number(await page.locator("body").getAttribute("data-preview-volume"));
+  await apply.click();await volume(after,.1);
+  const edited=JSON.parse(await save()).features[0];
+  assert.equal(edited.id,feature.id);assert.equal(edited.params.thickness,10);assert.equal(edited.params.teeth,24);
+  assert.equal(edited.params.plane.name,"Front");
+  const download=page.waitForEvent("download",{timeout:90000});await menuCommand("export-3mf");
+  const model=await download;assert.equal(model.suggestedFilename(),"model.3mf");
+  assert.equal((await fs.readFile(await model.path())).subarray(0,2).toString(),"PK");
+  console.log("PASS native gear validation, cancel, dimensions, reopened plane and parameter edit, and 3MF");
+ }
+
  // Interaction parity: box selection, live native drag and dimensions with expressions.
  await menuCommand("new");await volume(0);
  await beginSketch();

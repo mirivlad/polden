@@ -1460,7 +1460,7 @@ def finish_sketch():
 
 REPLICATION_KINDS = ("mirror", "linear_pattern", "circular_pattern")
 BODY_TOOL_KINDS = ("split", "move", *REPLICATION_KINDS)
-SOLID_KINDS=("extrude","revolve","fillet","chamfer","hole","thread","shell","draft","sweep","loft",*BODY_TOOL_KINDS)
+SOLID_KINDS=("extrude","revolve","fillet","chamfer","hole","thread","shell","draft","sweep","loft","spur_gear",*BODY_TOOL_KINDS)
 
 
 def solid_base(req):
@@ -1677,6 +1677,8 @@ def saved_solid_picks(state,p,kind):
             "lock_dir":recover(axis_pick,"axis",p["lock_dir"]) if p.get("lock_dir") else None,
             "missing":missing}
 
+    if kind == "spur_gear":
+        result["plane"] = recover(neutral, "plane", p["plane"])
     if kind in BODY_TOOL_KINDS:
         def existing(id_, choices):
             if id_ not in choices:
@@ -1921,6 +1923,12 @@ def build_solid(req,base=None):
             p.update(major=val("major", 6, 1e-3), pitch=val("pitch", 1, 1e-3))
         if length_mode == "length":
             p["length"] = val("length", 10, 1e-3)
+    elif kind == "spur_gear":
+        p.update(plane=plane_ref(req.get("plane")), module=val("module", p["module"], 1e-8),
+                 teeth=val("teeth", p["teeth"], dimensionless=True), thickness=val("thickness", p["thickness"], 1e-8),
+                 bore=val("bore", p["bore"], 0), pressure_angle=val("pressure_angle", p["pressure_angle"], angle=True))
+        if old is None:
+            f["name"] = "Шестерня"
     elif kind in ("shell", "draft"):
         refs = []
         for pick in req.get("faces", []):
