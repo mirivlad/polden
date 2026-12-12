@@ -2643,7 +2643,7 @@ def call(request):
         return {"file": doc.to_json(), "name": "model.fshape"}
     elif op == "export":
         ext = request["format"]
-        if ext not in ("step", "stl"):
+        if ext not in ("step", "stl", "3mf"):
             raise ValueError("Unknown export format")
         if doc.errors:
             raise ValueError("Fix rebuild errors before exporting")

@@ -1185,6 +1185,25 @@ try {
   console.log("PASS STL millimeter coordinates, undo/redo, BREP roundtrip, mirror and malformed file rollback");
  }
 
+ // The 3MF download contains a solid in millimeters, independent of display units.
+ {
+  await menuCommand("demo");await volume(12000);await page.locator("#units").selectOption("cm");
+  const download=page.waitForEvent("download",{timeout:90000});await menuCommand("export-3mf");
+  const model=await download;assert.equal(model.suggestedFilename(),"model.3mf");
+  const {execFileSync}=await import("node:child_process");
+  const reader=`import json, sys, zipfile, xml.etree.ElementTree as ET
+with zipfile.ZipFile(sys.argv[1]) as archive:
+    root = ET.fromstring(archive.read('3D/3dmodel.model'))
+ns = {'m': 'http://schemas.microsoft.com/3dmanufacturing/core/2015/02'}
+vertices = root.findall('.//m:vertex', ns)
+dimensions = [max(float(v.get(a)) for v in vertices) - min(float(v.get(a)) for v in vertices) for a in 'xyz']
+print(json.dumps([root.get('unit'), dimensions, len(root.findall('.//m:triangle', ns)), len(root.findall('.//m:item', ns))]))`;
+  const result=JSON.parse(execFileSync("python3",["-c",reader,await model.path()],{encoding:"utf8"}));
+  assert.deepEqual(result,["millimeter",[40,30,10],12,1]);
+  await volume(12000);
+  console.log("PASS 3MF export from the workbench, millimeter model and 12 triangles");
+ }
+
  // Interaction parity: box selection, live native drag and dimensions with expressions.
  await menuCommand("new");await volume(0);
  await beginSketch();
