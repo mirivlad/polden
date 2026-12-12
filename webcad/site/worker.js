@@ -2,7 +2,9 @@ let py;
 const send = stage => postMessage({stage});
 const local = new URL("./", self.location.href);
 const fontDirectory="/cad/fonts";
-const stepUpload="/tmp/polden-import.step";
+const geometryUploads={import_step:{format:"STEP",path:"/tmp/polden-import.step"},
+  sketch_import_dxf:{format:"DXF",path:"/tmp/polden-import.dxf"}};
+let dxfWheel, dxfReady=false;
 let bundledFonts;
 const localFonts=[];
 async function fontStorage(mode, action) {
@@ -83,6 +85,7 @@ async function boot() {
   send("Loading Python / WebAssembly");
   importScripts(new URL("runtime/pyodide.js", local).href);
   const config = await (await fetch(new URL("runtime.json", local))).json();
+  dxfWheel = new URL("runtime/" + config.dxfWheel, local).href;
   py = await loadPyodide({indexURL: new URL("runtime/", local).href});
   send("Loading NumPy and OCP.wasm");
   await py.loadPackage(["numpy", "micropip"]);
@@ -119,7 +122,7 @@ onmessage = ({data}) => {
   const {requestId}=data;
   let {payload}=data;
   queue = queue.then(async () => {
-    let uploadedStep=false;
+    let uploadPath;
     try {
       if (payload.op === "init") {
         postMessage({requestId, result: await boot()});
@@ -136,16 +139,23 @@ onmessage = ({data}) => {
           return;
         }
       }
-      if(payload.op==="import_step"){
-        const file=payload.file;
+      if(Object.hasOwn(geometryUploads,payload.op)){
+        const {file,...args}=payload;
+        const {format,path}=geometryUploads[payload.op];
         if(!(file instanceof File)||!file.size||file.size>100*1024*1024){
-          postMessage({requestId,error:"Выберите непустой STEP размером до 100 МиБ"});
+          postMessage({requestId,error:`Выберите непустой ${format} размером до 100 МиБ`});
           return;
         }
+        if(payload.op==="sketch_import_dxf"&&!dxfReady){
+          await py.loadPackage(["fonttools","pyparsing","typing-extensions"]);
+          py.globals.set("dxf_wheel_url",dxfWheel);
+          await py.runPythonAsync("await micropip.install(dxf_wheel_url, deps=False)");
+          dxfReady=true;
+        }
         const bytes=new Uint8Array(await file.arrayBuffer());
-        uploadedStep=true;
-        py.FS.writeFile(stepUpload,bytes,{canOwn:true});
-        payload={op:"import_step",filename:file.name};
+        uploadPath=path;
+        py.FS.writeFile(uploadPath,bytes,{canOwn:true});
+        payload={...args,filename:file.name};
       }
       py.globals.set("request_json",JSON.stringify(installedFaces?{op:"refresh_fonts"}:payload));
       const reply=JSON.parse(py.runPython("dispatch(request_json)"));
@@ -161,8 +171,8 @@ onmessage = ({data}) => {
       console.error(err);
       postMessage({requestId, error: payload.op==="init"?"Не удалось загрузить ядро FreeShape":"Ошибка вычисления"});
     } finally {
-      if(uploadedStep){
-        try{if(py.FS.analyzePath(stepUpload).exists)py.FS.unlink(stepUpload);}
+      if(uploadPath){
+        try{if(py.FS.analyzePath(uploadPath).exists)py.FS.unlink(uploadPath);}
         catch(err){console.error(err);}
       }
     }

@@ -24,6 +24,7 @@ draft = None
 solid_preview_pick_state = None
 TEXT_INPUT_LIMIT = 32767
 STEP_UPLOAD_PATH = pathlib.Path("/tmp/polden-import.step")
+DXF_UPLOAD_PATH = pathlib.Path("/tmp/polden-import.dxf")
 
 
 def demo():
@@ -1286,6 +1287,14 @@ def sketch_edit(req):
                     s.add_point_entity(m)
             else:
                 raise ValueError("Unsupported sketch tool")
+        elif op == "sketch_import_dxf":
+            from freeshape.dxf_import import import_dxf
+            try:
+                report = import_dxf(s, DXF_UPLOAD_PATH, construction=bool(req.get("construction")))
+            except Exception as exc:
+                raise ValueError("Не удалось прочитать DXF") from exc
+            if not report["added"]:
+                raise ValueError("В DXF нет геометрии, которую можно вставить в эскиз")
         elif op == "sketch_operation":
             sketch_operation(s,req)
         elif op == "sketch_modify":
@@ -2500,7 +2509,7 @@ def call(request):
         transaction(lambda: doc.replace_feature(f))
     elif op == "begin_sketch":
         return begin_sketch(request)
-    elif op in ("sketch_draw","sketch_delete","sketch_construction","sketch_constraint","sketch_drag","sketch_dimension","sketch_modify","sketch_offer_dimension","sketch_dimension_pos","sketch_dimension_ref","sketch_operation","sketch_use_edge","sketch_use_intersect"):
+    elif op in ("sketch_draw","sketch_delete","sketch_construction","sketch_constraint","sketch_drag","sketch_dimension","sketch_modify","sketch_offer_dimension","sketch_dimension_pos","sketch_dimension_ref","sketch_operation","sketch_use_edge","sketch_use_intersect","sketch_import_dxf"):
         return sketch_edit(request)
     elif op in ("sketch_undo","sketch_redo"):
         source,target = ("undo","redo") if op=="sketch_undo" else ("redo","undo")
