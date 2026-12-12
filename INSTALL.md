@@ -1,9 +1,9 @@
 # Установка и обновление
 
-Образ v0.2.0 собран для Linux `amd64`. Для других платформ доступна сборка из исходников, приведённая ниже. Откройте <http://localhost:8086> после запуска. Для доступа через обратный прокси используйте HTTPS, чтобы браузер мог включить офлайн-кэш. `POLDEN_BIND` задаёт адрес привязки и по умолчанию равен `127.0.0.1`.
+Образ v0.3.0 собран для Linux `amd64`. Для других платформ доступна сборка из исходников, приведённая ниже. Откройте <http://localhost:8086> после запуска. Для доступа через обратный прокси используйте HTTPS, чтобы браузер мог включить офлайн-кэш. `POLDEN_BIND` задаёт адрес привязки и по умолчанию равен `127.0.0.1`.
 
 ```sh
-docker run --rm -p 127.0.0.1:8086:8080 ghcr.io/mirivlad/polden:v0.2.0
+docker run --rm -p 127.0.0.1:8086:8080 ghcr.io/mirivlad/polden:v0.3.0
 ```
 
 Для Compose используйте `docker compose -f webcad/compose.yaml up -d`. Задайте `POLDEN_IMAGE` с нужным тегом и выполните `docker compose -f webcad/compose.yaml up -d --pull always --wait` для обновления. При использовании образа, загруженного из архива, достаточно `up -d --wait`. Проверка состояния доступна на `/healthz`.
@@ -20,12 +20,12 @@ docker run --rm -p 127.0.0.1:8086:8080 ghcr.io/mirivlad/polden:v0.2.0
 
 Start the image with the Docker command above and open <http://localhost:8086>. The prebuilt image targets Linux `amd64`. Compose defaults to the loopback interface and accepts `POLDEN_BIND`, `POLDEN_PORT` and `POLDEN_IMAGE`. For a managed standalone container, `./update-web.sh` pulls the selected image, checks it, and rolls back on a failed start.
 
-Download `polden-linux-amd64.tar.gz` and `SHA256SUMS` from the [release](https://github.com/mirivlad/polden/releases/tag/v0.2.0) to install from a file. Then run:
+Download `polden-linux-amd64.tar.gz` and `SHA256SUMS` from the [release](https://github.com/mirivlad/polden/releases/tag/v0.3.0) to install from a file. Then run:
 
 ```sh
 sha256sum -c SHA256SUMS
 docker load -i polden-linux-amd64.tar.gz
-docker run --pull=never --rm -p 127.0.0.1:8086:8080 ghcr.io/mirivlad/polden:v0.2.0
+docker run --pull=never --rm -p 127.0.0.1:8086:8080 ghcr.io/mirivlad/polden:v0.3.0
 ```
 
 Build from a clean checkout / сборка из чистого клона:
@@ -33,7 +33,7 @@ Build from a clean checkout / сборка из чистого клона:
 ```sh
 git clone https://github.com/mirivlad/polden.git
 cd polden
-git checkout v0.2.0
+git checkout v0.3.0
 docker build -f webcad/Dockerfile -t polden:local .
 docker run --rm -p 127.0.0.1:8086:8080 polden:local
 ```
