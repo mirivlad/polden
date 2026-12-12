@@ -1440,7 +1440,7 @@ def finish_sketch():
     draft = None
 
 
-SOLID_KINDS=("extrude","revolve","fillet","chamfer","hole","thread","shell","draft","sweep","loft")
+SOLID_KINDS=("extrude","revolve","fillet","chamfer","hole","thread","shell","draft","sweep","loft","split","mirror")
 
 
 def solid_base(req):
@@ -1560,7 +1560,7 @@ def solid_catalog(state, *, thread=False, body_faces=False):
     return result
 
 
-def saved_solid_picks(state,p):
+def saved_solid_picks(state,p,kind):
     """Resolve saved native references against the model BEFORE the feature."""
     missing=[]
     def pick(ref,kind):
@@ -1641,7 +1641,7 @@ def saved_solid_picks(state,p):
     old_scope=p.get("scope") or []
     scope=[pid for pid in old_scope if pid in state.parts]
     missing.extend(["merge scope"]*(len(old_scope)-len(scope)))
-    return {"profiles":batch(region,"region",p.get("regions",[])),
+    result = {"profiles":batch(region,"region",p.get("regions",[])),
             "faces":batch(lambda r:pick(r,"face"),"face",p.get("faces",[])),
             "curves":batch(curve,"curve",p.get("curves",[])),
             "edges":batch(blend_edge,"edge",p.get("edges",[])),
@@ -1657,17 +1657,46 @@ def saved_solid_picks(state,p):
             "lock_dir":recover(axis_pick,"axis",p["lock_dir"]) if p.get("lock_dir") else None,
             "missing":missing}
 
+    if kind in ("split", "mirror"):
+        def existing(id_, choices):
+            if id_ not in choices:
+                raise ValueError("Missing reference")
+            return id_
+        result["parts"] = batch(lambda pid: existing(pid, state.parts), "part", p.get("parts") or [])
+        if kind == "mirror":
+            result["plane"] = recover(neutral, "plane", p["plane"]) if p.get("plane") else None
+            result["features"] = batch(lambda fid: existing(fid, state.history), "feature", p.get("features") or [])
+        else:
+            def tool(t):
+                k, ref = t["kind"], t["ref"]
+                if k == "plane":
+                    selected = neutral(ref)
+                elif k == "face":
+                    selected = {"kind": k, **pick(ref, "face")}
+                else:
+                    selected = curve(ref)
+                result = {"pick": selected, "both": t.get("both", True), "flip": t.get("flip", False)}
+                if k == "plane" and selected["kind"] == "face":
+                    result["as_plane"] = True
+                return result
+            result["tools"] = batch(tool, "split tool", F.split_tools(p))
+    return result
+
 
 def solid_context(req):
     state,index,f=solid_base(req)
-    kind=req.get("kind")
-    result={"catalog":solid_catalog(state, thread=kind=="thread", body_faces=kind in ("shell", "draft")),"variables":dict(state.vars),"variable_kinds":dict(state.var_kinds),"units":doc.units,
+    kind=f["type"] if f else req.get("kind")
+    result={"catalog":solid_catalog(state, thread=kind=="thread", body_faces=kind in ("shell", "draft", "split", "mirror")),"variables":dict(state.vars),"variable_kinds":dict(state.var_kinds),"units":doc.units,
             "defaults":F.default_params(kind,state) if kind in SOLID_KINDS else {}}
     if kind == "thread":
         result["thread_sizes"] = list(K.ISO_PITCH)
+    if kind == "mirror":
+        result["mirror_features"] = [fid for fid, (before, after) in state.history.items()
+                                     if any(pid not in before.parts or before.parts[pid].shape is not part.shape
+                                            for pid, part in after.parts.items())]
     if f:
         # Preserve the document, including the final history, while editing its earlier operation.
-        result.update(params=copy.deepcopy(f["params"]),picks=saved_solid_picks(state,f["params"]),
+        result.update(params=copy.deepcopy(f["params"]),picks=saved_solid_picks(state,f["params"],kind),
                       meshes=state_meshes(state,doc.hidden_parts),
                       sketch_regions={fid:sketch_regions_view(sr) for fid,sr in state.sketches.items()},sketch_curves=model_sketch_curves(state))
     return result
@@ -1710,7 +1739,7 @@ def build_solid(req,base=None):
     kind=req["kind"]
     if kind not in SOLID_KINDS:raise ValueError("Unsupported feature")
     state,index,old=base if base is not None else solid_base(req)
-    if old and not req.get("replace_missing") and saved_solid_picks(state,old["params"])["missing"]:
+    if old and not req.get("replace_missing") and saved_solid_picks(state,old["params"],kind)["missing"]:
         raise ValueError("Укажите замену утраченных ссылок перед применением")
     f=copy.deepcopy(old) if old else doc.make_feature(kind,state)
     p=f["params"]
@@ -1768,6 +1797,16 @@ def build_solid(req,base=None):
                 raise ValueError("Invalid profile edge origin")
             ref["from"]={"of":of,"ref":original,"n":int(n)}
         return ref
+    def plane_ref(pick):
+        target = target_ref(state, pick, "up_to_face")
+        ref = {"kind": "face", "face": target["ref"]} if target["kind"] == "face" else target["ref"]
+        F.resolve_plane(state, ref)
+        return ref
+    def selected_parts(key):
+        parts = list(dict.fromkeys(req.get(key, [])))
+        if any(pid not in state.parts for pid in parts):
+            raise ValueError("Выбранное тело больше недоступно")
+        return parts
     if kind == "hole":
         if old and not editable_web_hole(p):
             raise ValueError("Этот тип отверстия пока редактируется только в FreeShape / Edit these hole parameters in FreeShape")
@@ -1829,10 +1868,48 @@ def build_solid(req,base=None):
         if kind == "shell":
             p.update(thickness=val("value", 2, 1e-8), outward=bool(req.get("outward")))
         else:
-            target = target_ref(state, req.get("neutral"), "up_to_face")
-            neutral = {"kind": "face", "face": target["ref"]} if target["kind"] == "face" else target["ref"]
-            F.resolve_plane(state, neutral)
-            p.update(neutral=neutral, angle=val("value", 3, angle=True), flip=bool(req.get("flip")))
+            p.update(neutral=plane_ref(req.get("neutral")), angle=val("value", 3, angle=True),
+                     flip=bool(req.get("flip")))
+    elif kind == "split":
+        parts = selected_parts("parts")
+        if not parts or any(not K.solids(state.parts[pid].shape) for pid in parts):
+            raise ValueError("Выберите твёрдые тела для разбиения")
+        tools = []
+        for tool in req.get("tools", []):
+            pick = tool["pick"]
+            if pick["kind"] == "plane" or pick["kind"] == "face" and tool.get("as_plane"):
+                k, ref = "plane", plane_ref(pick)
+            elif pick["kind"] == "face":
+                k, ref = "face", ref_for_pick(state, pick, "face")
+            elif pick["kind"] == "sketch_chain":
+                k, ref = "path", curve_ref(pick)
+            else:
+                raise ValueError("Для разбиения выберите плоскость, грань или кривую эскиза")
+            if any(item["kind"] == k and item["ref"] == ref for item in tools):
+                raise ValueError("Один инструмент разбиения можно выбрать только один раз")
+            tools.append({"kind": k, "ref": ref, "both": bool(tool.get("both", True)), "flip": bool(tool.get("flip"))})
+        if not tools:
+            raise ValueError("Выберите инструмент разбиения")
+        p.update(parts=parts, tools=tools)
+        p.pop("plane", None)
+        p.pop("keep", None)
+    elif kind == "mirror":
+        mode = choice("mirror_type", ("parts", "faces", "features"), "parts")
+        p.update(type=mode, plane=plane_ref(req.get("plane")), parts=[], faces=[], features=[], scope=[])
+        if mode == "parts":
+            p["parts"] = selected_parts("parts")
+            if not p["parts"] or any(not K.solids(state.parts[pid].shape) for pid in p["parts"]):
+                raise ValueError("Выберите твёрдые тела для отражения")
+            p["op"] = choice("operation", ("new", "add", "remove", "intersect"), "new")
+            p["scope"] = selected_parts("scope") if p["op"] != "new" else []
+        elif mode == "faces":
+            p["faces"] = [ref_for_pick(state, pick, "face") for pick in req.get("faces", [])]
+            if not p["faces"]:
+                raise ValueError("Выберите грани для отражения")
+        else:
+            p["features"] = list(dict.fromkeys(req.get("features", [])))
+            if not p["features"] or any(fid not in state.history for fid in p["features"]):
+                raise ValueError("Выберите предшествующие операции для отражения")
     elif kind in ("sweep", "loft"):
         creation = choice("creation", ("solid", "surface", "thin"), "solid")
         scope = list(dict.fromkeys(req.get("scope", [])))
@@ -1983,6 +2060,27 @@ def solid_manipulators(state,f):
     p=F.prepare(f,state)["params"];kind=f["type"];out=[]
     def arrow(key,o,d,v,**kw):
         out.append({"key":key,"origin":list(map(float,o)),"dir":list(map(float,d)),"value":float(v),**kw})
+    if kind == "split":
+        tools = F.split_tools(p)
+        if all(tool.get("both", True) for tool in tools):
+            return out
+        bounds = [K.bbox(state.parts[pid].shape) for pid in p["parts"]]
+        low, high = np.min([low for low, _ in bounds], axis=0), np.max([high for _, high in bounds], axis=0)
+        centre = (low + high) / 2
+        diagonal = float(np.linalg.norm(high - low))
+        for index, tool in enumerate(tools):
+            if tool.get("both", True):
+                continue
+            try:
+                cutter = F.split_tool_shape(state, tool, centre, diagonal * 2 + 10)
+                normal = K._tool_normal_at(centre, cutter)
+            except (K.KernelError, RuntimeError):
+                continue
+            if normal is not None:
+                _, origin, direction = normal
+                arrow("split", origin, -direction if tool.get("flip") else direction,
+                      max(diagonal * .25, 1), drag=False, label=f"Сторона {index + 1}", split_index=index)
+        return out
     try:
         if kind in ("extrude","revolve"):
             profs=F._profiles(state,p)

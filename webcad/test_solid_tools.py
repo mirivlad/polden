@@ -263,6 +263,81 @@ class SolidTools(unittest.TestCase):
             self.op("loft", **{**edit, "sections": selected[:1]})
         self.assertEqual(b.doc.to_json(), before)
 
+    def test_split_edits_cutters_and_the_side_of_each_cut(self):
+        b.call({"op": "demo"})
+        pid = next(iter(b.doc.state.parts))
+        def datum(name, offset):
+            b.call({"op": "datum_plane", "base": {"k": "plane", "ref": {"kind": "std", "name": name}},
+                    "offset": offset})
+            return {"kind": "plane", "id": b.doc.features[-1]["id"]}
+        top, right, replacement = datum("Top", 5), datum("Right", 20), datum("Right", 10)
+        tools = [{"pick": pick, "both": True, "flip": False} for pick in (top, right)]
+        preview = self.preview("split", parts=[pid], tools=tools)
+        self.assertAlmostEqual(preview["volume"], 12000)
+        self.assertEqual(len(preview["meshes"]), 4)
+        self.op("split", parts=[pid], tools=tools)
+        fid = b.doc.features[-1]["id"]
+        self.assertEqual(len(b.doc.state.parts), 4)
+        edited = [{"pick": top, "both": False, "flip": False}, {"pick": replacement, "both": False, "flip": True}]
+        preview = self.preview("split", id=fid, parts=[pid], tools=edited)
+        self.assertAlmostEqual(preview["volume"], 1500)
+        self.assertEqual([arrow["split_index"] for arrow in preview["manipulators"]], [0, 1])
+        self.assertAlmostEqual(self.op("split", id=fid, parts=[pid], tools=edited)["volume"], 1500)
+        ctx = b.call({"op": "solid_context", "kind": "split", "id": fid})
+        self.assertEqual(ctx["picks"]["parts"], [pid])
+        self.assertEqual(ctx["picks"]["tools"], edited)
+        self.assertAlmostEqual(b.call({"op": "open", "content": b.doc.to_json()})["volume"], 1500)
+        prev = b.doc.to_json()
+        with self.assertRaisesRegex(ValueError, "don't cut through"):
+            self.op("split", id=fid, parts=[pid], tools=[{"pick": {"kind": "plane", "name": "Top"}}])
+        self.assertEqual(b.doc.to_json(), prev)
+
+    def test_mirror_bodies_edits_plane_and_merge_scope(self):
+        b.call({"op": "demo"})
+        pid = next(iter(b.doc.state.parts))
+        b.call({"op": "datum_plane", "base": {"k": "plane", "ref": {"kind": "std", "name": "Right"}},
+                "offset": 10})
+        offset = b.doc.features[-1]["id"]
+        args = {"parts": [pid], "plane": {"kind": "plane", "name": "Right"}}
+        self.assertAlmostEqual(self.preview("mirror", **args)["volume"], 24000)
+        self.assertAlmostEqual(self.op("mirror", **args)["volume"], 24000)
+        fid = b.doc.features[-1]["id"]
+        mirror = next(part for part in b.doc.state.parts.values() if part.id != pid)
+        self.assertAlmostEqual(K.mass_props(mirror.shape)["centroid"][0], -20)
+        edit = dict(id=fid, parts=[pid], plane={"kind": "plane", "id": offset}, operation="remove", scope=[pid])
+        self.assertAlmostEqual(self.preview("mirror", **edit)["volume"], 6000)
+        self.assertAlmostEqual(self.op("mirror", **edit)["volume"], 6000)
+        ctx = b.call({"op": "solid_context", "kind": "mirror", "id": fid})
+        self.assertEqual(ctx["picks"]["plane"], edit["plane"])
+        self.assertEqual(ctx["picks"]["scope"], [pid])
+        self.assertAlmostEqual(b.call({"op": "undo"})["volume"], 24000)
+        self.assertAlmostEqual(b.call({"op": "redo"})["volume"], 6000)
+        self.assertAlmostEqual(b.call({"op": "open", "content": b.doc.to_json()})["volume"], 6000)
+
+    def test_mirror_features_and_faces_reuse_the_boss_geometry(self):
+        profile, _ = self.sketch("rect", [(-20, -10), (20, 10)])
+        self.op("extrude", sketch=profile, regions=[0], value=5)
+        b.call({"op": "datum_plane", "base": {"k": "plane", "ref": {"kind": "std", "name": "Top"}}, "offset": 5})
+        b.call({"op": "begin_sketch", "datum": b.doc.features[-1]["id"]})
+        b.call({"op": "sketch_draw", "tool": "circle", "points": [{"uv": [8, 0]}, {"uv": [10, 0]}]})
+        b.call({"op": "sketch_finish"})
+        boss = self.op("extrude", sketch=b.doc.features[-1]["id"], regions=[0], value=6, operation="add")
+        boss_id = boss["features"][-1]["id"]
+        ctx = b.call({"op": "solid_context", "kind": "mirror"})
+        self.assertIn(boss_id, ctx["mirror_features"])
+        plane = {"kind": "plane", "name": "Right"}
+        expect = 4000 + 2 * math.pi * 4 * 6
+        self.assertAlmostEqual(self.preview("mirror", mirror_type="features", features=[boss_id], plane=plane)["volume"], expect)
+        self.assertAlmostEqual(self.op("mirror", mirror_type="features", features=[boss_id], plane=plane)["volume"], expect)
+        b.call({"op": "undo"})
+        pid, part = next(iter(b.doc.state.parts.items()))
+        face_indices = [i for i, face in enumerate(K.faces(part.shape))
+                        if (info := K.face_info(face))["c"][2] > 5.01 and info["area"] < 120]
+        self.assertEqual(len(face_indices), 2)
+        refs = [{"part": pid, "index": i} for i in face_indices]
+        self.assertAlmostEqual(self.op("mirror", mirror_type="faces", faces=refs, plane=plane)["volume"], expect)
+        self.assertEqual(len(b.doc.state.parts), 1)
+
     def test_external_thread_preview_edit_and_history(self):
         profile, _ = self.sketch("circle", [(0, 0), (3, 0)])
         unthreaded = self.op("extrude", sketch=profile, regions=[0], value=4)["volume"]
