@@ -209,6 +209,60 @@ class SolidTools(unittest.TestCase):
             self.preview("draft", **{**replacement, "faces": [{"part": pid, "index": bottom}]})
         self.assertEqual((b.doc.to_json(), b.doc._undo), baseline)
 
+    def test_sweep_replaces_trajectory_and_preserves_history(self):
+        profile, _ = self.sketch("rect", [(-1, -1), (1, 1)])
+        paths = [self.sketch("line", [(0, 0), (0, height)], plane="Front")[0] for height in (20, 30)]
+        refs = [{"kind": "sketch_chain", "sketch": sketch,
+                 "entity": next(iter(b.doc.state.sketches[sketch].sketch.entities))} for sketch in paths]
+        sections = [{"kind": "region", "sketch": profile, "index": 0}]
+        self.assertAlmostEqual(self.preview("sweep", sections=sections, path=refs[:1])["volume"], 80)
+        self.assertAlmostEqual(self.op("sweep", sections=sections, path=refs[:1])["volume"], 80)
+        fid = b.doc.features[-1]["id"]
+        direction = {"kind": "std", "name": "Y"}
+        edit = dict(id=fid, sections=sections, path=refs[1:], control="lock_direction", lock_dir=direction)
+        self.assertAlmostEqual(self.preview("sweep", **edit)["volume"], 120)
+        self.assertAlmostEqual(self.op("sweep", **edit)["volume"], 120)
+        ctx = b.call({"op": "solid_context", "kind": "sweep", "id": fid})
+        self.assertEqual(ctx["picks"]["path"], refs[1:])
+        self.assertEqual(ctx["picks"]["lock_dir"], direction)
+        self.assertFalse(ctx["picks"]["missing"])
+        self.assertAlmostEqual(b.call({"op": "undo"})["volume"], 80)
+        self.assertAlmostEqual(b.call({"op": "redo"})["volume"], 120)
+        self.assertAlmostEqual(b.call({"op": "open", "content": b.doc.to_json()})["volume"], 120)
+        before = b.doc.to_json()
+        with self.assertRaisesRegex(ValueError, "Выберите траекторию"):
+            self.op("sweep", **{**edit, "path": []})
+        self.assertEqual(b.doc.to_json(), before)
+
+    def test_loft_order_and_replacement_use_native_sections(self):
+        first, _ = self.sketch("rect", [(-5, -5), (5, 5)])
+        sections = [{"kind": "region", "sketch": first, "index": 0}]
+        for offset, half in ((12, 3), (20, 4)):
+            b.call({"op": "datum_plane", "base": {"k": "plane", "ref": {"kind": "std", "name": "Top"}},
+                    "offset": offset})
+            b.call({"op": "begin_sketch", "datum": b.doc.features[-1]["id"]})
+            b.call({"op": "sketch_draw", "tool": "rect", "points": [{"uv": [-half, -half]}, {"uv": [half, half]}]})
+            b.call({"op": "sketch_finish"})
+            sections.append({"kind": "region", "sketch": b.doc.features[-1]["id"], "index": 0})
+        full = (100 + 60 + 36) * 12 / 3 + (36 + 48 + 64) * 8 / 3
+        self.assertAlmostEqual(self.preview("loft", sections=sections, ruled=True)["volume"], full)
+        self.assertAlmostEqual(self.op("loft", sections=sections, ruled=True)["volume"], full)
+        fid = b.doc.features[-1]["id"]
+        selected = [sections[2], sections[0]]
+        shortened = (64 + 80 + 100) * 20 / 3
+        edit = dict(id=fid, sections=selected, ruled=True)
+        self.assertAlmostEqual(self.preview("loft", **edit)["volume"], shortened)
+        self.assertAlmostEqual(self.op("loft", **edit)["volume"], shortened)
+        self.assertAlmostEqual(b.call({"op": "open", "content": b.doc.to_json()})["volume"], shortened)
+        ctx = b.call({"op": "solid_context", "kind": "loft", "id": fid})
+        self.assertEqual(ctx["picks"]["sections"], selected)
+        self.assertTrue(ctx["params"]["ruled"])
+        self.assertTrue(K.is_valid(next(iter(b.doc.state.parts.values())).shape))
+        before = b.doc.to_json()
+        with self.assertRaisesRegex(ValueError, "минимум два"):
+            self.op("loft", **{**edit, "sections": selected[:1]})
+        self.assertEqual(b.doc.to_json(), before)
+
     def test_external_thread_preview_edit_and_history(self):
         profile, _ = self.sketch("circle", [(0, 0), (3, 0)])
         unthreaded = self.op("extrude", sketch=profile, regions=[0], value=4)["volume"]
