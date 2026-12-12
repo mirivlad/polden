@@ -338,6 +338,71 @@ class SolidTools(unittest.TestCase):
         self.assertAlmostEqual(self.op("mirror", mirror_type="faces", faces=refs, plane=plane)["volume"], expect)
         self.assertEqual(len(b.doc.state.parts), 1)
 
+    def test_linear_grid_edits_direction_spacing_and_dimensionless_counts(self):
+        b.call({"op": "demo"})
+        b.call({"op": "units", "unit": "cm"})
+        pid = next(iter(b.doc.state.parts))
+        x = {"kind": "std", "name": "X"}
+        y = {"kind": "std", "name": "Y"}
+        grid = dict(parts=[pid], axis=x, count="#copies", spacing="6", second=True, axis2=y, count2="2", spacing2="5",
+                    new_variables=[{"name": "copies", "kind": "number", "expr": "2"}])
+        self.assertAlmostEqual(self.preview("linear_pattern", **grid)["volume"], 48000)
+        self.assertAlmostEqual(self.op("linear_pattern", **grid)["volume"], 48000)
+        fid = b.doc.features[-1]["id"]
+        centres = sorted(tuple(round(c) for c in K.mass_props(p.shape)["centroid"][:2]) for p in b.doc.state.parts.values())
+        self.assertEqual(centres, [(20, 15), (20, 65), (80, 15), (80, 65)])
+        ctx = b.call({"op": "solid_context", "kind": "linear_pattern", "id": fid})
+        self.assertEqual((ctx["picks"]["direction"], ctx["picks"]["direction2"]), (x, y))
+        self.assertEqual((ctx["params"]["count"], ctx["params"]["spacing"]), ("#copies", 60))
+        self.assertEqual(b.doc.state.vars["copies"], 2)
+        self.assertEqual(b.doc.state.var_kinds["copies"], "number")
+        edit = dict(id=fid, parts=[pid], axis=y, count="3", spacing="-4")
+        self.assertAlmostEqual(self.preview("linear_pattern", **edit)["volume"], 36000)
+        self.assertAlmostEqual(self.op("linear_pattern", **edit)["volume"], 36000)
+        self.assertAlmostEqual(b.call({"op": "open", "content": b.doc.to_json()})["volume"], 36000)
+        self.assertEqual(sorted(round(K.mass_props(p.shape)["centroid"][1]) for p in b.doc.state.parts.values()), [-65, -25, 15])
+        prev = b.doc.to_json()
+        with self.assertRaisesRegex(ValueError, "должно быть целым"):
+            self.op("linear_pattern", **{**edit, "count": "2.5"})
+        self.assertEqual(b.doc.to_json(), prev)
+
+    def test_circular_pattern_edits_angle_and_axis(self):
+        b.call({"op": "demo"})
+        pid = next(iter(b.doc.state.parts))
+        z = {"kind": "std", "name": "Z"}
+        self.assertAlmostEqual(self.op("circular_pattern", parts=[pid], axis=z, count=4)["volume"], 48000)
+        fid = b.doc.features[-1]["id"]
+        y = {"kind": "std", "name": "Y"}
+        edits = dict(id=fid, parts=[pid], axis=y, count="3", pattern_angle="90 deg")
+        self.assertAlmostEqual(self.preview("circular_pattern", **edits)["volume"], 36000)
+        self.assertAlmostEqual(self.op("circular_pattern", **edits)["volume"], 36000)
+        ctx = b.call({"op": "solid_context", "kind": "circular_pattern", "id": fid})
+        self.assertEqual(ctx["picks"]["axis"], y)
+        self.assertEqual(ctx["params"]["angle"], 90)
+        end = next(part for part in b.doc.state.parts.values() if abs(K.mass_props(part.shape)["centroid"][2] + 20) < .001)
+        self.assertAlmostEqual(K.mass_props(end.shape)["centroid"][0], 5)
+
+    def test_move_edits_xyz_rotation_vertex_links_and_scale_copy(self):
+        b.call({"op": "demo"})
+        pid, original = next(iter(b.doc.state.parts.items()))
+        vertices = K.vertex_points(original.shape)
+        zero = next(i for i, point in enumerate(vertices) if all(abs(a) < .001 for a in point))
+        top = next(i for i, point in enumerate(vertices) if all(abs(a - want) < .001 for a, want in zip(point, (0, 0, 10))))
+        a, c = ({"kind": "vertex", "part": pid, "index": i} for i in (zero, top))
+        self.assertAlmostEqual(self.op("move", parts=[pid], dx=10, dy=-3, dz=2, rotation=90, axis="Z")["volume"], 12000)
+        self.assertEqual(tuple(round(x) for x in K.mass_props(b.doc.state.parts[pid].shape)["centroid"]), (-5, 17, 7))
+        fid = b.doc.features[-1]["id"]
+        edit = dict(id=fid, parts=[pid], move_type="points", from_point=a, to_point=c)
+        self.assertAlmostEqual(self.preview("move", **edit)["volume"], 12000)
+        self.op("move", **edit)
+        ctx = b.call({"op": "solid_context", "kind": "move", "id": fid})
+        self.assertEqual((ctx["picks"]["from_point"], ctx["picks"]["to_point"]), (a, c))
+        self.assertAlmostEqual(K.bbox(b.doc.state.parts[pid].shape)[1][2], 20, places=5)
+        self.assertAlmostEqual(self.op("move", id=fid, parts=[pid], move_type="scale", scale="2", about=a, copy=True)["volume"], 108000)
+        self.assertAlmostEqual(b.call({"op": "open", "content": b.doc.to_json()})["volume"], 108000)
+        self.assertEqual(len(b.doc.state.parts), 2)
+        self.assertAlmostEqual(K.volume(b.doc.state.parts[pid].shape), 12000)
+
     def test_external_thread_preview_edit_and_history(self):
         profile, _ = self.sketch("circle", [(0, 0), (3, 0)])
         unthreaded = self.op("extrude", sketch=profile, regions=[0], value=4)["volume"]
