@@ -890,6 +890,9 @@ class Document:
         shapes = [p.shape for p in parts]
         if str(path).lower().endswith((".stl",)):
             K.export_stl(shapes, path, *(stl or K.STL_RESOLUTIONS["medium"]))
+        elif str(path).lower().endswith(".3mf"):
+            from .export_3mf import write
+            write(path, parts)
         elif str(path).lower().endswith((".brep", ".brp")):
             K.export_brep(shapes, path)
         else:
