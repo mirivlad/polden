@@ -23,6 +23,7 @@ doc = None
 draft = None
 solid_preview_pick_state = None
 TEXT_INPUT_LIMIT = 32767
+STEP_UPLOAD_PATH = pathlib.Path("/tmp/polden-import.step")
 
 
 def demo():
@@ -2403,6 +2404,32 @@ def fixed_variable_feature(request):
     return f, state
 
 
+def import_step_file(filename, path=STEP_UPLOAD_PATH):
+    if not isinstance(filename, str):
+        raise ValueError("Выберите файл STEP")
+    name = pathlib.PurePosixPath(filename.replace("\\", "/")).name
+    if not name or not name.lower().endswith((".step", ".stp")):
+        raise ValueError("Выберите файл .step или .stp")
+    try:
+        items = K.import_step_with_colors(path)
+    except Exception:
+        try:
+            items = [(shape, None, None, {}) for shape in K.import_step(path)]
+        except (K.KernelError, RuntimeError, OSError) as error:
+            raise ValueError("Не удалось прочитать STEP") from error
+    if not items or any(shape.IsNull() or not (K.faces(shape) or K.edges(shape)) for shape, *_ in items):
+        raise ValueError("В STEP нет геометрии, которую можно добавить в модель")
+    brep, meta = K.pack_import(items)
+    K.remember_step(K.saved_import_key(brep), items)
+
+    def commit():
+        feature = doc.make_feature("import")
+        feature["name"] = "Импорт " + name[:120]
+        feature["params"] = {"filename": name, "brep": brep, "meta": meta}
+        doc.add_feature(feature)
+    transaction(commit)
+
+
 def call(request):
     global doc, draft
     start = time.perf_counter()
@@ -2418,6 +2445,8 @@ def call(request):
         draft = None
     elif doc is None:
         raise ValueError("Open or create a document first")
+    elif op == "import_step":
+        import_step_file(request.get("filename"))
     elif op == "measure":
         return measure_selection(request.get("picks"))
     elif op == "feature_faces":

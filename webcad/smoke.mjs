@@ -1057,6 +1057,37 @@ try {
   console.log("PASS body patterns and Transform validation, cancel, grid, edited axes and parameters, reload and STEP");
  }
 
+ // Import STEP in the workbench, including units embedded in the source file.
+ {
+  await menuCommand("demo");await volume(12000);
+  const download=page.waitForEvent("download",{timeout:90000});await menuCommand("step");
+  const step=await fs.readFile(await (await download).path(),"utf8");
+  assert.match(step,/SI_UNIT\(\.MILLI\.,\.METRE\.\)/);
+  const centimeters=step.replace("SI_UNIT(.MILLI.,.METRE.)","SI_UNIT(.CENTI.,.METRE.)");
+  const load=(name,text)=>page.locator("#step-file").setInputFiles({name,mimeType:"application/step",buffer:Buffer.from(text)});
+  await menuCommand("new");await volume(0);
+  await page.locator("#units").selectOption("cm");
+  const picker=page.waitForEvent("filechooser");await menuCommand("import-step");
+  await (await picker).setFiles({name:"centimeters.STP",mimeType:"application/step",buffer:Buffer.from(centimeters)});
+  await volume(12000000,.1);
+  const feature=page.locator("#features button").filter({hasText:"Импорт centimeters.STP"});
+  await feature.waitFor();
+  await page.locator("#undo").click();await volume(0);await page.locator("#redo").click();await volume(12000000,.1);
+  const imported=await save(),stored=JSON.parse(imported).features.at(-1);
+  assert.equal(stored.type,"import");assert(stored.params.brep);assert.equal(stored.params.data,undefined);
+  await open(imported);await volume(12000000,.1);assert.equal(await page.locator("#units").inputValue(),"cm");
+  await page.locator("#mirror").click();await page.locator("#solid-dialog").waitFor({state:"visible"});
+  await page.locator("#parts button").first().click();
+  await page.waitForFunction(()=>Math.abs(Number(document.body.dataset.previewVolume)-24000000)<.1&&
+   !document.querySelector("#solid-apply").disabled);
+  await page.locator("#solid-apply").click();await volume(24000000,.1);
+  const mirrored=await save();
+  await load("broken.step","This is not STEP");await page.locator("#errors").waitFor({state:"visible"});
+  assert.match(await page.locator("#errors").textContent(),/Не удалось прочитать STEP/);
+  assert.deepEqual(JSON.parse(await save()).features,JSON.parse(mirrored).features);
+  console.log("PASS STEP source units, undo/redo, BREP roundtrip, modeling and invalid file rollback");
+ }
+
  // Interaction parity: box selection, live native drag and dimensions with expressions.
  await menuCommand("new");await volume(0);
  await beginSketch();
