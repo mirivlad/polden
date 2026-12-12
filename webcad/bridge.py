@@ -2507,6 +2507,12 @@ def call(request):
         import_step_file(request.get("filename"))
     elif op == "import_stl":
         import_stl_file(request.get("filename"))
+    elif op == "print_check":
+        from freeshape.print_check import check
+        visible = [part for pid, part in doc.state.parts.items() if pid not in doc.hidden_parts]
+        if not visible:
+            raise ValueError("Покажите детали, которые нужно проверить")
+        return check(visible)
     elif op == "measure":
         return measure_selection(request.get("picks"))
     elif op == "feature_faces":

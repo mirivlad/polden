@@ -37,7 +37,7 @@ def _manifold(triangles):
     return np.all(counts == 2) and not np.any(balance)
 
 
-def _mesh(shape, is_solid, label):
+def mesh_for_3mf(shape, is_solid, label):
     deflection, degrees = K.STL_RESOLUTIONS["medium"]
     mesh = K.tessellate(shape, deflection, math.radians(degrees))
     if not np.isfinite(mesh.verts).all():
@@ -87,7 +87,7 @@ def write(path, parts):
                 emit(f'<base name={_name(label)} displaycolor="#{rgb}"/>\n')
             emit('</basematerials>\n')
             for index, (label, _, shape, is_solid) in enumerate(objects, 2):
-                vertices, triangles = _mesh(shape, is_solid, label)
+                vertices, triangles = mesh_for_3mf(shape, is_solid, label)
                 kind = 'model' if is_solid else 'surface'
                 emit(f'<object id="{index}" type="{kind}" name={_name(label)} pid="1" pindex="{index - 2}">\n')
                 emit('<mesh><vertices>\n')

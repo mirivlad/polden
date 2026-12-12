@@ -1103,6 +1103,7 @@ function filterTree(){
 function selectedFeature(){return current?.features.find(x=>x.id===selected);}
 function selectFeature(){const f=selectedFeature();$("feature-actions").hidden=!f;$("edit-sketch").hidden=f?.type!=="sketch";$("edit-plane").hidden=f?.plane_type!=="offset";$("edit-hole").hidden=!f?.editable_hole;$("edit-solid").hidden=!Object.hasOwn(solidTitles,f?.type);$("suppress").textContent=f?.suppressed?"Восстановить":"Подавить";$("edit").hidden=sketchEditor.active||!(f?.type==="extrude"&&typeof f.depth==="number"&&(f.params?.end||"blind")==="blind")||!!solidKind||editingVariable();if(!$("edit").hidden){const factor=unitFactor(current.units);$("depth").value=Number((f.depth/factor).toFixed(8));$("depth").min=.001/factor;$("quick-depth-label").textContent="Глубина, "+displayUnit(current.units);}drawRegions();updateFeatureHighlight();buttons();}
 function buttons(){const active=sketchEditor?.active;
+ $("print-check").disabled=!canEditModel()||!current?.meshes.length;
  for(const id of ["new","demo","open","import-step","import-stl","projects-menu","import-font","save","step","stl","export-3mf","rebuild","variable","datum-plane","hole","measure","fit","apply","sketch","extrude","revolve","fillet","chamfer","thread","shell","draft","sweep","loft","split","mirror","linear_pattern","circular_pattern","move","spur_gear","standard_part","undo","redo"]){
   const needsDoc=!["new","demo","open"].includes(id);
   $(id).disabled=!ready||busy||!!active||((choosingSketchPlane()||editingVariable())&&["variable","datum-plane","hole","measure","sketch","extrude","revolve","fillet","chamfer","thread","shell","draft","sweep","loft","split","mirror","linear_pattern","circular_pattern","move","spur_gear","standard_part"].includes(id))||(needsDoc&&!current)||(id==="measure"&&!current?.parts.length)||(id==="undo"&&!current?.undo)||(id==="redo"&&!current?.redo)||(["fillet","chamfer","thread","shell","draft","split","mirror","linear_pattern","circular_pattern","move","step","stl","export-3mf"].includes(id)&&!current?.meshes.length)||(["extrude","revolve","sweep","loft"].includes(id)&&!current?.features.some(f=>f.type==="sketch")&&!current?.meshes.length);
@@ -2323,6 +2324,27 @@ window.addEventListener("keydown",e=>{
 });
 $("offline").onclick=async()=>{if(!("serviceWorker" in navigator)){error("Офлайн-кэш требует HTTPS или localhost");return;}try{status("Подготовка офлайн-кэша…");const registration=await navigator.serviceWorker.register("./sw.js");await navigator.serviceWorker.ready;if(!navigator.serviceWorker.controller){await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error("Офлайн-кэш не активировался")),240000);navigator.serviceWorker.addEventListener("controllerchange",()=>{clearTimeout(timer);resolve();},{once:true});});}status("Офлайн-кэш готов");document.body.dataset.offline="ready";}catch(e){error(e);}};
 function canEditModel(){return ready&&current&&!busy&&!sketchEditor.active&&!solidKind&&!choosingSketchPlane()&&!editingVariable();}
+$("print-check").onclick=async()=>{
+ if(!canEditModel())return;
+ const dialog=$("print-check-dialog"),summary=$("print-check-status"),parts=$("print-check-parts"),contacts=$("print-check-overlaps");
+ const messages={invalid:"Некорректная геометрия",dimensions:"Не удалось вычислить размеры",open:"Открытая поверхность или кривая",mesh:"Не удалось получить замкнутую сетку 3MF"};
+ const unit=displayUnit(current.units),factor=unitFactor(current.units);
+ const format=value=>value.toLocaleString("ru-RU",{maximumFractionDigits:4});
+ const row=(target,text)=>{const li=document.createElement("li");li.textContent=text;target.append(li);};
+ parts.replaceChildren();contacts.replaceChildren();summary.textContent="Проверка геометрии…";dialog.showModal();
+ try{
+  const report=await request("print_check");
+  const defects=report.parts.reduce((n,part)=>n+part.defects.length,0)+report.overlaps.length;
+  summary.textContent=defects?"Обнаружены проблемы геометрии.":report.unchecked.length?"Часть пересечений не удалось проверить.":"Проверенные тела замкнуты, пересечений нет.";
+  for(const part of report.parts){
+   const dims=part.dimensions?` · ${part.dimensions.map(value=>format(value/factor)).join(" × ")} ${unit}`:"";
+   const defects=part.defects.length?" · "+part.defects.map(key=>messages[key]).join(", "):"";
+   row(parts,part.name+dims+defects);
+  }
+  for(const pair of report.overlaps)row(contacts,`Пересечение ${pair.parts.join(" и ")} · ${format(pair.volume/factor**3)} ${unit}³`);
+  for(const pair of report.unchecked)row(contacts,`Не удалось проверить пересечение ${pair.join(" и ")}`);
+ }catch(err){summary.textContent=err.message;}
+};
 drafts=setupDrafts({
  capture:async()=> (await call("save")).file,
  openModel:async record=>{
