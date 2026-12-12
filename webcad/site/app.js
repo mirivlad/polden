@@ -118,6 +118,15 @@ function resize(){
 }
 new ResizeObserver(resize).observe($("view"));
 function fit(){if(!controls)return;const box=new THREE.Box3().setFromObject(previewGroup.children.length?previewGroup:group);if(!previewGroup.children.length||profileMode())box.expandByObject(regionGroup);if(box.isEmpty())return;const c=box.getCenter(new THREE.Vector3()),size=box.getSize(new THREE.Vector3()).length(),direction=camera.position.clone().sub(controls.target).normalize();span=Math.max(size*1.45,1);camera.zoom=1;controls.target.copy(c);camera.position.copy(c).addScaledVector(direction,Math.max(size*2,10));resize();controls.update();invalidate();}
+function centerModelOrbit(){
+ const bounds=new THREE.Box3().setFromObject(group);
+ if(!controls||bounds.isEmpty())return;
+ const offset=camera.position.clone().sub(controls.target);
+ bounds.getCenter(controls.target);
+ camera.position.copy(controls.target).add(offset);
+ camera.up.set(0,0,1);
+ controls.update();invalidate();
+}
 function setViewDirection(direction,up){
  if(!controls)return;
  const pole=Math.abs(direction.z)===1;
@@ -257,8 +266,11 @@ function regionSketch(){
 }
 function drawRegions(){
  dispose(regionGroup);const fid=regionSketch(),regions=current?.sketch_regions?.[fid]||[];
- const visibleSketches=profileMode()?Object.keys(current?.sketch_regions||{}).filter(sketch=>
-  sketch===fid||solidProfiles.get(sketch)?.length||fid&&!current.hidden_sketches?.includes(sketch)):(fid?[fid]:[]);
+ const sketches=Object.keys(current?.sketch_regions||{});
+ const hidden=current?.hidden_sketches||[];
+ const visibleSketches=profileMode()?sketches.filter(sketch=>
+  sketch===fid||solidProfiles.get(sketch)?.length||fid&&!hidden.includes(sketch)):
+  sketchEditor.active?[]:sketches.filter(sketch=>!hidden.includes(sketch));
  for(const sketch of visibleSketches)for(const [i,r] of (current.sketch_regions[sketch]||[]).entries()){
   const g=lineGeometry(r.vertices.flat());g.setIndex(r.triangles.flat());
   const active=profileMode()&&(solidProfiles.get(sketch)||[]).includes(i);
@@ -268,7 +280,13 @@ function drawRegions(){
   if(lines.length){const edge=new THREE.LineSegments(lineGeometry(lines),new THREE.LineBasicMaterial({color:active?0xf8cf80:0x1f6bd9,depthTest:!active}));edge.renderOrder=5;regionGroup.add(edge);}
  }
  if(profileMode()&&solidContext){for(const [sketch,s] of Object.entries(solidContext.catalog.sketches)){if(!visibleSketches.includes(sketch)&&$("solid-pick").value!=="axis"&&!vals("solid-curves").some(r=>r.sketch===sketch)&&val("solid-axis")?.sketch!==sketch)continue;for(const c of s.curves){const lines=[];for(const path of c.paths)segments(path.flat(),lines);if(!lines.length)continue;const selectedCurve=vals("solid-curves").some(r=>r.sketch===sketch&&(r.only?r.only.includes(c.id):r.entity===c.id||s.curves.find(x=>x.id===r.entity)?.chain?.includes(c.id))),axis=val("solid-axis"),active=selectedCurve||(axis?.sketch===sketch&&axis.line===c.id);const l=new THREE.LineSegments(lineGeometry(lines),new THREE.LineBasicMaterial({color:active?0xf8cf80:c.construction?0x738094:0x1f6bd9,depthTest:false}));l.renderOrder=6;regionGroup.add(l);}}}
- if(!profileMode()&&fid){for(const c of current?.sketch_curves?.[fid]||[]){const lines=[];for(const path of c.paths)segments(path.flat(),lines);if(!lines.length)continue;const active=sketchCurvePicks.some(r=>r.sketch===fid&&r.entity===c.id);const l=new THREE.LineSegments(lineGeometry(lines),new THREE.LineBasicMaterial({color:active?0xf8cf80:c.construction?0x738094:0x1f6bd9,depthTest:false}));l.renderOrder=6;regionGroup.add(l);}}
+ if(!profileMode())for(const sketch of visibleSketches)for(const c of current.sketch_curves?.[sketch]||[]){
+  const lines=[];for(const path of c.paths)segments(path.flat(),lines);if(!lines.length)continue;
+  const active=sketchCurvePicks.some(r=>r.sketch===sketch&&r.entity===c.id);
+  const l=new THREE.LineSegments(lineGeometry(lines),new THREE.LineBasicMaterial({color:active?0xf8cf80:c.construction?0x738094:0x1f6bd9,depthTest:false}));
+  l.renderOrder=6;regionGroup.add(l);
+ }
+ document.body.dataset.visibleSketches=visibleSketches.join(" ");
  document.body.dataset.regions=String(regions.length);invalidate();
 }
 function pickRegion(){
@@ -902,6 +920,11 @@ function openFeatureMenu(event,row,feature,message){
  else selectTreeFeature(feature.id);
  const edit=feature.type==="sketch"?"edit-sketch":feature.type==="plane"?"edit-plane":feature.type==="hole"?"edit-hole":"edit-solid";
  const commands=[[edit,"Редактировать…",editableVariable(feature)?()=>openVariable(feature):null],["rename","Переименовать…"]];
+ if(feature.type==="sketch"){
+  const hidden=current.hidden_sketches.includes(feature.id);
+  commands.push(["sketch-visibility",hidden?"Показать эскиз":"Скрыть эскиз",
+   ()=>run("sketch_visibility",{id:feature.id,hidden:!hidden})]);
+ }
  const position=current.features.findIndex(f=>f.id===feature.id)+1;
  commands.push(["copy-features",selectedRows.size>1?"Копировать операции ("+selectedRows.size+")":"Копировать",copyFeatures]);
  if(featureClipboard)commands.push(["paste-features","Вставить после этой операции",()=>pasteAfterFeature(position)]);
@@ -1040,6 +1063,12 @@ function renderModel(result,refit=false){
   previousFolder=f.folder;
   const b=treeButton(f.type,(f.label||f.name)+(f.suppressed?" (подавлено)":"")),message=result.errors?.[f.id];
   b.dataset.feature=f.id;b.dataset.historyIndex=index;b.draggable=true;
+  if(f.type==="sketch"&&result.hidden_sketches.includes(f.id)){
+   const icon=document.createElement("span");
+   icon.className="sketch-hidden-icon";icon.setAttribute("role","img");
+   icon.setAttribute("aria-label","Эскиз скрыт");icon.title="Эскиз скрыт";
+   b.append(icon);
+  }
   if(f.folder&&Object.hasOwn(result.folders,f.folder))b.dataset.folder=f.folder;
   b.style.order=3*index+2;
   b.classList.toggle("feature-inactive",index>=result.active_features);
@@ -1118,7 +1147,7 @@ function buttons(){const active=sketchEditor?.active;
  $("sketch-plane-cancel").disabled=busy;
 }
 async function request(op,args={}){if(busy)throw Error("Вычисление уже выполняется");if(op!=="units")closeMeasurements();if(solidKind&&op!=="solid")closeSolid();if(editingVariable()&&op!=="variable")closeVariable();if(sketchEditor.active&&!op.startsWith("sketch_"))throw Error("Сначала завершите эскиз");busy=true;buttons();clearError();status("Вычисление…");try{const r=await call(op,args);status("Готово");return r;}catch(e){if(op==="sketch_install_font")status("Готово");else error(e);throw e;}finally{busy=false;buttons();}}
-async function run(op,args={},refit=false,draft={}){try{const r=await request(op,args);if(r.file!==undefined){const bytes=op==="export"?Uint8Array.from(atob(r.file),c=>c.charCodeAt(0)):r.file;const url=URL.createObjectURL(new Blob([bytes],{type:"application/octet-stream"}));const a=document.createElement("a");a.href=url;a.download=r.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}else{if(["open","demo","new"].includes(op)){drafts?.replace(draft.binding,draft.record);accountModel=false;selected=null;selectedRows.clear();selectionAnchor=selectedFolder=null;selectStandardPlane(null);closeSketchPlanePrompt();}if(op==="solid"){solidOriginal=null;solidEdit=null;solidKind=null;solidContext=null;$("solid-dialog").hidden=true;}renderModel(r,refit);if(op!=="new"&&!draft.record)drafts?.changed(r.name,!!draft.binding);if(op==="units"&&measuring())updateMeasurements();}return r;}catch(e){return null;}}
+async function run(op,args={},refit=false,draft={}){try{const r=await request(op,args);if(r.file!==undefined){const bytes=op==="export"?Uint8Array.from(atob(r.file),c=>c.charCodeAt(0)):r.file;const url=URL.createObjectURL(new Blob([bytes],{type:"application/octet-stream"}));const a=document.createElement("a");a.href=url;a.download=r.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}else{if(["open","demo","new"].includes(op)){drafts?.replace(draft.binding,draft.record);accountModel=false;selected=null;selectedRows.clear();selectionAnchor=selectedFolder=null;selectStandardPlane(null);closeSketchPlanePrompt();}if(op==="solid"){solidOriginal=null;solidEdit=null;solidKind=null;solidContext=null;$("solid-dialog").hidden=true;}renderModel(r,refit);if(op==="solid"&&args.kind==="extrude")centerModelOrbit();if(op!=="new"&&!draft.record)drafts?.changed(r.name,!!draft.binding);if(op==="units"&&measuring())updateMeasurements();}return r;}catch(e){return null;}}
 const diagnosticsPanel=$("errors").parentElement;
 const sketchEditor=new SketchEditor(request,(result,sketchView)=>{
  diagnosticsPanel.append($("errors"));renderModel(result);drafts?.changed(result.name);restoreSketchCamera(sketchView,sketchRotation);sketchRotation=null;buttons();
@@ -1960,13 +1989,14 @@ async function renderPreview(){
   }
   dispose(previewGroup);
   if(result.error){
+   if(args.kind==="extrude")$("solid-apply").disabled=true;
    group.visible=true;for(const o of result.outlines||[]){const line=new THREE.Line(lineGeometry(o.points),new THREE.LineBasicMaterial({color:o.color==="red"?0xe33434:0xaa53da,depthTest:false}));line.renderOrder=8;previewGroup.add(line);}
    delete document.body.dataset.previewVolume;delete document.body.dataset.previewArea;$("preview-error").textContent=result.error;$("preview-error").hidden=false;invalidate();return;
   }
   if(args.kind==="fillet"||args.kind==="chamfer")previewGeometry={token:version,edges:[],meshes:[]};
   showSolidPreview(result);
   if(args.kind==="thread")highlight.visible=hoverGroup.visible=false;
-  if(needsValidPreview(args.kind))$("solid-apply").disabled=false;
+  if(needsValidPreview(args.kind)||args.kind==="extrude")$("solid-apply").disabled=false;
  }catch(e){if(version===previewVersion&&solidKind&&!busy){dispose(previewGroup);group.visible=true;delete document.body.dataset.previewVolume;$("preview-error").textContent=e.message;$("preview-error").hidden=false;invalidate();}}
  finally{previewInFlight=false;if(previewQueued&&solidKind&&!busy)renderPreview();}
 }

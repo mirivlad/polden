@@ -965,8 +965,8 @@ def run_extrude(state, f):
 
     d = -n if flip else n
     body = make(d)
-    if cutting and end == "blind" and not second and state.parts:
-        # like Onshape, a cut that misses everything is tried in the other direction
+    if cutting and end == "blind" and not second and state.parts and not p.get("strict_direction"):
+        # Preserve the automatic retry for features saved before explicit cut direction.
         targets = [state.parts[i] for i in (p.get("scope") or state.parts) if i in state.parts]
         if not any(K.intersects(t.shape, body) for t in targets):
             alt = make(-d)

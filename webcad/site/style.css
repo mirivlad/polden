@@ -202,3 +202,18 @@
 #font-notice{padding:7px 8px;color:#684c0f;background:#fff2cf;font-size:12px;overflow-wrap:anywhere}
 
 #hole-dialog{margin-right:12px;max-height:calc(100% - 24px);overflow:auto}
+
+#features .sketch-hidden-icon {
+  position:relative; flex:none; margin-left:auto; width:15px; height:15px;
+  color:#526776; overflow:visible;
+}
+.sketch-hidden-icon::before,
+.sketch-hidden-icon::after { content:""; position:absolute; }
+.sketch-hidden-icon::before {
+  inset:3px; border:1.5px solid currentColor; border-radius:75% 15%;
+  transform:rotate(45deg);
+}
+.sketch-hidden-icon::after {
+  top:7px; left:0; width:15px; border-top:1.5px solid currentColor;
+  box-shadow:0 1px var(--viewport); transform:rotate(45deg);
+}

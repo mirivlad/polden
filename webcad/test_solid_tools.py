@@ -1,4 +1,5 @@
 """Web adapter integration tests against real OpenCascade shapes."""
+import json
 import math
 import unittest
 from webcad import bridge as b
@@ -24,6 +25,46 @@ class SolidTools(unittest.TestCase):
         self.assertEqual(len(b.doc._undo),undo)
         self.assertEqual(b.doc._counter,counter)
         return r
+
+    def test_face_sketch_visibility_and_extrusion_direction(self):
+        result = b.call({"op": "demo"})
+        pid = next(iter(b.doc.state.parts))
+        part = b.doc.state.parts[pid]
+        face_index = max(range(len(K.faces(part.shape))), key=lambda i: K.face_info(K.faces(part.shape)[i])["c"][2])
+        view = b.call({"op": "begin_sketch", "face": {"part": pid, "index": face_index}})
+        frame = K.Plane.from_dict(view["frame"])
+        points = [frame.to_local(point) for point in [(15, 10, 10), (25, 20, 10)]]
+        b.call({"op": "sketch_draw", "tool": "rect",
+                "points": [{"uv": list(point), "free": True} for point in points]})
+        sketch = b.call({"op": "sketch_finish"})
+        sid = sketch["features"][-1]["id"]
+        self.assertNotIn(sid, sketch["hidden_sketches"])
+
+        pick = {"sketch": sid, "regions": [0], "value": 4, "operation": "remove", "diagnostic": True}
+        inward_flip = frame.normal[2] > 0
+        outward = self.preview("extrude", **pick, flip=not inward_flip)
+        self.assertIn("не пересекает", outward["error"])
+        inward = self.preview("extrude", **pick, flip=inward_flip)
+        self.assertAlmostEqual(inward["volume"], result["volume"] - 400)
+        self.assertEqual(inward["manipulators"][0]["value"], -outward["manipulators"][0]["value"])
+
+        committed = self.op("extrude", **pick, flip=inward_flip)
+        self.assertIn(sid, committed["hidden_sketches"])
+        self.assertNotIn(sid, b.call({"op": "undo"})["hidden_sketches"])
+        self.assertIn(sid, b.call({"op": "redo"})["hidden_sketches"])
+        shown = b.call({"op": "sketch_visibility", "id": sid, "hidden": False})
+        self.assertNotIn(sid, shown["hidden_sketches"])
+        self.assertNotIn(sid, b.call({"op": "open", "content": b.doc.to_json()})["hidden_sketches"])
+        hidden = b.call({"op": "sketch_visibility", "id": sid, "hidden": True})
+        self.assertIn(sid, hidden["hidden_sketches"])
+        self.assertIn(sid, b.call({"op": "open", "content": b.doc.to_json()})["hidden_sketches"])
+
+        legacy = json.loads(b.doc.to_json())
+        params = legacy["features"][-1]["params"]
+        params.pop("strict_direction")
+        params["flip"] = not inward_flip
+        reopened = b.call({"op": "open", "content": json.dumps(legacy)})
+        self.assertAlmostEqual(reopened["volume"], inward["volume"])
 
     def test_measurement_uses_exact_geometry_and_document_units(self):
         b.call({"op": "demo"})
