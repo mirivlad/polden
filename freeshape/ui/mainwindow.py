@@ -1531,6 +1531,7 @@ class MainWindow(QMainWindow):
     def _close_dialog(self):
         if self.dialog:
             self.dialog.hide()
+            self.dialog.stop_preview()
             self.dialog.deleteLater()
         self.dialog = None
         self.mode = "idle"
