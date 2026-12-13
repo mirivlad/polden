@@ -1427,8 +1427,8 @@ print(json.dumps([root.get('unit'), dimensions, len(root.findall('.//m:triangle'
  console.log("PASS variable fillet and two-distance chamfer");
  await menuCommand("demo");await volume(12000);
  await menuCommand("view-top");
- const solidView=await page.locator("#view").boundingBox();
- const centre=[solidView.x+solidView.width/2,solidView.y+solidView.height/2];
+ const modelView=await page.locator("#view").boundingBox();
+ const centre=[modelView.x+modelView.width/2,modelView.y+modelView.height/2];
  await page.mouse.click(...centre);
  const firstFace=await page.locator("#selection-info").textContent();
  assert.match(firstFace,/^Грань /);
@@ -1450,6 +1450,8 @@ print(json.dumps([root.get('unit'), dimensions, len(root.findall('.//m:triangle'
  await page.locator("#solid-second").check();
  await page.locator("#solid-end2").selectOption("symmetric");
  await page.waitForFunction(()=>Math.abs(Number(document.body.dataset.previewVolume)-31200)<.1);
+ // Docking the operation panel changes the width of the picking surface.
+ const solidView=await page.locator("#view").boundingBox();
  const worldSpan=1.45*Math.hypot(40,30,10),viewScale=solidView.height/worldSpan;
  await page.mouse.click(solidView.x+solidView.width/2+(worldSpan*.24-20)*viewScale,solidView.y+solidView.height/2+15*viewScale);
  assert.equal(await page.locator("#solid-target").inputValue(),"");

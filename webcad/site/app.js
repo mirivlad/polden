@@ -1061,7 +1061,7 @@ function renderModel(result,refit=false){
  for(const [index,f] of result.features.entries()){
   if(f.folder&&f.folder!==previousFolder&&Object.hasOwn(result.folders,f.folder))$("features").append(makeFolderRow(f.folder,index));
   previousFolder=f.folder;
-  const b=treeButton(f.type,(f.label||f.name)+(f.suppressed?" (подавлено)":"")),message=result.errors?.[f.id];
+  const b=treeButton(editableVariable(f)?"variable":f.type,(f.label||f.name)+(f.suppressed?" (подавлено)":"")),message=result.errors?.[f.id];
   b.dataset.feature=f.id;b.dataset.historyIndex=index;b.draggable=true;
   if(f.type==="sketch"&&result.hidden_sketches.includes(f.id)){
    const icon=document.createElement("span");

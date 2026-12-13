@@ -344,6 +344,21 @@ try{
   const sketchBar=page.locator("#sketch-tools");
   assert(await sketchBar.locator(":scope .tool img:visible").evaluateAll(images=>images.every(img=>
    img.complete&&img.naturalWidth>0&&img.getBoundingClientRect().width===26)));
+  const originalSize=page.viewportSize();
+  for(const width of [950,1024,1366,1920]){
+   await page.setViewportSize({width,height:768});
+   const hiddenTools=await sketchBar.evaluate(bar=>{
+    const buttons=bar.querySelectorAll(".tool,summary,#sk-finish-toolbar");
+    return [...buttons].filter(button=>{
+     const r=button.getBoundingClientRect();
+     return r.left<0||r.right>innerWidth||!button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+    }).map(button=>button.title||button.id);
+   });
+   assert.deepEqual(hiddenTools,[],"sketch tools out of reach at "+width);
+   const canvas=await cv.boundingBox(),panel=await page.locator("#sketch-panel").boundingBox();
+   assert(canvas.x+canvas.width<=panel.x+1||panel.x+panel.width<=canvas.x+1,"sketch panel covers canvas at "+width);
+  }
+  await page.setViewportSize(originalSize);
   await capture("A-sketch-toolbar");
   const rectangleMenu=sketchBar.locator('[data-tool-group="rect"] summary');
   await rectangleMenu.focus();await page.keyboard.press("ArrowDown");await page.keyboard.press("ArrowDown");
