@@ -723,6 +723,22 @@ class SketchTools(unittest.TestCase):
         self.assertTrue(any(c["type"]=="vertical" and len(c["refs"])==2 for c in r["draft"]["constraints"]))
         self.assertEqual(len(r["regions"]),1)
 
+    def test_rectangle_opposite_diagonal_is_virtual_until_picked(self):
+        r=self.draw("center_rect",[(0,0),(30,20)])
+        rect=r["rectangle_centres"][0]
+        self.assertEqual(len(r["draft"]["entities"]),5)
+        self.assertTrue(set(rect["diagonal"]).isdisjoint(rect["guide"]))
+        ref={"kind":"rect_diagonal","diagonal":rect["guide"]}
+        r=bridge.call({"op":"sketch_draw","tool":"point","points":[{"uv":[15,-10],"ref":ref}]})
+        self.assertFalse(r["bad"])
+        self.assertEqual(len(r["regions"]),1)
+        self.assertNotIn("guide",r["rectangle_centres"][0])
+        sk=r["draft"]
+        diagonal=next(e for e in sk["entities"].values() if e.get("helper") and {e["p1"],e["p2"]}==set(ref["diagonal"]))
+        self.assertTrue(diagonal["construction"])
+        self.assertEqual(sk["constraints"][-1]["type"],"point_on")
+        self.assertEqual(bridge.call({"op":"sketch_undo"})["rectangle_centres"][0]["guide"],rect["guide"])
+
     def test_snap_relations_persist(self):
         r=self.draw("line",[(10,10),(20,20)])
         line=next(iter(r["draft"]["entities"]))

@@ -187,6 +187,19 @@ def subref(pick, kind):
     return part, seq[idx], F.make_ref(part.id, seq[idx], kind, part.shape)
 
 
+def rectangle_guides(s):
+    lines = {frozenset((e["p1"], e["p2"])): e for e in s.entities.values() if e["type"] == "line"}
+    for q, ab, ids in SS.rectangle_centres(s):
+        rect = {"uv": q.tolist(), "diagonal": list(ab), "ids": list(ids)}
+        corners = {p for eid in ids for p in (s.entities[eid]["p1"], s.entities[eid]["p2"])}
+        other = sorted(corners.difference(ab))
+        # Complete a centre mark without modifying the sketch or its region count.
+        for drawn, missing in ((ab, other), (other, ab)):
+            if lines.get(frozenset(drawn), {}).get("helper") and frozenset(missing) not in lines:
+                rect["guide"] = list(missing)
+        yield rect
+
+
 def sketch_view():
     s = draft["sketch"]
     plane = K.std_plane("Top")
@@ -199,8 +212,7 @@ def sketch_view():
                        for eid in s.entities if s.entities[eid]["type"]!="image"},
             "tangent_directions": OPS.tangent_directions(s),
             "undo": bool(draft["undo"]), "redo": bool(draft["redo"]),
-            "rectangle_centres": [{"uv": q.tolist(), "diagonal": list(ab), "ids": list(ids)}
-                                  for q, ab, ids in SS.rectangle_centres(s)],
+            "rectangle_centres": list(rectangle_guides(s)),
             "model_edges": draft["model_edges"], "variables": dict(draft["variables"]),
             "variable_kinds": dict(draft["variable_kinds"]), "pending_variables": copy.deepcopy(draft["pending_variables"]),"units":doc.units,
             "text_fonts":text_fonts(),
@@ -506,7 +518,7 @@ def point_at(s, p):
             eid=ref["id"]
             s.add_constraint("point_on",pid,eid)
             s.add_constraint(ref["axis"],s.entities[eid]["c"],pid)
-        elif kind=="rect_center":
+        elif kind in ("rect_center","rect_diagonal"):
             a,b=ref["diagonal"]
             if a not in s.points or b not in s.points:
                 raise ValueError("Unknown rectangle")
@@ -514,7 +526,7 @@ def point_at(s, p):
             if diag is None:
                 diag=s.add_line(a,b,True)
                 s.entities[diag]["helper"]=True
-            s.add_constraint("midpoint",pid,diag)
+            s.add_constraint("midpoint" if kind=="rect_center" else "point_on",pid,diag)
         elif kind=="align" and ref["id"] in s.points:
             s.add_constraint(ref["axis"],ref["id"],pid)
     for guide in p.get("alignments",[])[:2]:

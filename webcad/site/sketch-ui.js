@@ -640,6 +640,27 @@ export class SketchEditor {
   if(r.kind==="quadrant"){const d=r.direction||[1,0];return add(c.c,d,c.r);}
   return null;
  }
+ rectangleSizes(a,q,guides,tolerance){
+  const {points,entities}=this.state.draft,matches=[];
+  const factor=this.tool==="center_rect"?2:1;
+  for(const rect of this.state.rectangle_centres||[]){
+   const [start,end]=rect.diagonal.map(id=>points[id]);
+   const side=entities[rect.ids[0]],v=sub(points[side.p1],points[side.p2]);
+   if(Math.min(Math.abs(v[0]),Math.abs(v[1]))>1e-6)continue;
+   const center=this.screen(rect.uv);
+   if(center[0]<0||center[0]>this.w||center[1]<0||center[1]>this.h)continue;
+   const range=distance(this.screen(a),center);
+   for(const k of [0,1]){
+    if(guides[k?"horizontal":"vertical"]||q[k]===a[k])continue;
+    const size=Math.abs(start[k]-end[k]),target=[...q];
+    target[k]=a[k]+Math.sign(q[k]-a[k])*size/factor;
+    const d=distance(this.screen(q),this.screen(target)),best=matches[k];
+    if(d<=tolerance&&(!best||d<best.d||d===best.d&&range<best.range))
+     matches[k]={k,size,value:target[k],d,range};
+   }
+  }
+  return matches.filter(Boolean);
+ }
  snap(q,shift=false,hover=false){
   if(shift||!$("sk-snap-enabled").checked)return {uv:q};
   const {points,entities}=this.state.draft,tol=Number($("sk-snap-sensitivity").value),gt=7;
@@ -698,9 +719,17 @@ export class SketchEditor {
   const modelPoint=this.modelPointHit(cursor);
   if(modelPoint)return modelPoint;
   if(tang)return tang;
+  if(useGuides)for(const {guide} of this.state.rectangle_centres||[]){
+   if(!guide)continue;
+   const line={kind:"line",a:points[guide[0]],b:points[guide[1]],ref:{kind:"rect_diagonal",diagonal:guide}};
+   const p=project(line,q),d=screenDistance(p);
+   if(d<tol)near.push(line);
+   if(d<curveTolerance)cands.push({uv:p,ref:line.ref,label:"Диагональ",rank:6,d});
+  }
   const on=cands.filter(c=>c.rank===6).sort((a,b)=>a.d-b.d)[0];
   if(hover&&on)this.rememberSnap(on,curves);
-  const guides={};
+  const guides={},rectangle=a&&(this.tool==="rect"||this.tool==="center_rect");
+  let suggestion;
   if(useGuides){
    const origin=this.screen([0,0]);
    const h=sub(this.screen([1,0]),origin),v=sub(this.screen([0,1]),origin);
@@ -712,24 +741,64 @@ export class SketchEditor {
     if(Math.hypot(...delta)<=12)continue;
     const dh=Math.abs(cross(h,delta))/hLen,dv=Math.abs(cross(v,delta))/vLen;
     const axis=dh<=dv?"horizontal":"vertical",k=axis==="horizontal"?1:0,d=Math.min(dh,dv);
-    if(d<=gt*tol/9&&(!guides[axis]||d<guides[axis].d))guides[axis]={src,uv,k,d};
+    if(d<=gt*tol/9&&(!guides[axis]||guides[axis].src&&d<guides[axis].d))guides[axis]={src,uv,k,d};
+   }
+   // A second guide can complete an axis-aligned line without first visiting its source.
+   if(usePoints&&!on&&(this.tool==="point"||this.tool==="line"&&a||rectangle)){
+    const locked=Object.values(guides).find(g=>g.uv===a);
+    // Only explicitly acquired sources add a persistent alignment to the sketch.
+    const auto={};
+    const consider=(uv,onlyAxis)=>{
+     const pos=this.screen(uv),delta=sub(cursor,pos),range=Math.hypot(...delta);
+     if(range<=12||pos[0]<0||pos[1]<0||pos[0]>this.w||pos[1]>this.h)return;
+     for(const k of [0,1]){
+      if(k===locked?.k||onlyAxis!==undefined&&onlyAxis!==k)continue;
+      const axis=k?"horizontal":"vertical";
+      if(guides[axis])continue;
+      const d=Math.abs(k?cross(h,delta)/hLen:cross(v,delta)/vLen);
+      if(!Number.isFinite(d)||d>tol*(locked?2.5:1))continue;
+      const best=auto[axis];
+      if(!best||d<best.d||d===best.d&&range<best.range)
+       auto[axis]={uv,k,d,range};
+     }
+    };
+    for(const [id,uv] of Object.entries(points))if(id!=="origin"&&id!==anchor?.ref?.id)consider(uv);
+    for(const c of curves)if(c.kind==="circle"){
+     if(entities[c.id].c==="origin")consider(c.c);
+     for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+      const p=add(c.c,[dx,dy],c.r);
+      if(contains(c,p))consider(p,dy?1:0);
+     }
+    }
+    for(const [axis,g] of Object.entries(auto)){
+     if(g.d<=gt*tol/9)guides[axis]=g;
+     else if(locked){
+      const target=[...q];target[locked.k]=locked.uv[locked.k];target[g.k]=g.uv[g.k];
+      suggestion={target,source:g.uv};
+     }
+    }
    }
   }
   const gs=Object.entries(guides),guided=[...q],alignments=[],guideLines=[];
   for(const [axis,g] of gs){guided[g.k]=g.uv[g.k];guideLines.push(g.uv);if(g.src&&(!a||distance(g.uv,a)>1e-9))alignments.push({axis,source:{...g.src,uv:g.uv}});}
-  const inferredAxis=gs.find(([,g])=>!g.src)?.[0];
+  const inferredAxis=gs.find(([,g])=>g.uv===a)?.[0];
   // A guide intersecting an actual finite edge must snap to both, not approximate the crossing.
   if(gs.length===1){
    const [axis,g]=gs[0],line={kind:"line",a:guided,b:add(guided,axis==="horizontal"?[1,0]:[0,1])},hits=[];
    for(const c of [...near,...models.filter(m=>m.kind)]){
     for(const p of intersect(line,c)){
      const d=screenDistance(p);
-     if(contains(c,p)&&d<=12)hits.push({uv:p,ref:{kind:models.includes(c)?"model_edge":"on",id:c.id},label:"Пересечение с направляющей",d,alignments,guideLines,inferredAxis});
+     if(contains(c,p)&&d<=12)hits.push({uv:p,ref:c.ref||{kind:models.includes(c)?"model_edge":"on",id:c.id},label:"Пересечение с направляющей",d,alignments,guideLines,inferredAxis});
     }
    }
    if(hits.length)return hits.sort((a,b)=>a.d-b.d)[0];
   }
-  if(gs.length)return {uv:guided,label:gs.map(([k])=>k==="horizontal"?"Горизонталь":"Вертикаль").join(" + "),alignments,guideLines,inferredAxis};
+  const sizes=rectangle&&useRelations&&!on?this.rectangleSizes(a,q,guides,gt*tol/9):[];
+  if(gs.length||sizes.length){
+   const labels=gs.map(([k])=>k==="horizontal"?"Горизонталь":"Вертикаль");
+   for(const {k,value} of sizes){guided[k]=value;labels.push(k?"Равная высота":"Равная ширина");}
+   return {uv:guided,label:labels.join(" + "),alignments,guideLines,inferredAxis,suggestion,sizes};
+  }
   if(on)return acquire(on);
   if(useRelations&&a){
    const v=sub(q,a),L=Math.hypot(...v),opts=[];
@@ -1301,6 +1370,9 @@ export class SketchEditor {
   if($("sk-show-regions").checked){c.fillStyle="rgba(102,158,242,.42)";for(const region of regions||[]){c.beginPath();for(const tri of region.triangles){c.moveTo(...this.screen(region.vertices[tri[0]]));c.lineTo(...this.screen(region.vertices[tri[1]]));c.lineTo(...this.screen(region.vertices[tri[2]]));c.closePath();}c.fill();}}
   for(const m of this.state.model_edges||[]){const color=this.mouse?.ref?.id===m.id||this.dimensionMode&&this.dimensionPicks.some(r=>r.id===m.id)?"#dca527":"#b0b6bd";for(let i=1;i<m.path.length;i++)this.line(m.path[i-1],m.path[i],color,1.4);}
   const {entities,points}=this.state.draft;
+  for(const {guide} of this.state.rectangle_centres||[]){
+   if(guide)this.line(points[guide[0]],points[guide[1]],"#738094",2,[6,4]);
+  }
   const badgeRefs=this.state.draft.constraints.filter(c=>constraintGlyphs[c.type]&&(this.selection.has(c.id)||this.badgeHover===c.id)).flatMap(c=>c.refs);
   const highlighted=new Set([...(this.mouse?.ref?.ids||[this.mouse?.ref?.id]),...(this.constraintHover||[]),...badgeRefs,this.mouse?.relation?.id]);
   const free=new Set(this.state.free),bad=new Set(this.state.bad);
@@ -1412,9 +1484,9 @@ export class SketchEditor {
     const end=this.anchors[1].uv,d=sub(end,a),v=sub(b,a),den=2*cross(d,v);
     if(Math.abs(den)>1e-9){const D=dot(d,d),V=dot(v,v),ctr=add(a,[(D*v[1]-V*d[1])/den,(V*d[0]-D*v[0])/den]),r=distance(ctr,a);
       const start=Math.atan2(a[1]-ctr[1],a[0]-ctr[0]),finish=Math.atan2(end[1]-ctr[1],end[0]-ctr[0]),mid=Math.atan2(b[1]-ctr[1],b[0]-ctr[0]);const ccw=wrap(mid-start)<=wrap(finish-start);c.strokeStyle=color;c.lineWidth=1.5;c.setLineDash(dash);c.beginPath();c.arc(...this.screen(ctr),r*this.scale,-start,-finish,ccw);c.stroke();c.setLineDash([]);}else this.line(a,end,color,1.5,dash);
-   }else if(this.tool==="rect"||this.tool==="center_rect"){const first=this.tool==="center_rect"?add(a,sub(a,b)):a,p=[b[0],first[1]],q=[first[0],b[1]];for(const [x,y] of [[first,p],[p,b],[b,q],[q,first]])this.line(x,y,color,1.5,dash);if(this.tool==="center_rect")this.line(first,b,color,1,dash);}else if(this.tool==="circle"){c.strokeStyle=color;c.setLineDash(dash);c.beginPath();c.arc(...this.screen(a),distance(a,b)*this.scale,0,tau);c.stroke();c.setLineDash([]);}else {this.line(this.anchors.at(-1).uv,b,color,1.5,dash);if(this.anchors.length===2)this.line(a,this.anchors[1].uv,color,1.5,dash);}}
+   }else if(this.tool==="rect"||this.tool==="center_rect"){const first=this.tool==="center_rect"?add(a,sub(a,b)):a,p=[b[0],first[1]],q=[first[0],b[1]];for(const [x,y] of [[first,p],[p,b],[b,q],[q,first]])this.line(x,y,color,1.5,dash);if(this.tool==="center_rect"){this.line(first,b,color,1,dash);this.line(p,q,color,1,dash);}}else if(this.tool==="circle"){c.strokeStyle=color;c.setLineDash(dash);c.beginPath();c.arc(...this.screen(a),distance(a,b)*this.scale,0,tau);c.stroke();c.setLineDash([]);}else {this.line(this.anchors.at(-1).uv,b,color,1.5,dash);if(this.anchors.length===2)this.line(a,this.anchors[1].uv,color,1.5,dash);}}
   if(b&&["rect","center_rect"].includes(this.tool)){
-   const [x,y]=this.screen(b);c.fillStyle=this.mouse.label?"#ff9e33":"#1f6bd9";c.fillRect(x-4,y-4,8,8);
+   const [x,y]=this.screen(b);c.fillStyle=this.mouse.label?"#008456":"#1f6bd9";c.fillRect(x-4,y-4,8,8);
    if(a&&!this.mouse.label){
     const factor=this.tool==="center_rect"?2:1;
     const text=sub(b,a).map(n=>this.dimensionNumber(Math.abs(n)*factor).toLocaleString("ru",{maximumFractionDigits:4})).join(" × ");
@@ -1436,6 +1508,50 @@ export class SketchEditor {
     c.fillText(text,Math.min(x+14,this.w-c.measureText(text).width-5),Math.max(12,y-10));
    }
   }
-  if(this.mouse?.label&&this.tool!=="select"){const q=this.screen(b);if(this.mouse.guide)this.line(this.mouse.guide,b,"#dca527",1,[4,4]);for(const src of this.mouse.guideLines||[])this.line(src,b,"#dca527",1,[4,4]);c.strokeStyle="#dca527";c.lineWidth=2;c.beginPath();c.moveTo(q[0]-6,q[1]);c.lineTo(q[0],q[1]-6);c.lineTo(q[0]+6,q[1]);c.lineTo(q[0],q[1]+6);c.closePath();c.stroke();c.font="12px system-ui";const w=c.measureText(this.mouse.label).width+12,x=Math.min(q[0]+12,this.w-w-4),y=Math.min(q[1]+12,this.h-23);c.fillStyle="#fff5d9";c.fillRect(x,y,w,22);c.fillStyle="#76530b";c.fillText(this.mouse.label,x+6,y+15);}
+  if(this.mouse?.label&&this.tool!=="select")this.drawSnap(this.mouse);
+ }
+ drawSnap(hit){
+  const c=this.ctx,green="#008456",p=hit.uv;
+  const marker=(uv,path,width=2)=>{
+   c.save();c.translate(...this.screen(uv));
+   c.lineJoin="round";c.lineCap="round";
+   const glyph=new Path2D(path);
+   c.strokeStyle="#fff";c.lineWidth=width+2.5;c.stroke(glyph);
+   c.strokeStyle=green;c.lineWidth=width;c.stroke(glyph);c.restore();
+  };
+  if(hit.suggestion){
+   const {target,source}=hit.suggestion;
+   this.line(source,target,green,1,[3,5]);
+   marker(target,"M0 -5L5 0L0 5L-5 0Z",1.5);
+  }
+  for(const src of hit.guideLines||(hit.guide?[hit.guide]:[])){
+   this.line(src,p,green,1.5,[6,4]);
+   marker(src,"M-3 -3H3V3H-3Z",1.5);
+  }
+  const glyphs={
+   point:"M-5 -5H5V5H-5Z",mid:"M0 -6L6 5H-6Z",quadrant:"M0 -6L6 0L0 6L-6 0Z",
+   rect_center:"M-6 -6H6V6H-6ZM-3 0H3M0 -3V3",intersection:"M-5 -5L5 5M-5 5L5 -5",
+   tangent:"M-7 -5H7M0 -5A5 5 0 1 1 0 5A5 5 0 1 1 0 -5",
+   parallel:"M-6 5L0 -5M0 5L6 -5",perpendicular:"M-6 5H6M0 5V-6",equal:"M-5 -3H5M-5 3H5",
+   horizontal:"M-7 0H7M0 -3V3",vertical:"M0 -7V7M-3 0H3"
+  };
+  for(const {k,size} of hit.sizes||[]){
+   const a=this.anchors[0]?.uv;
+   if(!a)break;
+   const mid=[...p];
+   mid[k]=this.tool==="center_rect"?a[k]:(a[k]+p[k])/2;
+   const [x,y]=this.screen(mid),unit=this.state.units;
+   const value=this.dimensionNumber(size).toLocaleString("ru",{maximumFractionDigits:4});
+   const text="= "+value+" "+({mm:"мм",cm:"см",m:"м"}[unit]||unit);
+   c.save();c.font="bold 12px system-ui";c.textAlign="center";c.textBaseline="middle";
+   const w=c.measureText(text).width+14;
+   const cx=Math.max(w/2+2,Math.min(this.w-w/2-2,x+(k?Math.sign(p[0]-a[0])*(w/2+8):0)));
+   const cy=Math.max(12,Math.min(this.h-12,y-(k?0:Math.sign(p[1]-a[1])*19)));
+   c.fillStyle="#006b48";c.beginPath();c.roundRect(cx-w/2,cy-10,w,20,5);c.fill();
+   c.fillStyle="white";c.fillText(text,cx,cy);c.restore();
+  }
+  const kind=hit.relation?.kind||hit.ref?.kind||(hit.sizes?.length?"equal":null);
+  const axis=hit.guideLines?.length===1&&(hit.guideLines[0][0]===p[0]?"vertical":"horizontal");
+  marker(p,glyphs[kind]||(hit.guideLines?glyphs[axis]||glyphs.intersection:"M-5 0A5 5 0 1 1 5 0A5 5 0 1 1 -5 0Z"));
  }
 }
