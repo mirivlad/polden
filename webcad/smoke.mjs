@@ -379,13 +379,23 @@ try {
  console.log("PASS circle fixation, equal radii, tangent, undo/redo and native save");
  await menuCommand("new");await volume(0);
  await beginSketch();
- await sketchTool("line");await conAt(-25,-10);await conAt(-25,10);await objects(1);
- await sketchTool("line");await conAt(-10,-10);await conAt(-10,10);await objects(2);
+ // The mirrored endpoint can double subpixel rounding of the first click.
+ // Compare the rotation with the actual lengths shown before applying it.
+ const originalLengths=[];
+ for(const x of [-25,-10]){
+  await sketchTool("line");await conAt(x,-10);await conAt(x,10);await objects(originalLengths.length+1);
+  originalLengths.push(Number(await page.locator("#sk-offer-value").inputValue()));
+ }
  await sketchTool("select");await conAt(-25,0);await conAt(-10,0,true);
  await page.locator('[data-constraint="horizontal"]').click();await conCount("horizontal",2);await conCount("vertical",0);
  await page.locator("#sk-finish").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});
  const hv=JSON.parse((await save()).toString()).features[0].params.sketch;
- for(const e of Object.values(hv.entities)){const a=hv.points[e.p1],b=hv.points[e.p2];assert(Math.abs(a[1]-b[1])<1e-6);assert(Math.abs(Math.hypot(b[0]-a[0],b[1]-a[1])-20)<.2);}
+ for(const [i,e] of Object.values(hv.entities).entries()){
+  const a=hv.points[e.p1],b=hv.points[e.p2];
+  assert(Math.abs(a[1]-b[1])<1e-6);
+  assert(Math.abs(originalLengths[i]-20)<.3);
+  assert(Math.abs(Math.hypot(b[0]-a[0],b[1]-a[1])-originalLengths[i])<1e-4);
+ }
  console.log("PASS group horizontal replaces vertical without collapse");
  await menuCommand("new");await volume(0);
  await beginSketch();
@@ -464,6 +474,76 @@ try {
  assert(Object.values(pair.points).some(([x,y])=>Math.abs(x+3)<1e-6&&Math.abs(y+12.59)<1e-6));
  assert(!pair.constraints.some(c=>c.type==="equal"));
  console.log("PASS adjacent rectangle matches 3 mm width and bottom guide independently");
+ // Inferred dimensions only place geometry. Check the saved coordinates after each pick.
+ {
+  const cv=page.locator("#sketch-canvas");
+  async function checkPoint(x,y){
+   const sk=await finishDrawing();
+   const id=Object.values(sk.entities).filter(e=>e.type==="point").at(-1).p;
+   assert(Math.hypot(sk.points[id][0]-x,sk.points[id][1]-y)<.25,JSON.stringify(sk.points[id]));
+  }
+  await startDrawing("circle");
+  await conAt(-25,8,true);await conAt(-22,8,true);await objects(1);
+  await conAt(-10,8,true);await conAt(-5,8,true);await objects(2);
+  await sketchTool("point");
+  await hoverSnap(-17.4,8.2,"Середина между объектами");
+  await hoverSnap(5.2,8.2,"Равный шаг");
+  await hoverSnap(7.2,8.2,"Равный зазор");
+  await parityAt(7.2,8.2);await objects(3);
+  const row=await finishDrawing(),[c1,c2,last]=Object.values(row.entities);
+  const gap=row.points[c2.c][0]-row.points[c1.c][0]-c1.r-c2.r;
+  assert(Math.abs(row.points[last.p][0]-row.points[c2.c][0]-2*c2.r-gap)<1e-6);
+  await startDrawing("circle");await conAt(-18,10,true);await conAt(-14,10,true);await objects(1);
+  await conAt(10,-6,true);await hoverSnap(14.4,-6,"Равный диаметр");await parityAt(14.4,-6);await objects(2);
+  const repeated=await finishDrawing(),[ca,cb]=Object.values(repeated.entities);
+  assert(Math.abs(ca.r-cb.r)<1e-6);
+  assert(!repeated.constraints.some(c=>c.type==="equal"));
+  await startDrawing("line");
+  await conAt(-22,12,true);await conAt(-12,12,true);await objects(1);
+  await sketchTool("line");await conAt(8,-15,true);await conAt(8,1,true);await objects(2);
+  await sketchTool("point");await hoverSnap(8.3,12.3,"Пересечение продолжений");
+  await parityAt(8.3,12.3);await objects(3);await checkPoint(8,12);
+  await startDrawing("line");await page.locator("#construction").check();
+  await conAt(-10,-12,true);await conAt(-10,14,true);await objects(1);
+  await page.locator("#construction").uncheck();await sketchTool("point");
+  await conAt(-23,6,true);await objects(2);
+  await hoverSnap(3.2,6.3,"Зеркальная точка");
+  await parityAt(3.2,6.3);await objects(3);await checkPoint(3,6);
+  for(const angle of [30,45,60]){
+   await startDrawing("line");await parityAt(0,0);
+   const rad=angle*Math.PI/180,x=20*Math.cos(rad),y=20*Math.sin(rad)+.35;
+   await hoverSnap(x,y,"Угол");await parityAt(x,y);await objects(1);
+   const sk=await finishDrawing(),line=Object.values(sk.entities)[0],p=sk.points[line.p2];
+   assert(Math.abs(Math.atan2(p[1],p[0])-rad)<1e-7);
+  }
+  await startDrawing("rect");
+  await conAt(-26,12,true);await conAt(-16,-8,true);await objects(4);
+  await conAt(6,12,true);await conAt(18,-8,true);await objects(8);
+  await sketchTool("rect");await conAt(-12,12,true);
+  await hoverSnap(2.3,-7.7,"Равные зазоры");
+  await parityAt(2.3,-7.7);await objects(12);
+  const rects=await finishDrawing(),edges=Object.values(rects.entities);
+  const corner=i=>rects.points[edges[i].p1];
+  assert(Math.abs((corner(8)[0]-corner(2)[0])-(corner(4)[0]-corner(10)[0]))<1e-6);
+  assert(Math.abs(corner(10)[1]-corner(2)[1])<1e-6);
+  await startDrawing("slot");
+  for(const [x,count] of [[-25,5],[-10,10]]){
+   await conAt(x,-10,true);await conAt(x,10,true);await opField("value",4);await acceptOp(count);
+  }
+  await hoverSnap(5.3,-10.2,"Равный шаг");await parityAt(5.3,-10.2);
+  await hoverSnap(5.3,10.2,"Равный шаг");await parityAt(5.3,10.2);
+  await opField("value",4);await acceptOp(15);
+  const slots=await finishDrawing();
+  const centers=Object.values(slots.entities).filter(e=>e.type==="arc").map(e=>slots.points[e.c]);
+  for(const y of [-10,10])assert(centers.some(([u,v])=>Math.hypot(u-5,v-y)<.3));
+  await startDrawing("point");await conAt(12,16,true);await objects(1);await conAt(13.5,16,true);await objects(2);
+  await cv.focus();await hoverSnap(12.65,16,"Точка");
+  await page.keyboard.press("Tab");
+  assert.equal(await cv.getAttribute("data-snap"),"Середина между объектами");
+  await page.keyboard.press("Shift+Tab");assert.equal(await cv.getAttribute("data-snap"),"Точка");
+  await page.keyboard.press("Tab");await parityAt(12.65,16);await objects(3);await checkPoint(12.75,16);
+  console.log("PASS pitch, gaps, equal diameter, extensions, mirror, angle guides and Tab pick");
+ }
  await menuCommand("new");await volume(0);
  await beginSketch();
  await sketchTool("line");await parityAt(-30,-20);await parityAt(-10,-10);await objects(1);

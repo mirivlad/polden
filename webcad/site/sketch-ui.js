@@ -1,10 +1,6 @@
 // Local cursor, preview and hit testing. Only committed edits go to the native Python solver.
+import {distance,sub,dot,cross,add,virtualSnaps} from "./snap-guides.js";
 const $=id=>document.getElementById(id);
-const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
-const sub=(a,b)=>[a[0]-b[0],a[1]-b[1]];
-const dot=(a,b)=>a[0]*b[0]+a[1]*b[1];
-const cross=(a,b)=>a[0]*b[1]-a[1]*b[0];
-const add=(a,b,t=1)=>[a[0]+b[0]*t,a[1]+b[1]*t];
 const tau=2*Math.PI;
 const splines=new Set(["spline","spline_cp"]);
 const polygons=new Set(["polygon","polygon_out"]);
@@ -60,7 +56,7 @@ export class SketchEditor {
   this.canvas.addEventListener("contextmenu",e=>e.preventDefault());
   this.canvas.addEventListener("pointerdown",e=>this.down(e));
   this.canvas.addEventListener("pointermove",e=>this.move(e));
-  this.canvas.addEventListener("pointerleave",()=>{if(this.dimensionMode||this.usesModelGeometry())this.pickModel(null);});
+  this.canvas.addEventListener("pointerleave",()=>{if(this.mouse?.choices){this.mouse=null;this.draw();}if(this.dimensionMode||this.usesModelGeometry())this.pickModel(null);});
   this.canvas.addEventListener("pointerup",e=>this.up(e));
   this.canvas.addEventListener("dblclick",e=>{
    if(!this.active||this.busy||this.tool!=="select")return;
@@ -178,7 +174,12 @@ export class SketchEditor {
   const draw={L:"line",R:"rect",C:"circle",A:"arc",D:"dimension",P:"point",O:"offset",M:"trim",X:"extend",S:"spline"};
   const constraints={I:"coincident",H:"horizontal",V:"vertical",E:"equal",T:"tangent",B:"parallel"};
   const shifted={A:"arc_tan",L:"perpendicular",O:"concentric",J:"fix",M:"midpoint",Q:"symmetric",F:"sk_fillet",S:"point",X:"polygon"};
-  if(key==="Escape"){
+  if(key==="Tab"&&this.mouse?.choices&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&
+     (e.target===this.canvas||e.target===document.body)){
+   const {choices,index,cursor}=this.mouse,next=(index+(e.shiftKey?-1:1)+choices.length)%choices.length;
+   this.mouse={...choices[next],choices,index:next,cursor};
+   this.draw();
+  }else if(key==="Escape"){
    if(this.opSession)this.dismissOperation();
    else if(splines.has(this.tool)&&this.anchors.length>=2)this.finishSpline(false);
    else if(this.anchors.length||this.dimensionMode&&this.dimensionPicks.length){this.selection.clear();this.setTool(this.tool);this.updateInfo();}
@@ -268,6 +269,7 @@ export class SketchEditor {
   }
   if(tool==="slot"){
    const h=this.snap(q,e.shiftKey),p={uv:h.uv,ref:h.ref,alignments:h.alignments,relation:h.relation,free:e.shiftKey||!$("sk-snap-enabled").checked};
+   this.mouse=null;
    if(!this.anchors.length){this.anchors=[p];this.draw();return;}
    const a=this.anchors[0];if(distance(a.uv,p.uv)<1e-8)return;
    this.anchors=[];this.startOperation({tool,points:[a,p],construction:$("construction").checked},add(a.uv,sub(p.uv,a.uv),.5),[length("value","Ширина паза",Math.max(distance(a.uv,p.uv)/3,.001))]);return;
@@ -663,15 +665,48 @@ export class SketchEditor {
  }
  snap(q,shift=false,hover=false){
   if(shift||!$("sk-snap-enabled").checked)return {uv:q};
-  const {points,entities}=this.state.draft,tol=Number($("sk-snap-sensitivity").value),gt=7;
-  const curveTolerance=7;
-  const cands=[],curves=this.curves(),near=[],models=this.state.model_edges||[];
+  const tol=Number($("sk-snap-sensitivity").value),gt=7;
+  const cursor=this.screen(q),prev=this.mouse;
+  if(prev?.choices&&prev.index&&distance(cursor,prev.cursor)<2)return prev;
+  const curves=this.curves(),cands=[];
+  const primary=this.primarySnap(q,hover,curves,cands,tol,gt);
+  if(!["line","point","circle","rect","center_rect","slot"].includes(this.tool))return primary;
+  const a=this.anchors.at(-1)?.uv;
+  const extra=virtualSnaps({q,a,base:primary.uv,tool:this.tool,state:this.state,curves,screen:p=>this.screen(p),
+   tolerance:gt*tol/9,points:$("sk-snap-points").checked,guides:$("sk-snap-guides").checked,relations:$("sk-snap-relations").checked});
+  // Direct picks and acquired relationships win over inferred locations.
+  const choices=[];
+  const include=hit=>{
+   if(hit?.label&&!choices.some(c=>distance(c.uv,hit.uv)<1e-7))choices.push(hit);
+  };
+  if(primary.ref?.kind==="on")include(extra.find(hit=>hit.icon==="intersection"));
+  if(primary.ref||primary.relation||primary.alignments?.length||primary.sizes?.length)include(primary);
+  for(const hit of extra){
+   // A spacing hint can share the other coordinate with an active axis guide.
+   if(primary.guideLines)hit.guideLines=primary.guideLines.filter(p=>
+    p[0]===hit.uv[0]&&p[0]===primary.uv[0]||p[1]===hit.uv[1]&&p[1]===primary.uv[1]);
+   include(hit);
+  }
+  include(primary);
+  for(const hit of cands.sort((l,r)=>l.d-r.d))include(hit);
+  if(choices.length<2)return choices[0]||primary;
+  return {...choices[0],choices,index:0,cursor};
+ }
+ primarySnap(q,hover,curves,cands,tol,gt){
+  const {points,entities}=this.state.draft,curveTolerance=7;
+  const near=[],models=this.state.model_edges||[];
   const cursor=this.screen(q),screenDistance=p=>distance(cursor,this.screen(p));
   const usePoints=$("sk-snap-points").checked,useGuides=$("sk-snap-guides").checked,useRelations=$("sk-snap-relations").checked;
   const offer=(p,ref,label,rank=1)=>{const d=screenDistance(p);if(d<=tol)cands.push({uv:p,ref,label,rank,d});};
   const acquire=h=>{if(hover)this.rememberSnap(h,curves);return h;};
-  const id=this.pickPoint(q);
-  if(id)return acquire({uv:points[id],ref:{kind:"point",id},label:id==="origin"?"Начало координат":"Точка"});
+  let closestPoint;
+  for(const [pid,p] of Object.entries(points)){
+   const d=screenDistance(p);
+   if(d>=8)continue;
+   const hit={uv:p,ref:{kind:"point",id:pid},label:pid==="origin"?"Начало координат":"Точка",rank:0,d};
+   cands.push(hit);
+   if(!closestPoint||d<closestPoint.d)closestPoint=hit;
+  }
   for(const c of curves){
    const p=project(c,q);
    if(contains(c,p)){
@@ -698,7 +733,7 @@ export class SketchEditor {
    for(let i=0;i<near.length;i++)for(let j=i+1;j<near.length;j++)for(const p of intersect(near[i],near[j]))if(contains(near[i],p)&&contains(near[j],p))offer(p,{kind:"intersection",ids:[near[i].id,near[j].id]},"Пересечение",1);
    for(const r of this.state.rectangle_centres||[])offer(r.uv,{kind:"rect_center",diagonal:r.diagonal,ids:r.ids},"Центр прямоугольника",2);
   }
-  const exact=cands.filter(c=>c.rank<6).sort((a,b)=>Math.round(a.d/2)-Math.round(b.d/2)||a.rank-b.rank||a.d-b.d)[0];
+  const exact=closestPoint||cands.filter(c=>c.rank<6).sort((a,b)=>Math.round(a.d/2)-Math.round(b.d/2)||a.rank-b.rank||a.d-b.d)[0];
   const anchor=this.anchors.at(-1),a=anchor?.uv;
   let tang=null;
   if(useRelations&&a&&this.tool==="line"){
@@ -715,6 +750,7 @@ export class SketchEditor {
      if(contains(c,p)&&dist<=18&&(!tang||dist<tang.d))tang={uv:p,ref:{kind:"on",id:c.id},relation:{kind:"tangent",id:c.id},label:"Касание",d:dist,guide:a};}
    }
   }
+  if(tang)cands.push(tang);
   if(exact&&!(exact.ref.kind==="quadrant"&&tang&&tang.d<exact.d))return acquire(exact);
   const modelPoint=this.modelPointHit(cursor);
   if(modelPoint)return modelPoint;
@@ -728,6 +764,11 @@ export class SketchEditor {
   }
   const on=cands.filter(c=>c.rank===6).sort((a,b)=>a.d-b.d)[0];
   if(hover&&on)this.rememberSnap(on,curves);
+  let edge;
+  for(const m of models){
+   const hit=this.pathHit(cursor,m.path,edge?.d??gt);
+   if(hit){const a=m.path[hit.index-1],b=m.path[hit.index];edge={uv:add(a,sub(b,a),hit.t),ref:{kind:"model_edge",id:m.id},label:"Ребро модели",d:hit.d};}
+  }
   const guides={},rectangle=a&&(this.tool==="rect"||this.tool==="center_rect");
   let suggestion;
   if(useGuides){
@@ -744,7 +785,7 @@ export class SketchEditor {
     if(d<=gt*tol/9&&(!guides[axis]||guides[axis].src&&d<guides[axis].d))guides[axis]={src,uv,k,d};
    }
    // A second guide can complete an axis-aligned line without first visiting its source.
-   if(usePoints&&!on&&(this.tool==="point"||this.tool==="line"&&a||rectangle)){
+   if(usePoints&&!on&&!edge&&(this.tool==="point"||this.tool==="line"&&a||rectangle)){
     const locked=Object.values(guides).find(g=>g.uv===a);
     // Only explicitly acquired sources add a persistent alignment to the sketch.
     const auto={};
@@ -791,9 +832,9 @@ export class SketchEditor {
      if(contains(c,p)&&d<=12)hits.push({uv:p,ref:c.ref||{kind:models.includes(c)?"model_edge":"on",id:c.id},label:"Пересечение с направляющей",d,alignments,guideLines,inferredAxis});
     }
    }
-   if(hits.length)return hits.sort((a,b)=>a.d-b.d)[0];
+   if(hits.length){cands.push(...hits);return hits.sort((a,b)=>a.d-b.d)[0];}
   }
-  const sizes=rectangle&&useRelations&&!on?this.rectangleSizes(a,q,guides,gt*tol/9):[];
+  const sizes=rectangle&&useRelations&&!on&&!edge?this.rectangleSizes(a,q,guides,gt*tol/9):[];
   if(gs.length||sizes.length){
    const labels=gs.map(([k])=>k==="horizontal"?"Горизонталь":"Вертикаль");
    for(const {k,value} of sizes){guided[k]=value;labels.push(k?"Равная высота":"Равная ширина");}
@@ -813,12 +854,7 @@ export class SketchEditor {
     }
     if(this.tool==="circle"&&c.kind==="circle"){const p=add(a,v,c.r/L),dist=screenDistance(p);if(dist<=gt)opts.push({uv:p,relation:{kind:"equal",id},label:"Равный радиус",d:dist,guide:a});}
    }
-   if(opts.length)return opts.sort((a,b)=>a.d-b.d)[0];
-  }
-  let edge;
-  for(const m of models){
-   const hit=this.pathHit(cursor,m.path,edge?.d??gt);
-   if(hit){const a=m.path[hit.index-1],b=m.path[hit.index];edge={uv:add(a,sub(b,a),hit.t),ref:{kind:"model_edge",id:m.id},label:"Ребро модели",d:hit.d};}
+   if(opts.length){cands.push(...opts);return opts.sort((a,b)=>a.d-b.d)[0];}
   }
   return edge||{uv:q};
  }
@@ -966,7 +1002,7 @@ export class SketchEditor {
  }
  drawAt(q,e){
   const hit=this.snap(q,e.shiftKey),tool=this.tool;
-  this.snapSources=[];
+  this.snapSources=[];this.mouse=null;
   if(tool==="text"){
    e.preventDefault();
    this.startText(this.drawingPoint(hit,e.shiftKey||!$("sk-snap-enabled").checked));
@@ -1510,6 +1546,18 @@ export class SketchEditor {
   }
   if(this.mouse?.label&&this.tool!=="select")this.drawSnap(this.mouse);
  }
+ snapLength(size){
+  const unit=this.state.units,value=this.dimensionNumber(size).toLocaleString("ru",{maximumFractionDigits:4});
+  return value+" "+({mm:"мм",cm:"см",m:"м"}[unit]||unit);
+ }
+ snapBadge(text,x,y){
+  const c=this.ctx;
+  c.save();c.font="bold 12px system-ui";c.textAlign="center";c.textBaseline="middle";
+  const w=c.measureText(text).width+14;
+  const cx=Math.max(w/2+2,Math.min(this.w-w/2-2,x)),cy=Math.max(12,Math.min(this.h-12,y));
+  c.fillStyle="#006b48";c.beginPath();c.roundRect(cx-w/2,cy-10,w,20,5);c.fill();
+  c.fillStyle="white";c.fillText(text,cx,cy);c.restore();
+ }
  drawSnap(hit){
   const c=this.ctx,green="#008456",p=hit.uv;
   const marker=(uv,path,width=2)=>{
@@ -1519,6 +1567,11 @@ export class SketchEditor {
    c.strokeStyle="#fff";c.lineWidth=width+2.5;c.stroke(glyph);
    c.strokeStyle=green;c.lineWidth=width;c.stroke(glyph);c.restore();
   };
+  for(const [from,to] of hit.segments||[]){
+   this.line(from,to,green,1.5,[5,4]);
+   marker(from,"M-2 -2H2V2H-2Z",1.3);
+   if(distance(p,to)>1e-7)marker(to,"M-2 -2H2V2H-2Z",1.3);
+  }
   if(hit.suggestion){
    const {target,source}=hit.suggestion;
    this.line(source,target,green,1,[3,5]);
@@ -1529,6 +1582,8 @@ export class SketchEditor {
    marker(src,"M-3 -3H3V3H-3Z",1.5);
   }
   const glyphs={
+   mirror:"M0 -7V7M-3 -4L-7 4H-3ZM3 -4L7 4H3Z",angle:"M6 4H-6L4 -5",
+   step:"M-7 -4V4M0 -4V4M7 -4V4M-7 0H7",gap:"M-7 -5V5M7 -5V5M-4 0H4M-2 -2L-4 0L-2 2M2 -2L4 0L2 2",
    point:"M-5 -5H5V5H-5Z",mid:"M0 -6L6 5H-6Z",quadrant:"M0 -6L6 0L0 6L-6 0Z",
    rect_center:"M-6 -6H6V6H-6ZM-3 0H3M0 -3V3",intersection:"M-5 -5L5 5M-5 5L5 -5",
    tangent:"M-7 -5H7M0 -5A5 5 0 1 1 0 5A5 5 0 1 1 0 -5",
@@ -1540,18 +1595,19 @@ export class SketchEditor {
    if(!a)break;
    const mid=[...p];
    mid[k]=this.tool==="center_rect"?a[k]:(a[k]+p[k])/2;
-   const [x,y]=this.screen(mid),unit=this.state.units;
-   const value=this.dimensionNumber(size).toLocaleString("ru",{maximumFractionDigits:4});
-   const text="= "+value+" "+({mm:"мм",cm:"см",m:"м"}[unit]||unit);
-   c.save();c.font="bold 12px system-ui";c.textAlign="center";c.textBaseline="middle";
-   const w=c.measureText(text).width+14;
-   const cx=Math.max(w/2+2,Math.min(this.w-w/2-2,x+(k?Math.sign(p[0]-a[0])*(w/2+8):0)));
-   const cy=Math.max(12,Math.min(this.h-12,y-(k?0:Math.sign(p[1]-a[1])*19)));
-   c.fillStyle="#006b48";c.beginPath();c.roundRect(cx-w/2,cy-10,w,20,5);c.fill();
-   c.fillStyle="white";c.fillText(text,cx,cy);c.restore();
+   const [x,y]=this.screen(mid);
+   this.snapBadge("= "+this.snapLength(size),x+(k?Math.sign(p[0]-a[0])*42:0),y-(k?0:Math.sign(p[1]-a[1])*19));
   }
-  const kind=hit.relation?.kind||hit.ref?.kind||(hit.sizes?.length?"equal":null);
+  const kind=hit.icon||hit.relation?.kind||hit.ref?.kind||(hit.sizes?.length?"equal":null);
   const axis=hit.guideLines?.length===1&&(hit.guideLines[0][0]===p[0]?"vertical":"horizontal");
   marker(p,glyphs[kind]||(hit.guideLines?glyphs[axis]||glyphs.intersection:"M-5 0A5 5 0 1 1 5 0A5 5 0 1 1 -5 0Z"));
+  const text=[];
+  if(hit.value)text.push((hit.caption||"")+this.snapLength(hit.value));
+  else if(hit.caption)text.push(hit.caption);
+  if(hit.choices)text.push("Tab "+(hit.index+1)+"/"+hit.choices.length);
+  if(text.length){
+   const [x,y]=this.screen(p);
+   this.snapBadge(text.join("  ·  "),x,y-22);
+  }
  }
 }
