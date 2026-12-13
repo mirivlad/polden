@@ -1181,10 +1181,11 @@ try{
   for(const kind of ["fillet","chamfer"])for(const preselect of [false,true]){
    const name=kind+(preselect?"-before":"-after");
    await openDocument(source);await volume(12000);await documentMenu("view-top");await cubeFaces("top");
-   const face=await modelPixel([30,14,40],"top"),edge=await modelPixel([40,14,40],"top");
-   if(preselect)await page.mouse.click(...face);
+   const facePoint=()=>modelPixel([30,14,40],"top");
+   if(preselect)await page.mouse.click(...await facePoint());
    await page.locator("#"+kind).click();await dialog.waitFor({state:"visible"});
    await page.locator("#solid-value").fill("1.5");
+   const face=await facePoint(),edge=await modelPixel([40,14,40],"top");
    assert.deepEqual(await page.locator("#solid-pick option").evaluateAll(options=>options.map(o=>o.value)),["edge"]);
    if(!preselect){
     const before=await scene.screenshot();
