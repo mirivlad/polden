@@ -344,6 +344,21 @@ try{
   const sketchBar=page.locator("#sketch-tools");
   assert(await sketchBar.locator(":scope .tool img:visible").evaluateAll(images=>images.every(img=>
    img.complete&&img.naturalWidth>0&&img.getBoundingClientRect().width===26)));
+  const originalSize=page.viewportSize();
+  for(const width of [950,1024,1366,1920]){
+   await page.setViewportSize({width,height:768});
+   const hiddenTools=await sketchBar.evaluate(bar=>{
+    const buttons=bar.querySelectorAll(".tool,summary,#sk-finish-toolbar");
+    return [...buttons].filter(button=>{
+     const r=button.getBoundingClientRect();
+     return r.left<0||r.right>innerWidth||!button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+    }).map(button=>button.title||button.id);
+   });
+   assert.deepEqual(hiddenTools,[],"sketch tools out of reach at "+width);
+   const canvas=await cv.boundingBox(),panel=await page.locator("#sketch-panel").boundingBox();
+   assert(canvas.x+canvas.width<=panel.x+1||panel.x+panel.width<=canvas.x+1,"sketch panel covers canvas at "+width);
+  }
+  await page.setViewportSize(originalSize);
   await capture("A-sketch-toolbar");
   const rectangleMenu=sketchBar.locator('[data-tool-group="rect"] summary');
   await rectangleMenu.focus();await page.keyboard.press("ArrowDown");await page.keyboard.press("ArrowDown");
@@ -1166,10 +1181,11 @@ try{
   for(const kind of ["fillet","chamfer"])for(const preselect of [false,true]){
    const name=kind+(preselect?"-before":"-after");
    await openDocument(source);await volume(12000);await documentMenu("view-top");await cubeFaces("top");
-   const face=await modelPixel([30,14,40],"top"),edge=await modelPixel([40,14,40],"top");
-   if(preselect)await page.mouse.click(...face);
+   const facePoint=()=>modelPixel([30,14,40],"top");
+   if(preselect)await page.mouse.click(...await facePoint());
    await page.locator("#"+kind).click();await dialog.waitFor({state:"visible"});
    await page.locator("#solid-value").fill("1.5");
+   const face=await facePoint(),edge=await modelPixel([40,14,40],"top");
    assert.deepEqual(await page.locator("#solid-pick option").evaluateAll(options=>options.map(o=>o.value)),["edge"]);
    if(!preselect){
     const before=await scene.screenshot();
@@ -2785,9 +2801,21 @@ try{
  await sketchButton.click();
  await planeDialog.waitFor({state:"visible"});
  assert(!(await cv.isVisible()));
+ const planes=page.locator("[data-plane] img");
+ assert.deepEqual(await planes.evaluateAll(images=>images.map(img=>img.getAttribute("src"))),
+  ["icons/plane_top.png","icons/plane_front.png","icons/plane_right.png"]);
+ assert(await planes.evaluateAll(images=>images.every(img=>img.complete&&img.naturalWidth>0)));
  await capture("A-sketch-choose-plane");
+ const planeCanvas=page.locator("#view > canvas").first(),plain=await planeCanvas.screenshot();
+ for(const name of ["Top","Front","Right"]){
+  const row=page.locator(`[data-plane="${name}"]`);
+  await row.hover();
+  assert(await row.evaluate(b=>b.classList.contains("plane-hover")));
+  assert(!plain.equals(await planeCanvas.screenshot()),"Missing plane highlight for "+name);
+ }
  await page.keyboard.press("Escape");
  await planeDialog.waitFor({state:"hidden"});
+ assert.equal(await page.locator(".plane-hover").count(),0);
  assert.equal(await page.locator("#features button").count(),0);
  await sketchButton.click();
  await page.locator('[data-plane="Front"]').click();
@@ -2797,7 +2825,8 @@ try{
  await documentMenu("view-top");await cubeFaces("top");
  await sketchButton.click();
  await planeDialog.waitFor({state:"visible"});
- const planePoint=[scene.x+scene.width/2+60,scene.y+scene.height/2+55];
+ const planeView=await planeCanvas.boundingBox();
+ const planePoint=[planeView.x+planeView.width/2+60,planeView.y+planeView.height/2+55];
  const canvas=page.locator("#view > canvas").first(),unhovered=await canvas.screenshot();
  async function movePlanePointer(x,y){
   const frame=await page.locator("body").getAttribute("data-renders");
@@ -2806,7 +2835,9 @@ try{
   return canvas.screenshot();
  }
  assert(!unhovered.equals(await movePlanePointer(...planePoint)));
- assert(unhovered.equals(await movePlanePointer(scene.x+scene.width-40,scene.y+scene.height-40)));
+ assert.equal(await page.locator(".plane-hover").getAttribute("data-plane"),"Top");
+ assert(unhovered.equals(await movePlanePointer(planeView.x+planeView.width-40,planeView.y+planeView.height-40)));
+ assert.equal(await page.locator(".plane-hover").count(),0);
  await page.mouse.click(...planePoint);
  await cv.waitFor({state:"visible"});
  assert.equal(await page.locator("#sk-plane").textContent(),"Top");
