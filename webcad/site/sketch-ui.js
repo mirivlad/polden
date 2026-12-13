@@ -1305,7 +1305,7 @@ export class SketchEditor {
     const v=sub(from,tip),len=Math.hypot(...v);
     if(len<=1)continue;
     const u=v.map(x=>x/len),n=[-u[1],u[0]],base=add(tip,u,7);
-    ctx.beginPath();ctx.moveTo(...add(base,n,3));ctx.lineTo(...tip);ctx.lineTo(...add(base,n,-3));ctx.stroke();
+    ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(...add(base,n,2.4));ctx.lineTo(...tip);ctx.lineTo(...add(base,n,-2.4));ctx.fill();
    }
    wanted.add(c.id);
    if(c.id==="dimension-preview"){
@@ -1394,16 +1394,18 @@ export class SketchEditor {
  drawFrame(regions){this.canvas.dataset.snap=this.mouse?.label||"";this.canvas.dataset.transform=JSON.stringify({center:this.center,scale:this.scale,width:this.w,height:this.h});const c=this.ctx;
   c.clearRect(0,0,this.w,this.h);
   this.updateScaleBar(this.scale,this.state.units);
-  const step=10**Math.floor(Math.log10(60/this.scale)),span=1200/this.scale;
+  const unit=10**Math.floor(Math.log10(24/this.scale));
+  const step=unit*[1,2,5,10].find(n=>n*unit*this.scale>=24);
+  const span=Math.hypot(this.w,this.h)/this.scale;
   const start=this.center.map(q=>Math.floor((q-span/2)/step)*step);
   const end=start.map(q=>q+span+step);
   for(let i=0;i<Math.floor(span/step)+2;i++){
    const x=start[0]+i*step,y=start[1]+i*step;
-   this.line([x,start[1]],[x,end[1]],"rgba(77,115,179,.10)");
-   this.line([start[0],y],[end[0],y],"rgba(77,115,179,.10)");
+   this.line([x,start[1]],[x,end[1]],"rgba(88,119,150,.075)");
+   this.line([start[0],y],[end[0],y],"rgba(88,119,150,.075)");
   }
   this.drawOrigin(c);
-  if($("sk-show-regions").checked){c.fillStyle="rgba(102,158,242,.42)";for(const region of regions||[]){c.beginPath();for(const tri of region.triangles){c.moveTo(...this.screen(region.vertices[tri[0]]));c.lineTo(...this.screen(region.vertices[tri[1]]));c.lineTo(...this.screen(region.vertices[tri[2]]));c.closePath();}c.fill();}}
+  if($("sk-show-regions").checked){c.fillStyle="rgba(78,154,215,.30)";for(const region of regions||[]){c.beginPath();for(const tri of region.triangles){c.moveTo(...this.screen(region.vertices[tri[0]]));c.lineTo(...this.screen(region.vertices[tri[1]]));c.lineTo(...this.screen(region.vertices[tri[2]]));c.closePath();}c.fill();}}
   for(const m of this.state.model_edges||[]){const color=this.mouse?.ref?.id===m.id||this.dimensionMode&&this.dimensionPicks.some(r=>r.id===m.id)?"#dca527":"#b0b6bd";for(let i=1;i<m.path.length;i++)this.line(m.path[i-1],m.path[i],color,1.4);}
   const {entities,points}=this.state.draft;
   for(const {guide} of this.state.rectangle_centres||[]){

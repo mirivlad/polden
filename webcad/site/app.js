@@ -1,3 +1,5 @@
+import {studioRenderer,partColor,outlineMaterial,fittedSpan} from "./cad-view.js";
+import {setupAssembly} from "./assembly.js";
 import {setupPrintCheck} from "./print-check.js";
 import {setupProjects} from "./projects-ui.js";
 import {setupDrafts} from "./project-drafts.js";
@@ -58,6 +60,7 @@ function updateScaleBar(scale,unit){
  const length=[1,2,5,10].map(n=>n*magnitude).filter(n=>n<=raw).at(-1)||magnitude;
  const label=unit==="mm"&&length>=1000?[length/1000,"м"]:
   unit==="mm"&&length<1?[length*1000,"мкм"]:[length,displayUnit(unit)];
+ bar.dataset.pixelsPerMm=scale;
  bar.firstElementChild.style.width=length*factor*scale+"px";
  bar.lastElementChild.textContent=Number(label[0].toPrecision(2))+" "+label[1];bar.hidden=false;
 }
@@ -87,7 +90,7 @@ function invalidate(){
  frame=requestAnimationFrame(()=>{
   frame=0;
   updateCameraClipping();
-  renderer.render(scene,camera);
+  studio.render();
   viewCube.draw(camera);
   drawModelOrigin();
   for(const label of $("sketch-plane-labels").children){
@@ -107,8 +110,7 @@ try{
  controls.mouseButtons.LEFT=-1;controls.mouseButtons.MIDDLE=THREE.MOUSE.PAN;controls.mouseButtons.RIGHT=THREE.MOUSE.ROTATE;
  controls.addEventListener("change",invalidate);
 }catch(e){error("WebGL: "+e.message);}
-scene.add(new THREE.HemisphereLight(0xffffff,0x879ab1,2.2));
-const light=new THREE.DirectionalLight(0xffffff,2);light.position.set(80,-100,180);scene.add(light);
+const studio=studioRenderer(renderer,scene,camera);
 function resize(){
  if(!renderer)return;
  const w=Math.max(1,$("view").clientWidth),h=Math.max(1,$("view").clientHeight),a=w/h;
@@ -118,7 +120,7 @@ function resize(){
  invalidate();
 }
 new ResizeObserver(resize).observe($("view"));
-function fit(){if(!controls)return;const box=new THREE.Box3().setFromObject(previewGroup.children.length?previewGroup:group);if(!previewGroup.children.length||profileMode())box.expandByObject(regionGroup);if(box.isEmpty())return;const c=box.getCenter(new THREE.Vector3()),size=box.getSize(new THREE.Vector3()).length(),direction=camera.position.clone().sub(controls.target).normalize();span=Math.max(size*1.45,1);camera.zoom=1;controls.target.copy(c);camera.position.copy(c).addScaledVector(direction,Math.max(size*2,10));resize();controls.update();invalidate();}
+function fit(){if(!controls)return;const box=new THREE.Box3().setFromObject(previewGroup.children.length?previewGroup:group);if(!previewGroup.children.length||profileMode())box.expandByObject(regionGroup);if(box.isEmpty())return;const c=box.getCenter(new THREE.Vector3()),size=box.getSize(new THREE.Vector3()).length(),direction=camera.position.clone().sub(controls.target).normalize();span=fittedSpan(box,camera,$("view"));camera.zoom=1;controls.target.copy(c);camera.position.copy(c).addScaledVector(direction,Math.max(size*2,10));resize();controls.update();invalidate();}
 function centerModelOrbit(){
  const bounds=new THREE.Box3().setFromObject(group);
  if(!controls||bounds.isEmpty())return;
@@ -280,11 +282,11 @@ function drawRegions(){
   const lines=[];for(const v of r.edges)segments(v,lines);
   if(lines.length){const edge=new THREE.LineSegments(lineGeometry(lines),new THREE.LineBasicMaterial({color:active?0xf8cf80:0x1f6bd9,depthTest:!active}));edge.renderOrder=5;regionGroup.add(edge);}
  }
- if(profileMode()&&solidContext){for(const [sketch,s] of Object.entries(solidContext.catalog.sketches)){if(!visibleSketches.includes(sketch)&&$("solid-pick").value!=="axis"&&!vals("solid-curves").some(r=>r.sketch===sketch)&&val("solid-axis")?.sketch!==sketch)continue;for(const c of s.curves){const lines=[];for(const path of c.paths)segments(path.flat(),lines);if(!lines.length)continue;const selectedCurve=vals("solid-curves").some(r=>r.sketch===sketch&&(r.only?r.only.includes(c.id):r.entity===c.id||s.curves.find(x=>x.id===r.entity)?.chain?.includes(c.id))),axis=val("solid-axis"),active=selectedCurve||(axis?.sketch===sketch&&axis.line===c.id);const l=new THREE.LineSegments(lineGeometry(lines),new THREE.LineBasicMaterial({color:active?0xf8cf80:c.construction?0x738094:0x1f6bd9,depthTest:false}));l.renderOrder=6;regionGroup.add(l);}}}
+ if(profileMode()&&solidContext){for(const [sketch,s] of Object.entries(solidContext.catalog.sketches)){if(!visibleSketches.includes(sketch)&&$("solid-pick").value!=="axis"&&!vals("solid-curves").some(r=>r.sketch===sketch)&&val("solid-axis")?.sketch!==sketch)continue;for(const c of s.curves){const lines=[];for(const path of c.paths)segments(path.flat(),lines);if(!lines.length)continue;const selectedCurve=vals("solid-curves").some(r=>r.sketch===sketch&&(r.only?r.only.includes(c.id):r.entity===c.id||s.curves.find(x=>x.id===r.entity)?.chain?.includes(c.id))),axis=val("solid-axis"),active=selectedCurve||(axis?.sketch===sketch&&axis.line===c.id);const l=new THREE.LineSegments(lineGeometry(lines),new THREE.LineBasicMaterial({color:active?0xf8cf80:c.construction?0x738094:0x1f6bd9,depthTest:!active&&fid!==sketch}));l.renderOrder=6;regionGroup.add(l);}}}
  if(!profileMode())for(const sketch of visibleSketches)for(const c of current.sketch_curves?.[sketch]||[]){
   const lines=[];for(const path of c.paths)segments(path.flat(),lines);if(!lines.length)continue;
   const active=sketchCurvePicks.some(r=>r.sketch===sketch&&r.entity===c.id);
-  const l=new THREE.LineSegments(lineGeometry(lines),new THREE.LineBasicMaterial({color:active?0xf8cf80:c.construction?0x738094:0x1f6bd9,depthTest:false}));
+  const l=new THREE.LineSegments(lineGeometry(lines),new THREE.LineBasicMaterial({color:active?0xf8cf80:c.construction?0x738094:0x1f6bd9,depthTest:!active&&fid!==sketch}));
   l.renderOrder=6;regionGroup.add(l);
  }
  document.body.dataset.visibleSketches=visibleSketches.join(" ");
@@ -793,6 +795,7 @@ async function pasteAfterFeature(index){
  if(model===current)await pasteFeatures(text,index);
 }
 window.addEventListener("paste",event=>{
+ if($("asm-dialog")?.open)return;
  if(event.target.closest?.("input,textarea,select,[contenteditable]")||!canEditHistory())return;
  const text=event.clipboardData?.getData("text/plain")||"";
  if(!featureClipboard&&!text.includes('"freeshape-features"'))return;
@@ -1049,9 +1052,9 @@ function renderModel(result,refit=false){
  for(const m of result.meshes){
   const g=lineGeometry(m.vertices);g.setIndex(m.triangles);
   if(m.normals.length===m.vertices.length)g.setAttribute("normal",new THREE.Float32BufferAttribute(m.normals,3));else g.computeVertexNormals();
-  const mesh=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:0xb9c8db,roughness:.65,metalness:.05,side:THREE.DoubleSide}));mesh.userData={part:m.id,tri_face:m.tri_face,color:m.color?new THREE.Color(...m.color.slice(0,3)):0xb9c8db};group.add(mesh);pickables.push(mesh);
+  const mesh=studio.mesh(g,partColor(m.color));mesh.userData={part:m.id,tri_face:m.tri_face,color:partColor(m.color)};group.add(mesh);pickables.push(mesh);
   const all=[];m.edges.forEach((v,index)=>{if(v.length<6)return;edgeData.push({part:m.id,index,v});segments(v,all);});
-  if(all.length)group.add(new THREE.LineSegments(lineGeometry(all),new THREE.LineBasicMaterial({color:0x31465e})));
+  if(all.length)group.add(new THREE.LineSegments(lineGeometry(all),outlineMaterial()));
  }
  $("name").textContent=result.name;$("tab-name").textContent=result.name;$("units").value=result.units;$("feature-count").textContent="("+result.features.length+")";$("part-count").textContent="("+result.parts.length+")";$("parts").replaceChildren(...result.parts.map(p=>{const b=treeButton("part",p.name);b.dataset.part=p.id;b.onclick=()=>{if(measuring()){selectMeasurement({kind:"part",part:p.id});return;}if(solidKind){const mode=$("solid-pick").value;if(mode==="body-parts"){setPicked("solid-body-parts",p.id);syncSolidHighlights();schedulePreview();return;}if(mode==="scope"){setPicked("solid-scope",p.id,true);solidAutoOp=false;syncSolidHighlights();schedulePreview();return;}if(["target","target2"].includes(mode)){const suffix=mode==="target2"?"2":"";if($("solid-end"+suffix).value==="up_to_part"){setPicked("solid-target"+suffix,{kind:"part",id:p.id});solidAutoDirection=true;syncSolidHighlights();schedulePreview();return;}}}facePick=null;edgePicks=[];partPick=partPick===p.id?null:p.id;updateSelection();};return b;}));$("features").replaceChildren();
  const available=new Set(result.features.map(f=>f.id));
@@ -1134,6 +1137,7 @@ function filterTree(){
 function selectedFeature(){return current?.features.find(x=>x.id===selected);}
 function selectFeature(){const f=selectedFeature();$("feature-actions").hidden=!f;$("edit-sketch").hidden=f?.type!=="sketch";$("edit-plane").hidden=f?.plane_type!=="offset";$("edit-hole").hidden=!f?.editable_hole;$("edit-solid").hidden=!Object.hasOwn(solidTitles,f?.type);$("suppress").textContent=f?.suppressed?"Восстановить":"Подавить";$("edit").hidden=sketchEditor.active||!(f?.type==="extrude"&&typeof f.depth==="number"&&(f.params?.end||"blind")==="blind")||!!solidKind||editingVariable();if(!$("edit").hidden){const factor=unitFactor(current.units);$("depth").value=Number((f.depth/factor).toFixed(8));$("depth").min=.001/factor;$("quick-depth-label").textContent="Глубина, "+displayUnit(current.units);}drawRegions();updateFeatureHighlight();buttons();}
 function buttons(){const active=sketchEditor?.active;
+ $("assembly").disabled=!canEditModel();
  $("print-check").disabled=!canEditModel()||!current?.parts.length;
  for(const id of ["new","demo","open","import-step","import-stl","projects-menu","import-font","save","step","stl","export-3mf","rebuild","variable","datum-plane","hole","measure","fit","apply","sketch","extrude","revolve","fillet","chamfer","thread","shell","draft","sweep","loft","split","mirror","linear_pattern","circular_pattern","move","spur_gear","standard_part","undo","redo"]){
   const needsDoc=!["new","demo","open"].includes(id);
@@ -1150,7 +1154,10 @@ function buttons(){const active=sketchEditor?.active;
  $("sketch-plane-cancel").disabled=busy;
 }
 async function request(op,args={}){if(busy)throw Error("Вычисление уже выполняется");if(op!=="units")closeMeasurements();if(solidKind&&op!=="solid")closeSolid();if(editingVariable()&&op!=="variable")closeVariable();if(sketchEditor.active&&!op.startsWith("sketch_"))throw Error("Сначала завершите эскиз");busy=true;buttons();clearError();status("Вычисление…");try{const r=await call(op,args);status("Готово");return r;}catch(e){if(op==="sketch_install_font")status("Готово");else error(e);throw e;}finally{busy=false;buttons();}}
-async function run(op,args={},refit=false,draft={}){try{const r=await request(op,args);if(r.file!==undefined){const bytes=op==="export"?Uint8Array.from(atob(r.file),c=>c.charCodeAt(0)):r.file;const url=URL.createObjectURL(new Blob([bytes],{type:"application/octet-stream"}));const a=document.createElement("a");a.href=url;a.download=r.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}else{if(["open","demo","new"].includes(op)){drafts?.replace(draft.binding,draft.record);accountModel=false;selected=null;selectedRows.clear();selectionAnchor=selectedFolder=null;selectStandardPlane(null);closeSketchPlanePrompt();}if(op==="solid"){solidOriginal=null;solidEdit=null;solidKind=null;solidContext=null;$("solid-dialog").hidden=true;}renderModel(r,refit);if(op==="solid"&&args.kind==="extrude")centerModelOrbit();if(op!=="new"&&!draft.record)drafts?.changed(r.name,!!draft.binding);if(op==="units"&&measuring())updateMeasurements();}return r;}catch(e){return null;}}
+async function run(op,args={},refit=false,draft={}){
+ const replacing=["open","demo","new"].includes(op);
+ if(replacing&&!assemblyUI.confirmReplace())return null;
+ try{const r=await request(op,args);if(r.file!==undefined){const bytes=op==="export"?Uint8Array.from(atob(r.file),c=>c.charCodeAt(0)):r.file;const url=URL.createObjectURL(new Blob([bytes],{type:"application/octet-stream"}));const a=document.createElement("a");a.href=url;a.download=r.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}else{if(replacing){assemblyUI.reset();drafts?.replace(draft.binding,draft.record);accountModel=false;selected=null;selectedRows.clear();selectionAnchor=selectedFolder=null;selectStandardPlane(null);closeSketchPlanePrompt();}if(op==="solid"){solidOriginal=null;solidEdit=null;solidKind=null;solidContext=null;$("solid-dialog").hidden=true;}renderModel(r,refit);if(op==="solid"&&args.kind==="extrude")centerModelOrbit();if(op!=="new"&&!draft.record)drafts?.changed(r.name,!!draft.binding);if(op==="units"&&measuring())updateMeasurements();}return r;}catch(e){return null;}}
 const diagnosticsPanel=$("errors").parentElement;
 const sketchEditor=new SketchEditor(request,(result,sketchView)=>{
  diagnosticsPanel.append($("errors"));renderModel(result);drafts?.changed(result.name);restoreSketchCamera(sketchView,sketchRotation);sketchRotation=null;buttons();
@@ -1968,15 +1975,15 @@ function showSolidPreview(result){
  for(const m of result.meshes){
   const g=lineGeometry(m.vertices);g.setIndex(m.triangles);
   if(m.normals.length===m.vertices.length)g.setAttribute("normal",new THREE.Float32BufferAttribute(m.normals,3));else g.computeVertexNormals();
-  const color=m.color?new THREE.Color(...m.color.slice(0,3)):0xb9c8db;
-  const mesh=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color,roughness:.65,metalness:.05,side:THREE.DoubleSide}));
+  const color=partColor(m.color);
+  const mesh=studio.mesh(g,color);
   previewGroup.add(mesh);
   previewGeometry?.meshes.push(mesh);
   const edges=[];m.edges.forEach((v,index)=>{
    segments(v,edges);
    if(v.length>=6)previewGeometry?.edges.push({part:m.id,index,v});
   });
-  if(edges.length)previewGroup.add(new THREE.LineSegments(lineGeometry(edges),new THREE.LineBasicMaterial({color:0x31465e})));
+  if(edges.length)previewGroup.add(new THREE.LineSegments(lineGeometry(edges),outlineMaterial()));
  }
  group.visible=false;$("preview-error").hidden=true;document.body.dataset.previewVolume=String(result.volume);document.body.dataset.previewArea=String(result.area);
  invalidate();
@@ -2350,7 +2357,7 @@ $("delete").onclick=()=>{
 $("rename").onclick=()=>{const f=selectedFeature();if(f){const name=prompt("Название",f.name);if(name?.trim())run("rename",{id:f.id,name:name.trim()});}};
 $("suppress").onclick=()=>{const f=selectedFeature();if(f)run("suppress",{id:f.id,value:!f.suppressed});};
 window.addEventListener("keydown",e=>{
- if($("sk-text-modal").open||systemFontDialog.open||$("projects-dialog").open||$("draft-dialog").open)return;
+ if($("asm-dialog")?.open||$("sk-text-modal").open||systemFontDialog.open||$("projects-dialog").open||$("draft-dialog").open)return;
  if(e.key==="Escape"&&!$("print-check-dialog").hidden){e.preventDefault();printCheck.close();return;}
  if(e.key==="Escape"&&measuring()){e.preventDefault();closeMeasurements();$("measure").focus();return;}
  if(e.key==="Escape"&&choosingSketchPlane()&&!busy){closeSketchPlanePrompt();return;}
@@ -2372,10 +2379,14 @@ window.addEventListener("keydown",e=>{
  else if(e.ctrlKey&&e.code==="KeyS"){e.preventDefault();run("save");}
 });
 $("offline").onclick=async()=>{if(!("serviceWorker" in navigator)){error("Офлайн-кэш требует HTTPS или localhost");return;}try{status("Подготовка офлайн-кэша…");const registration=await navigator.serviceWorker.register("./sw.js");await navigator.serviceWorker.ready;if(!navigator.serviceWorker.controller){await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error("Офлайн-кэш не активировался")),240000);navigator.serviceWorker.addEventListener("controllerchange",()=>{clearTimeout(timer);resolve();},{once:true});});}status("Офлайн-кэш готов");document.body.dataset.offline="ready";}catch(e){error(e);}};
-function canEditModel(){return ready&&current&&!busy&&!sketchEditor.active&&!solidKind&&!choosingSketchPlane()&&!editingVariable();}
+function canEditModel(){return ready&&current&&!$("asm-dialog")?.open&&!busy&&!sketchEditor.active&&!solidKind&&!choosingSketchPlane()&&!editingVariable();}
 const printCheck=setupPrintCheck({
  scene,dispose,invalidate,geometry:lineGeometry,meshes:()=>pickables,
  check:()=>request("print_check"),units:()=>({unit:displayUnit(current.units),factor:unitFactor(current.units)})
+});
+const assemblyUI=setupAssembly({
+ call,parts:()=>current.parts,dispose,lineGeometry,segments,
+ onOpen(){printCheck.close();closeMeasurements();},onClose:buttons
 });
 drafts=setupDrafts({
  capture:async()=> (await call("save")).file,

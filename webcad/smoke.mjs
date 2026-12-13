@@ -1468,6 +1468,67 @@ endsolid surface
   console.log("PASS print check detects open geometry and overlap, reports dimensions, and leaves history intact");
  }
 
+ // Create a hinge from the two upper circular edges in the fitted 1280 × 900 view.
+ {
+  const waitAssembly=async()=>{
+   await page.locator('#asm-dialog[aria-busy="false"]').waitFor();
+   assert.equal(await page.locator("#asm-status.asm-warning").count(),0,await page.locator("#asm-status").textContent());
+  };
+  async function action(id){await page.locator("#asm-"+id).click();await waitAssembly();}
+  async function saveAssembly(){
+   const download=page.waitForEvent("download");
+   await action("save");
+   return JSON.parse(await fs.readFile(await (await download).path(),"utf8"));
+  }
+  await menuCommand("new");await volume(0);
+  const buffer=await fs.readFile(new URL("../examples/hinge_parts.fshape",import.meta.url));
+  await page.locator("#file").setInputFiles({name:"hinge_parts.fshape",mimeType:"application/json",buffer});
+  await page.locator('#parts [data-part="F6:p1"]').waitFor();
+  await page.locator("#assembly").click();await waitAssembly();
+  for(const part of ["F2:p1","F4:p1"]){
+   await page.selectOption("#asm-source",part);await action("insert");
+  }
+  await action("start");await action("edge");
+  await page.selectOption("#asm-type","revolute");
+  const canvas=await page.locator("#asm-canvas").boundingBox();
+  for(const [x,y] of [[.252,.339],[.584,.51]]){
+   await page.mouse.click(canvas.x+canvas.width*x,canvas.y+canvas.height*y);
+  }
+  await action("mate");
+  assert.match(await page.locator("#asm-dof").textContent(),/· 1$/);
+  await action("forward");
+  assert.match(await page.locator("#asm-position").textContent(),/30°/);
+  await action("undo");await page.locator("[data-mate]").click();
+  assert.match(await page.locator("#asm-position").textContent(),/^Угол 0°/);
+  await action("redo");
+  const saved=await saveAssembly();
+  await action("new");
+  await page.locator("#asm-file").setInputFiles({name:"hinge.fasm",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(saved))});
+  await page.locator("[data-mate]").waitFor();await waitAssembly();
+  assert(await page.locator("#asm-copy").isHidden());
+  await page.locator("#asm-close").click();
+  await page.locator('#features button[data-feature="F2"]').dblclick();
+  await page.locator("#solid-value").fill("14");await page.locator("#solid-apply").click();
+  await page.locator("#solid-dialog").waitFor({state:"hidden"});
+  await page.locator("#assembly").click();await waitAssembly();
+  await page.locator("[data-mate]").click();
+  assert.match(await page.locator("#asm-position").textContent(),/30°/);
+  assert.match(await page.locator("#asm-dof").textContent(),/· 1$/);
+  const rebuilt=await saveAssembly();
+  assert(Math.abs(rebuilt.instances[1].T[2][3]-saved.instances[1].T[2][3]-4)<1e-5);
+  await action("check");assert.match(await page.locator("#asm-report").textContent(),/· 0$/);
+  await page.locator("#asm-close").click();
+  await menuCommand("demo");await volume(12000);
+  await page.locator("#assembly").click();await waitAssembly();
+  await action("insert");await action("insert");
+  const dx=(await saveAssembly()).instances[1].T[0][3];
+  await page.locator("#asm-x").fill(String(20-dx));await action("move");await action("check");
+  assert.match(await page.locator("#asm-report").textContent(),/6000 мм³/);
+  await action("undo");assert.equal(await page.locator("#asm-report").textContent(),"");
+  await saveAssembly();await page.locator("#asm-close").click();
+  console.log("PASS assembly edge picks, hinge motion, source rebuild after reopening, overlap and undo");
+ }
+
  // Interaction parity: box selection, live native drag and dimensions with expressions.
  await menuCommand("new");await volume(0);
  await beginSketch();
@@ -1613,7 +1674,8 @@ endsolid surface
  await page.waitForFunction(()=>Math.abs(Number(document.body.dataset.previewVolume)-31200)<.1);
  // Docking the operation panel changes the width of the picking surface.
  const solidView=await page.locator("#view").boundingBox();
- const worldSpan=1.45*Math.hypot(40,30,10),viewScale=solidView.height/worldSpan;
+ const pixelsPerMm=async()=>Number(await page.locator("#scale-bar").getAttribute("data-pixels-per-mm"));
+ const viewScale=await pixelsPerMm(),worldSpan=solidView.height/viewScale;
  await page.mouse.click(solidView.x+solidView.width/2+(worldSpan*.24-20)*viewScale,solidView.y+solidView.height/2+15*viewScale);
  assert.equal(await page.locator("#solid-target").inputValue(),"");
  console.log("PASS viewport face profile, offset to a plane, mirrored second end and removing the plane");
@@ -1634,7 +1696,7 @@ endsolid surface
  const mode=page.locator("#edge-mode");
  const viewMenu=mode.locator("xpath=ancestor::details[1]/summary");
  await viewMenu.click();await mode.check();
- const isoView=await page.locator("#view").boundingBox(),ppu=isoView.height/(1.45*Math.hypot(40,30,10));
+ const isoView=await page.locator("#view").boundingBox(),ppu=await pixelsPerMm();
  const hiddenEdge=[
   isoView.x+isoView.width/2+(-20+15)/Math.sqrt(2)*ppu,
   isoView.y+isoView.height/2-(20+15-2)/Math.sqrt(6)*ppu
@@ -1660,7 +1722,7 @@ endsolid surface
  await page.waitForFunction(a=>Math.abs(Number(document.body.dataset.previewVolume)-10*a)<.1,rightArea);
  await menuCommand("view-top");
  await page.locator("#fit").click();
- const multiView=await page.locator("#view").boundingBox(),multiScale=multiView.height/(1.45*Math.hypot(52,12,10));
+ const multiView=await page.locator("#view").boundingBox(),multiScale=await pixelsPerMm();
  await page.mouse.click(multiView.x+multiView.width/2-19*multiScale,multiView.y+multiView.height/2);
  const leftArea=Number(await page.locator("#solid-regions input:checked").getAttribute("data-area"));
  await page.waitForFunction(a=>Math.abs(Number(document.body.dataset.previewVolume)-10*a)<.1,rightArea+leftArea);

@@ -323,6 +323,12 @@ try{
   if(!(await control.isVisible()))await control.locator("xpath=ancestor::details[1]/summary").click();
   await control.click();
  }
+ async function checkInspector(dialog){
+  const [tools,tree,canvas]=await Promise.all([dialog,page.locator(".tree-panel"),page.locator("#view")].map(el=>el.boundingBox()));
+  assert(tools.width>=240&&tools.width<=tree.width);
+  assert(tools.x+tools.width<=canvas.x+1&&tools.y>=tree.y+tree.height-1);
+  assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1),"Panel content must fit its column");
+ }
  async function toolbarCases(){
   async function layout(id){
    return page.locator("#"+id).evaluate(bar=>{
@@ -343,7 +349,7 @@ try{
   const {tools:sketch,groups}=await layout("sketch-tools");
   const sketchBar=page.locator("#sketch-tools");
   assert(await sketchBar.locator(":scope .tool img:visible").evaluateAll(images=>images.every(img=>
-   img.complete&&img.naturalWidth>0&&img.getBoundingClientRect().width===26)));
+   img.complete&&img.naturalWidth>0&&img.getBoundingClientRect().width===23)));
   const originalSize=page.viewportSize();
   for(const width of [950,1024,1366,1920]){
    await page.setViewportSize({width,height:768});
@@ -1426,7 +1432,7 @@ try{
    ["mark","expression",'"Label A"',null,"Label A"],
   ]){
    await page.locator("#variable").click();await dialog.waitFor({state:"visible"});
-   assert.equal((await dialog.boundingBox()).width,300);
+   await checkInspector(dialog);
    await page.locator("#variable-name").fill(name);
    await page.locator("#variable-type").selectOption(kind);
    if(unit)await page.locator(kind==="fixed_length"?"#variable-unit":"#variable-angle-unit").selectOption(unit);
@@ -2828,15 +2834,14 @@ try{
  const planeView=await planeCanvas.boundingBox();
  const planePoint=[planeView.x+planeView.width/2+60,planeView.y+planeView.height/2+55];
  const canvas=page.locator("#view > canvas").first(),unhovered=await canvas.screenshot();
- async function movePlanePointer(x,y){
-  const frame=await page.locator("body").getAttribute("data-renders");
-  await page.mouse.move(x,y);
-  await page.waitForFunction(previous=>document.body.dataset.renders!==previous,frame);
+ async function movePlanePointer(x,y,expected){
+  await canvas.hover({position:{x:x-planeView.x,y:y-planeView.y}});
+  await page.waitForFunction(plane=>(document.querySelector(".plane-hover")?.dataset.plane??null)===plane,expected);
   return canvas.screenshot();
  }
- assert(!unhovered.equals(await movePlanePointer(...planePoint)));
+ assert(!unhovered.equals(await movePlanePointer(...planePoint,"Top")));
  assert.equal(await page.locator(".plane-hover").getAttribute("data-plane"),"Top");
- assert(unhovered.equals(await movePlanePointer(planeView.x+planeView.width-40,planeView.y+planeView.height-40)));
+ assert(unhovered.equals(await movePlanePointer(planeView.x+planeView.width-40,planeView.y+planeView.height-40,null)));
  assert.equal(await page.locator(".plane-hover").count(),0);
  await page.mouse.click(...planePoint);
  await cv.waitFor({state:"visible"});
@@ -2954,7 +2959,7 @@ try{
  await capture("F-01-sketch-committed");
  await page.locator("#extrude").click();
  const solidDialog=page.locator("#solid-dialog");await solidDialog.waitFor({state:"visible"});
- assert.equal((await solidDialog.boundingBox()).width,300);
+ await checkInspector(solidDialog);
  const creation=solidDialog.getByRole("radiogroup",{name:"Тип тела"});
  const body=creation.getByRole("radio",{name:"Тело",exact:true});
  assert(await body.isChecked());

@@ -1,0 +1,66 @@
+#assembly{display:flex;align-items:center;gap:6px;border:0;border-left:1px solid var(--border);border-radius:0;height:100%;margin-left:-12px;background:transparent;font-weight:600}
+#assembly img{width:17px}
+#assembly:hover{background:#d9e8f7}
+#asm-dialog{inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:#fff;color:var(--ink);font:13px system-ui,sans-serif}
+#asm-dialog[open]{display:grid;grid-template-columns:clamp(246px,18vw,288px) minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto}
+#asm-dialog header,#asm-dialog nav,#asm-dialog footer{grid-column:1/-1}
+#asm-dialog header button{border:0;background:transparent;padding:5px 10px;white-space:nowrap}
+#asm-dialog header button:hover,#asm-dialog .asm-tool:hover:not(:disabled){background:#e5eff9}
+#asm-dialog #asm-save{margin-left:auto;color:var(--blue);font-weight:600}
+#asm-dialog .asm-tool{padding:4px 7px;display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;font-size:12px}
+#asm-dialog .asm-tool svg{width:22px;height:22px;fill:none;stroke:#1d466c;stroke-width:1.55;stroke-linejoin:round;stroke-linecap:round}
+#asm-source{width:clamp(128px,16vw,226px);padding:4px 7px;margin:0 6px;border:1px solid var(--border);border-radius:4px;background:white}
+#asm-dialog #asm-start[aria-pressed=true]{background:#e1efff;color:#145ea9;opacity:1}
+#asm-close{align-self:stretch;display:flex;gap:7px;align-items:center;border:0;background:transparent;max-width:30%;padding:0 12px}
+#asm-close:hover{background:#e2ebf5}
+#asm-close img{width:17px}
+#asm-close span,#asm-status{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#asm-dof{margin-left:auto;margin-right:14px;white-space:nowrap;font-variant-numeric:tabular-nums}
+#asm-side{display:flex;flex-direction:column;border-right:1px solid var(--border);min-height:0}
+#asm-tree{padding:7px 5px;flex:auto;overflow:auto;min-height:84px}
+#asm-tree details+details{margin-top:7px}
+#asm-tree summary{padding:5px 7px;cursor:pointer;font-size:12px;font-weight:600}
+#asm-tree summary span{color:#667987}
+#asm-dialog #asm-tree button{height:28px;display:flex;align-items:center;gap:7px;padding:3px 8px 3px 20px;white-space:nowrap;overflow:hidden;font-size:12px;margin:0}
+#asm-tree button span{overflow:hidden;text-overflow:ellipsis}
+#asm-tree button i{width:12px;height:12px;flex:none;margin:0 2px;box-shadow:inset 0 0 0 1px #172f5340;border-radius:3px}
+#asm-tree button img{width:16px;height:16px}
+#asm-tree button small{margin-left:auto;font-size:11px;flex-shrink:0}
+#asm-tree #asm-mates button small{overflow:hidden;text-overflow:ellipsis;max-width:55%}
+#asm-tree .asm-muted{opacity:.55}
+#asm-inspector{padding:12px;max-height:62%;overflow:auto;border-top:1px solid var(--border);background:#fafbfd}
+#asm-inspector:not(:has(> div:not([hidden],:empty),> p:not([hidden]))){display:none}
+#asm-inspector label.asm-row{white-space:nowrap}
+#asm-inspector .asm-row{display:flex;align-items:center;gap:5px}
+#asm-dialog h3{margin:0 0 9px;font-size:13px}
+#asm-dialog hr{border:0;border-top:1px solid var(--border);margin:10px 0}
+#asm-dialog p{color:#53677e;font-size:12px;line-height:1.45;margin:8px 0}
+#asm-inspector button,#asm-inspector select,#asm-inspector input{padding:5px 7px;min-width:0}
+#asm-inspector select,#asm-inspector input{background:#fff;border:1px solid var(--border);border-radius:4px}
+#asm-inspector select,#asm-inspector .asm-row input[type=number]{width:100%}
+#asm-dialog .asm-row{margin-top:7px}
+#asm-dialog .asm-row button{flex:none;font-size:12px}
+#asm-dialog .asm-list button{display:block;width:100%;text-align:left;margin:3px 0;overflow-wrap:anywhere;border-color:transparent;background:transparent}
+#asm-dialog .asm-list button:hover{background:#e8eff8}
+#asm-dialog .asm-list button[aria-pressed=true]{background:#d9ebff;border-color:#99bfef}
+#asm-dialog .asm-list small{display:block;color:#546a82}
+#asm-dialog .asm-warning,#asm-dialog .asm-warning small{color:#ab361c}
+#asm-dialog button.primary:hover:not(:disabled){background:#145ba9}
+#asm-dialog [aria-pressed=true]{background:#d8ebff;color:#1158a8}
+#asm-dialog h3,#asm-dialog strong,#asm-picks{overflow-wrap:anywhere}
+#asm-view{position:relative;overflow:hidden;background:#fff}
+#asm-canvas{display:block;width:100%;height:100%;touch-action:none}
+#asm-views{position:absolute;top:8px;right:8px;text-align:center;transform-origin:top right;transform:scale(.86)}
+#asm-views .tool img{width:22px}
+#asm-empty{position:absolute;inset:40% 15% auto;text-align:center;pointer-events:none;color:#40566c}
+#asm-empty img{display:block;margin:0 auto 10px;width:40px}
+#asm-dialog[aria-busy=true]{cursor:progress}
+#asm-dialog[aria-busy=true] button{pointer-events:none}
+@media(max-width:780px){
+ #asm-dialog .menubar{gap:1px}
+ #asm-dialog .brand strong{display:none}
+ #asm-dialog header button{padding-inline:4px}
+ #asm-dialog[open]{grid-template-columns:222px minmax(0,1fr)}
+ #asm-dialog .asm-row button{padding-inline:4px}
+ #asm-views{transform:scale(.66)}
+}

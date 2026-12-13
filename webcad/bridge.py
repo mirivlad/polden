@@ -21,6 +21,7 @@ from freeshape import feature_clipboard as FC
 
 doc = None
 draft = None
+assembly = None
 solid_preview_pick_state = None
 TEXT_INPUT_LIMIT = 32767
 STEP_UPLOAD_PATH = pathlib.Path("/tmp/polden-import.step")
@@ -2520,21 +2521,162 @@ def attach_import(name, items):
     transaction(commit)
 
 
+# The assembly lives alongside one Part Studio. Only its explicit .fasm download
+# contains the assembly. It must not leak into .fshape saves or project drafts.
+def resolve_component(source):
+    if source.get("kind") != "studio" or source.get("uid") != doc.uid:
+        raise ValueError("Откройте исходную модель")
+    return doc.state.parts[doc.part_id(source["part"])]
+
+
+def assembly_view(a):
+    from freeshape import assembly as A
+    instances, meshes, mates, keys = [], {}, [], {}
+    for inst in a.instances:
+        iid = inst["id"]
+        part = a.parts[iid]
+        key = keys.setdefault(id(part.shape), iid)
+        if key not in meshes:
+            m = K.tessellate(part.shape)
+            meshes[key] = {"vertices": m.verts.ravel().tolist(), "normals": m.normals.ravel().tolist(),
+                           "triangles": m.tris.ravel().tolist(), "faces": m.tri_face.tolist(),
+                           "edges": [edge.ravel().tolist() for edge in m.edge_polys]}
+        instances.append({"id": iid, "name": inst["name"], "fixed": inst["fixed"], "T": inst["T"],
+                          "color": a.instance_color(inst), "hidden": inst.get("hidden", False),
+                          "mesh": key, "copy": iid in a.errors})
+    for m in a.mates:
+        angle, slide = A.mate_position(a.world_frame(m["a"]), a.world_frame(m["b"]))
+        mates.append({"id": m["id"], "type": m["type"], "a": m["a"]["inst"], "b": m["b"]["inst"],
+                      "angle": math.degrees(angle), "slide": slide, "error": m["id"] in a.errors})
+    return {"name": a.name, "instances": instances, "meshes": meshes, "mates": mates,
+            "dof": a.dof, "undo": a.can_undo(), "redo": a.can_redo(), "dirty": a.dirty}
+
+
+def assembly_command(req):
+    from freeshape import assembly as A
+    global assembly
+    action = req["action"]
+    a = assembly
+    if action == "open":
+        data = json.loads(req["content"])
+        if (data.get("format") != A.FILE_FORMAT or data.get("version", 1) != A.FILE_VERSION
+                or any(data.get(k) for k in ("subs", "patterns", "relations"))
+                or any(i["source"].get("kind") != "studio" for i in data.get("instances", []))
+                or any(m.get("suppressed") or m["type"] not in A.MATE_TYPES for m in data.get("mates", []))):
+            raise ValueError("Поддерживаются сборки из деталей Part Studio без подсборок, массивов и зависимостей")
+        ids = [i["id"] for i in data.get("instances", []) + data.get("mates", [])]
+        if len(set(ids)) != len(ids) or not all(isinstance(i, str) and i for i in ids):
+            raise ValueError("Некорректные идентификаторы в сборке")
+        for inst in data.get("instances", []):
+            matrix = np.asarray(inst["T"], dtype=float)
+            if matrix.shape != (4, 4) or not np.isfinite(matrix).all():
+                raise ValueError("Некорректное положение детали")
+            inst["T"] = matrix.tolist()
+        a = A.AssemblyDoc.from_dict(data, resolver=resolve_component)
+        if any(i["id"] not in a.parts for i in a.instances):
+            raise ValueError("Не найдена деталь или её встроенная копия")
+        a.solve()
+    elif action == "new" or a is None:
+        a = A.AssemblyDoc()
+        a.resolver = resolve_component
+    if action == "refresh":
+        previous = dict(a.parts)
+        a.refresh()
+        if any(i in previous and not p.shape.IsSame(previous[i].shape) for i, p in a.parts.items()):
+            a.dirty = True
+    elif action == "insert":
+        if doc.errors:
+            raise ValueError("Сначала исправьте ошибки перестроения")
+        if req["part"] not in doc.state.parts:
+            raise ValueError("Деталь не найдена")
+        a.insert({"kind": "studio", "uid": doc.uid, "part": req["part"], "studio_name": doc.name})
+    elif action in ("fixed", "remove", "move", "hidden"):
+        iid = req["id"]
+        inst = a.instance(iid)
+        if not inst:
+            raise ValueError("Деталь не найдена")
+        if action == "fixed":
+            a.set_fixed(iid, not inst["fixed"])
+        elif action == "hidden":
+            a.checkpoint()
+            a.set_hidden(iid, not inst.get("hidden"))
+        elif action == "remove":
+            a.delete_instances([iid])
+        else:
+            if inst["fixed"] or len(req["delta"]) != 3:
+                raise ValueError("Выберите подвижную деталь")
+            a.move_instance(iid, A.translation([number(v) for v in req["delta"]]))
+    elif action == "mate":
+        if req["a"]["id"] == req["b"]["id"] or req["type"] not in A.MATE_TYPES:
+            raise ValueError("Выберите геометрию двух разных деталей")
+        m = a.make_mate(req["type"])
+        for side in ("a", "b"):
+            pick = req[side]
+            if pick["kind"] not in ("edge", "face") or int(pick["index"]) < 0:
+                raise ValueError("Выберите грань или ребро")
+            m[side] = a.connector(pick["id"], pick["kind"], int(pick["index"]), pick.get("point"))
+        m.update(flip=bool(req.get("flip")), offset=number(req.get("offset", 0)))
+        a.add_mate(m)
+    elif action == "unmate":
+        a.delete_mates([req["id"]])
+    elif action == "drive":
+        m = a.mate(req["id"])
+        value = number(req["amount"])
+        if not m or m["type"] not in ("revolute", "slider", "cylindrical") or abs(value) > 3600:
+            raise ValueError("Проверьте тип сопряжения и величину перемещения")
+        if all(a.instance(m[k]["inst"])["fixed"] for k in ("a", "b")):
+            raise ValueError("Обе детали закреплены")
+        a.checkpoint()
+        if m["type"] == "slider":
+            a.turn_mate(m["id"], slide=value)
+        else:
+            a.turn_mate(m["id"], degrees=value)
+    elif action in ("undo", "redo"):
+        if action == "undo":
+            a.undo()
+        else:
+            a.redo()
+        # A placement snapshot may predate a Part Studio rebuild. Refresh its
+        # connector frames against the current solids, keeping detached copies.
+        for iid in list(a.parts):
+            if iid not in a.errors:
+                a.parts.pop(iid)
+        a.refresh()
+    elif action == "check":
+        from freeshape.interference import overlaps
+        shapes = {i["id"]: a.world_shape(i["id"]) for i in a.visible_instances()}
+        unchecked = []
+        hits = overlaps(shapes, on_error=lambda x, y: unchecked.append([x, y]))
+        return {"pairs": [{"a": x, "b": y, "volume": v} for x, y, v, _ in hits], "unchecked": unchecked}
+    elif action == "save":
+        content = a.to_json()
+        if any(not i.get("_brep") for i in json.loads(content)["instances"]):
+            raise ValueError("Не удалось сохранить копию детали")
+        a.dirty = False
+        return {"file": content}
+    elif action not in ("open", "new"):
+        raise ValueError("Unknown assembly action")
+    result = assembly_view(a)
+    assembly = a
+    return result
+
+
 def call(request):
-    global doc, draft
+    global doc, draft, assembly
     start = time.perf_counter()
     op = request["op"]
-    if op == "new":
-        doc = Document()
-        draft = None
-    elif op == "demo":
-        doc = demo()
-        draft = None
-    elif op == "open":
-        doc = open_document(request["content"])
-        draft = None
+    if op in ("new", "demo", "open"):
+        if op == "new":
+            doc = Document()
+        elif op == "demo":
+            doc = demo()
+        else:
+            doc = open_document(request["content"])
+        draft = assembly = None
     elif doc is None:
         raise ValueError("Open or create a document first")
+    elif op == "assembly":
+        return assembly_command(request)
     elif op == "import_step":
         import_step_file(request.get("filename"))
     elif op == "import_stl":
