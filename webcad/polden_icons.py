@@ -18,6 +18,19 @@ def nodes(*points):
     )
 
 
+def plane_icon(face):
+    # Match the orientation of the navigation cube in isometric view.
+    faces = {
+        "top": "M2 7 12 2 22 7 12 12Z",
+        "front": "M2 7 12 12V23L2 18Z",
+        "right": "M12 12 22 7V18L12 23Z",
+    }
+    return (
+        f'<path d="{" ".join(faces.values())}" stroke="#8ba1b6" fill="#f3f8fc"/>'
+        f'<path d="{faces[face]}" stroke="#104e8c" fill="#2f91e6"/>'
+    )
+
+
 # Graphite edges describe solid geometry. Blue shows the result, orange the edited edge, axis or direction.
 WORKBENCH_ICONS = {
     "undo": f'<path d="M8 5 3.5 9.5 8 14M4 9.5h8a6 6 0 0 1 0 12h-2" stroke="{ACCENT}"/>',
@@ -41,6 +54,9 @@ WORKBENCH_ICONS = {
     "spur_gear": f'<path d="m10 3-.8 2.6-2 .9-2.5-1.1L3 7.3l1.1 2.5-.8 2L1 12v2.5l2.5.8.8 2-1 2.2L5 21l2.4-1 2 .8 1 2.2h2.5l.8-2.2 2-.8 2.4 1 1.8-1.5-1-2.2.8-2 2.3-.8V12l-2.3-.2-.8-2L20 7.3l-1.7-1.9-2.5 1.1-2-.9L13 3z" transform="translate(1 0) scale(.93)" fill="{PALE}"/><circle cx="12" cy="12" r="3" fill="white" stroke="{ACCENT}"/>',
     "standard_part": f'<path d="M8 8h8v10l-4 4-4-4z" fill="{PALE}"/><path d="M4 4 7 2h10l3 2v5H4z" fill="{FACET}"/><path d="M4 4h16M8 4v5m8-5v5M7 14l10-3M7 18l10-3"/>',
     "measure_value": '<path d="m2 15 13-13 7 7L9 22z" fill="#ffdf92"/><path d="m5 12 3 3m0-6 2 2m1-5 3 3"/>',
+    "plane_top": plane_icon("top"),
+    "plane_front": plane_icon("front"),
+    "plane_right": plane_icon("right"),
     "plane": f'<path d="m3 15 9-5 9 5-9 5z" fill="{PALE}"/><path d="m5 7 7-4 7 4-7 4z" stroke="{ACCENT}"/><path d="M12 9v7" stroke="{ACCENT}" stroke-dasharray="1.3 2"/>',
     "variable": f'<path d="M14 3q-4-1-5 4l-2 10q-.6 4-5 4M4 10h9" stroke="{ACCENT}" stroke-width="2.4"/><path d="m14 12 7 8m-7 0 7-8" stroke-width="2"/>',
     "part": f'<path d="m4 7 8-4 8 4v10l-8 4-8-4z" fill="{FACET}"/><path d="m4 7 8 4 8-4M12 11v10"/><path d="m4 7 8-4 8 4-8 4z" fill="{PALE}"/>',

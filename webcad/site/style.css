@@ -308,8 +308,6 @@
 @media (max-width: 1230px) {
   .toolbar .tool-group { padding-inline: 5px; }
   #sketch-tools .tool-group::before { display: none; }
-  #main-tools .text-tool:not(#sketch) span { display: none; }
-  #main-tools .text-tool:not(#sketch) { width: 33px; padding: 3px; }
 }
 @media (max-width: 1040px) {
   .toolbar .tool-group { padding-inline: 3px; gap: 0; }
@@ -332,6 +330,7 @@
 .tree-top { padding: 6px 10px 9px; border-bottom: 1px solid var(--border); }
 .tree-top input { border-radius: 5px; padding: 6px 8px; background: white; }
 .tree-scroll { padding: 5px; }
+.plane-row.plane-hover { background: var(--selected); box-shadow: inset 3px 0 var(--blue); }
 .tree-heading { color: #51697f; font-size: 11px; font-weight: 600; }
 .tree-row, #features button, #parts button {
   min-height: 27px;
@@ -346,7 +345,7 @@
 .document-tab { font-weight: 600; border-bottom-color: var(--blue); }
 
 /* Keep the canvas and its picking coordinates inside the unobstructed area. */
-#inspector { width: clamp(260px, 22vw, 306px); flex: none; border-left: 1px solid var(--border); }
+#inspector { width: clamp(260px, 22vw, 301px); flex: none; border-left: 1px solid var(--border); }
 #inspector:not(:has(> .dialog:not([hidden]))) { display: none; }
 #inspector > .dialog {
   position: static;

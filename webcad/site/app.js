@@ -1165,9 +1165,10 @@ function featureFromSketch(kind){
  });
 }
 for(const b of document.querySelectorAll("[data-sketch-feature]"))b.onclick=()=>featureFromSketch(b.dataset.sketchFeature);
+const planeRows=document.querySelectorAll("[data-plane]");
 function selectStandardPlane(button){
  $("plane").value=button?.dataset.plane||"";
- for(const row of document.querySelectorAll("[data-plane]"))row.classList.toggle("selected",row===button);
+ for(const row of planeRows)row.classList.toggle("selected",row===button);
 }
 let sketchPlaneHover=null;
 function sketchPlaneHit(face){
@@ -1180,7 +1181,14 @@ function tintSketchPlane(mesh){
  if(sketchPlaneHover)sketchPlaneHover.material.opacity=.14;
  sketchPlaneHover=mesh;
  if(mesh)mesh.material.opacity=.30;
+ for(const row of planeRows)row.classList.toggle("plane-hover",row.dataset.plane===mesh?.userData.plane);
  invalidate();
+}
+for(const row of planeRows){
+ row.onpointerenter=()=>{
+  if(choosingSketchPlane())tintSketchPlane(sketchPlanes.children.find(item=>item.userData.plane===row.dataset.plane));
+ };
+ row.onpointerleave=()=>tintSketchPlane(null);
 }
 function showSketchPlanePrompt(){
  closeSolid();selectTreeFeature(null);clearSelection();
@@ -1199,6 +1207,14 @@ function showSketchPlanePrompt(){
   labels.append(label);
  }
  for(const [axis,color] of [[0,0xca493e],[1,0x2d904d],[2,0x356cce]]){
+  // The coordinate axes are the three pairwise plane intersections.
+  const cross=[0,0,0,0,0,0];
+  cross[axis]=-half;cross[axis+3]=half;
+  const guide=new THREE.Line(lineGeometry(cross),new THREE.LineDashedMaterial({
+   color,transparent:true,opacity:.85,dashSize:half*.042,gapSize:half*.027,depthWrite:false,
+  }));
+  guide.computeLineDistances();
+  sketchPlanes.add(guide);
   const vertices=[0,0,0,0,0,0];vertices[3+axis]=half*.20;
   sketchPlanes.add(new THREE.Line(lineGeometry(vertices),new THREE.LineBasicMaterial({color})));
  }
@@ -2310,7 +2326,7 @@ $("save").onclick=()=>run("save");$("step").onclick=()=>run("export",{format:"st
 $("edit").onsubmit=e=>{e.preventDefault();run("depth",{id:selected,value:Number($("depth").value)*unitFactor(current.units)});};
 $("sketch").onclick=()=>startSketch();$("sketch-plane-cancel").onclick=closeSketchPlanePrompt;$("edit-sketch").onclick=()=>startSketch(selected);$("edit-solid").onclick=()=>{const f=selectedFeature();if(f)openSolid(f.type,f.id);};
 for(const kind of Object.keys(solidTitles))$(kind).onclick=()=>openSolid(kind);
-$("close-edit").onclick=()=>{$("edit").hidden=true;};$("feature-filter").oninput=filterTree;for(const b of document.querySelectorAll("[data-plane]"))b.onclick=()=>{
+$("close-edit").onclick=()=>{$("edit").hidden=true;};$("feature-filter").oninput=filterTree;for(const b of planeRows)b.onclick=()=>{
  if(busy||sketchEditor.active)return;
  const plane=b.dataset.plane;
  if(choosingSketchPlane()){startSketch(null,{plane});return;}
