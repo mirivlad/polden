@@ -1698,8 +1698,13 @@ print(json.dumps([root.get('unit'), dimensions, len(root.findall('.//m:triangle'
  await startDrawing("line_mid");await conAt(-10,5,true);await conAt(5,8,true);await objects(1);
  const midline=await finishDrawing(),midRule=midline.constraints.find(c=>c.type==="midpoint");
  const centredLine=midline.entities[midRule.refs[1]];
- assert(Math.abs(midline.points[centredLine.p1][0]+25)<.15);
- assert(Math.abs(midline.points[midRule.refs[0]][0]+10)<.15);
+ // Browser clicks land on whole pixels. Test both picks, then the exact reflected endpoint.
+ const mid=midline.points[midRule.refs[0]],pickedEnd=midline.points[centredLine.p2],reflected=midline.points[centredLine.p1];
+ for(const axis of [0,1]){
+  assert(Math.abs(mid[axis]-[-10,5][axis])<.15);
+  assert(Math.abs(pickedEnd[axis]-[5,8][axis])<.15);
+  assert(Math.abs(reflected[axis]-(2*mid[axis]-pickedEnd[axis]))<1e-6);
+ }
  console.log("PASS midpoint line uses a native editable midpoint constraint");
 
  await startDrawing("rect3");await conAt(-18,-12,true);await conAt(-6,0,true);await conAt(-12,6,true);await objects(4);
