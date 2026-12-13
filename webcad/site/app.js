@@ -1,3 +1,4 @@
+import {setupPrintCheck} from "./print-check.js";
 import {setupProjects} from "./projects-ui.js";
 import {setupDrafts} from "./project-drafts.js";
 import * as THREE from "three";
@@ -697,7 +698,7 @@ function closeMeasurements(){
 $("measure").onclick=()=>{
  if(measuring()){closeMeasurements();return;}
  if(busy||sketchEditor.active||choosingSketchPlane()||editingVariable())return;
- closeSolid();measureDialog.hidden=false;$("measure").setAttribute("aria-pressed","true");
+ printCheck.close();closeSolid();measureDialog.hidden=false;$("measure").setAttribute("aria-pressed","true");
  $("measure-mode").value="face";clearMeasurements();drawRegions();$("measure-mode").focus();
 };
 $("measure-close").onclick=()=>{closeMeasurements();$("measure").focus();};
@@ -1042,6 +1043,7 @@ document.addEventListener("pointerdown",event=>{
  if(featureMenu.matches(":popover-open")&&!featureMenu.contains(event.target))featureMenu.hidePopover();
 });
 function renderModel(result,refit=false){
+ printCheck.close();
  if(featureMenu.matches(":popover-open"))featureMenu.hidePopover();
  clearPreview();clearModelHover();current=result;featureFaces.clear();treeHover=null;dispose(group);dispose(highlight);pickables=[];edgeData=[];edgeProjection=null;facePick=null;edgePicks=[];partPick=null;sketchCurvePicks=[];
  for(const m of result.meshes){
@@ -1132,6 +1134,7 @@ function filterTree(){
 function selectedFeature(){return current?.features.find(x=>x.id===selected);}
 function selectFeature(){const f=selectedFeature();$("feature-actions").hidden=!f;$("edit-sketch").hidden=f?.type!=="sketch";$("edit-plane").hidden=f?.plane_type!=="offset";$("edit-hole").hidden=!f?.editable_hole;$("edit-solid").hidden=!Object.hasOwn(solidTitles,f?.type);$("suppress").textContent=f?.suppressed?"Восстановить":"Подавить";$("edit").hidden=sketchEditor.active||!(f?.type==="extrude"&&typeof f.depth==="number"&&(f.params?.end||"blind")==="blind")||!!solidKind||editingVariable();if(!$("edit").hidden){const factor=unitFactor(current.units);$("depth").value=Number((f.depth/factor).toFixed(8));$("depth").min=.001/factor;$("quick-depth-label").textContent="Глубина, "+displayUnit(current.units);}drawRegions();updateFeatureHighlight();buttons();}
 function buttons(){const active=sketchEditor?.active;
+ $("print-check").disabled=!canEditModel()||!current?.parts.length;
  for(const id of ["new","demo","open","import-step","import-stl","projects-menu","import-font","save","step","stl","export-3mf","rebuild","variable","datum-plane","hole","measure","fit","apply","sketch","extrude","revolve","fillet","chamfer","thread","shell","draft","sweep","loft","split","mirror","linear_pattern","circular_pattern","move","spur_gear","standard_part","undo","redo"]){
   const needsDoc=!["new","demo","open"].includes(id);
   $(id).disabled=!ready||busy||!!active||((choosingSketchPlane()||editingVariable())&&["variable","datum-plane","hole","measure","sketch","extrude","revolve","fillet","chamfer","thread","shell","draft","sweep","loft","split","mirror","linear_pattern","circular_pattern","move","spur_gear","standard_part"].includes(id))||(needsDoc&&!current)||(id==="measure"&&!current?.parts.length)||(id==="undo"&&!current?.undo)||(id==="redo"&&!current?.redo)||(["fillet","chamfer","thread","shell","draft","split","mirror","linear_pattern","circular_pattern","move","step","stl","export-3mf"].includes(id)&&!current?.meshes.length)||(["extrude","revolve","sweep","loft"].includes(id)&&!current?.features.some(f=>f.type==="sketch")&&!current?.meshes.length);
@@ -1230,7 +1233,7 @@ function closeSketchPlanePrompt(){
 }
 async function startSketch(id=null,reference=null){
  if(busy||sketchEditor.active||editingVariable())return;
- closeMeasurements();
+ printCheck.close();closeMeasurements();
  const plane=$("plane").value;
  const datum=current.datum_planes[selected]?selected:null;
  const args=id?{id}:reference||(datum?{datum}:facePick?{face:facePick}:plane?{plane}:null);
@@ -1549,7 +1552,7 @@ function solidVisibility(){
  const mode=$("solid-pick").value;options("solid-pick",modes,[mode]);if(!$("solid-pick").value)$("solid-pick").selectedIndex=0;
 }
 async function openSolid(kind,id=null){
- if(busy||sketchEditor.active||choosingSketchPlane()||editingVariable())return;closeMeasurements();closeSolid();$("edit").hidden=true;busy=true;buttons();
+ if(busy||sketchEditor.active||choosingSketchPlane()||editingVariable())return;printCheck.close();closeMeasurements();closeSolid();$("edit").hidden=true;busy=true;buttons();
  let ctx;try{ctx=await call("solid_context",{kind,id});}catch(e){error(e);return;}finally{busy=false;buttons();}
  solidContext=ctx;solidEdit=id;solidAutoOp=!id;solidAutoDirection=false;solidVars=[];solidVarOffer=null;solidDefaults.clear();$("solid-new-variable").hidden=true;
  if(id){solidOriginal=current;renderModel({...current,meshes:ctx.meshes,sketch_regions:ctx.sketch_regions,sketch_curves:ctx.sketch_curves,parts:ctx.catalog.parts});}
@@ -2205,7 +2208,7 @@ function closeVariable(){
 }
 function openVariable(feature=null){
  if(busy||sketchEditor.active||choosingSketchPlane()||editingVariable())return;
- closeMeasurements();closeSolid();$("edit").hidden=true;
+ printCheck.close();closeMeasurements();closeSolid();$("edit").hidden=true;
  const params=feature?.params;
  variableEdit=feature?.id||null;
  $("variable-title-input").value=feature?.name||current.next_variable_title;
@@ -2348,6 +2351,7 @@ $("rename").onclick=()=>{const f=selectedFeature();if(f){const name=prompt("На
 $("suppress").onclick=()=>{const f=selectedFeature();if(f)run("suppress",{id:f.id,value:!f.suppressed});};
 window.addEventListener("keydown",e=>{
  if($("sk-text-modal").open||systemFontDialog.open||$("projects-dialog").open||$("draft-dialog").open)return;
+ if(e.key==="Escape"&&!$("print-check-dialog").hidden){e.preventDefault();printCheck.close();return;}
  if(e.key==="Escape"&&measuring()){e.preventDefault();closeMeasurements();$("measure").focus();return;}
  if(e.key==="Escape"&&choosingSketchPlane()&&!busy){closeSketchPlanePrompt();return;}
  if(e.defaultPrevented||e.isComposing||e.target.matches("input,textarea,select,[contenteditable]"))return;
@@ -2369,6 +2373,10 @@ window.addEventListener("keydown",e=>{
 });
 $("offline").onclick=async()=>{if(!("serviceWorker" in navigator)){error("Офлайн-кэш требует HTTPS или localhost");return;}try{status("Подготовка офлайн-кэша…");const registration=await navigator.serviceWorker.register("./sw.js");await navigator.serviceWorker.ready;if(!navigator.serviceWorker.controller){await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error("Офлайн-кэш не активировался")),240000);navigator.serviceWorker.addEventListener("controllerchange",()=>{clearTimeout(timer);resolve();},{once:true});});}status("Офлайн-кэш готов");document.body.dataset.offline="ready";}catch(e){error(e);}};
 function canEditModel(){return ready&&current&&!busy&&!sketchEditor.active&&!solidKind&&!choosingSketchPlane()&&!editingVariable();}
+const printCheck=setupPrintCheck({
+ scene,dispose,invalidate,geometry:lineGeometry,meshes:()=>pickables,
+ check:()=>request("print_check"),units:()=>({unit:displayUnit(current.units),factor:unitFactor(current.units)})
+});
 drafts=setupDrafts({
  capture:async()=> (await call("save")).file,
  openModel:async record=>{

@@ -1375,6 +1375,10 @@ print(json.dumps([root.get('unit'), dimensions, len(root.findall('.//m:triangle'
   const edited=JSON.parse(await save()).features[0];
   assert.equal(edited.id,feature.id);assert.equal(edited.params.thickness,10);assert.equal(edited.params.teeth,24);
   assert.equal(edited.params.plane.name,"Front");
+  await menuCommand("print-check");
+  await page.locator('#print-check-status[data-state="ok"]').waitFor({timeout:90000});
+  assert.match(await page.locator("#print-check-parts").textContent(),/5,2 × 1 × 5,2 см/);
+  await page.locator("#print-check-close").click();
   const download=page.waitForEvent("download",{timeout:90000});await menuCommand("export-3mf");
   const model=await download;assert.equal(model.suggestedFilename(),"model.3mf");
   assert.equal((await fs.readFile(await model.path())).subarray(0,2).toString(),"PK");
@@ -1411,10 +1415,57 @@ print(json.dumps([root.get('unit'), dimensions, len(root.findall('.//m:triangle'
   await length.fill("0.6");const edited=await previewVolume();assert(edited>screw);
   await apply.click();await volume(edited+pair-screw,.1);
   assert.equal(JSON.parse(await save()).features[0].params.length,6);
+  await menuCommand("print-check");
+  await page.locator('#print-check-status[data-state="ok"]').waitFor({timeout:90000});
+  assert.match(await page.locator("#print-check-parts").textContent(),/× 0,8 см/);
+  await page.locator("#print-check-close").click();
   const download=page.waitForEvent("download",{timeout:90000});await menuCommand("export-3mf");
   const model=await download;assert.equal(model.suggestedFilename(),"model.3mf");
   assert.equal((await fs.readFile(await model.path())).subarray(0,2).toString(),"PK");
   console.log("PASS catalog sizes, validation, threaded connection, reopened edit and 3MF");
+ }
+
+ // The print report gives exact dimensions and separates surfaces and touching from overlapping solids.
+ {
+  await menuCommand("demo");await volume(12000);await page.locator("#units").selectOption("mm");
+  await menuCommand("print-check");
+  await page.locator('#print-check-status[data-state="ok"]').waitFor();
+  assert.match(await page.locator("#print-check-parts").textContent(),/40 × 30 × 10 мм/);
+  await page.keyboard.press("Escape");await page.locator("#print-check-dialog").waitFor({state:"hidden"});
+  await page.locator("#linear_pattern").click();await page.locator("#solid-dialog").waitFor({state:"visible"});
+  await page.locator("#parts button").first().click();
+  await page.locator("#solid-count").fill("2");await page.locator("#solid-spacing").fill("20");
+  await page.waitForFunction(()=>Math.abs(Number(document.body.dataset.previewVolume)-24000)<.1&&
+   !document.querySelector("#solid-apply").disabled);
+  await page.locator("#solid-apply").click();await volume(24000,.1);
+  const surface=`solid surface
+facet normal 0 0 1
+outer loop
+vertex 100 0 0
+vertex 110 0 0
+vertex 100 10 0
+endloop
+endfacet
+endsolid surface
+`;
+  await page.locator("#stl-file").setInputFiles({name:"surface.stl",mimeType:"model/stl",buffer:Buffer.from(surface)});
+  await page.waitForFunction(()=>document.body.dataset.meshes==="3");
+  await volume(24000,.1);
+  const before=JSON.parse(await save()).features;
+  await menuCommand("print-check");await page.locator("#print-check-dialog").waitFor({state:"visible"});
+  await page.waitForFunction(()=>document.querySelectorAll("#print-check-parts button").length===3);
+  assert.match(await page.locator("#print-check-parts").textContent(),/40 × 30 × 10 мм/);
+  assert.match(await page.locator("#print-check-parts").textContent(),/Открытая поверхность или кривая/);
+  assert.match(await page.locator("#print-check-overlaps").textContent(),/6\s?000 мм³/);
+  await page.locator('#print-check-overlaps button[aria-pressed="true"]').waitFor();
+  const surfaceRow=page.locator("#print-check-parts button").last();
+  assert.match(await surfaceRow.textContent(),/Проблемных рёбер — 3/);
+  await page.screenshot({path:"webcad-print-overlap.png"});
+  await surfaceRow.click();assert.equal(await surfaceRow.getAttribute("aria-pressed"),"true");
+  await page.screenshot({path:"webcad-print-boundary.png"});
+  await page.locator("#print-check-close").click();await page.locator("#print-check-dialog").waitFor({state:"hidden"});
+  assert.deepEqual(JSON.parse(await save()).features,before);
+  console.log("PASS print check detects open geometry and overlap, reports dimensions, and leaves history intact");
  }
 
  // Interaction parity: box selection, live native drag and dimensions with expressions.

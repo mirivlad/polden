@@ -7,6 +7,7 @@ import pytest
 
 from freeshape import kernel as K
 from webcad import bridge as b
+from webcad.test_3mf_export import assert_print_dimensions
 
 
 def test_spur_gear_preview_round_trip_parameter_and_plane_edit():
@@ -49,5 +50,6 @@ def test_spur_gear_preview_round_trip_parameter_and_plane_edit():
     with ZipFile(io.BytesIO(base64.b64decode(reply["file"]))) as archive:
         model = ET.fromstring(archive.read("3D/3dmodel.model"))
         assert model.get("unit") == "millimeter"
+        assert_print_dimensions(model, b.call({"op": "print_check"}))
         obj, = model.findall("./{*}resources/{*}object")
         assert (obj.get("name"), obj.get("type")) == ("A & B", "model")

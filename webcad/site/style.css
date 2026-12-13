@@ -358,7 +358,20 @@
   box-shadow: none;
   font-size: 13px;
 }
-#inspector:has(#measure-dialog:not([hidden])) #edit { display: none; }
+#inspector:has(:is(#measure-dialog,#print-check-dialog):not([hidden])) #edit { display: none; }
+#print-check-status { margin-top: 12px; padding: 10px; background: #edf4fb; border-radius: 5px; font-weight: 600; }
+#print-check-status[data-state="ok"] { color: #116747; background: #e2f5ee; }
+#print-check-status[data-state="warning"] { color: #903810; background: #fff1df; }
+#print-check-dialog h3 { margin: 16px 0 6px; color: #526479; font-size: 12px; }
+#print-check-dialog .print-row {
+  display: grid; width: 100%; gap: 4px; padding: 9px 8px; margin: 3px 0; text-align: left;
+  border: 1px solid transparent; border-radius: 5px; background: #f5f8fb; color: var(--ink);
+  white-space: normal; overflow-wrap: anywhere; line-height: 1.4; font-variant-numeric: tabular-nums;
+}
+#print-check-dialog .print-row:hover { background: #eaf3ff; }
+#print-check-dialog .print-row[aria-pressed="true"] { border-color: var(--blue); background: #eaf3ff; }
+#print-check-dialog .print-row small { font-size: 12px; color: #a23c1d; }
+#print-check-note { line-height: 1.5; margin: 14px 0 0; }
 #inspector .dialog-head {
   position: sticky;
   top: 0;

@@ -37,6 +37,15 @@ def assert_manifold(triangles):
     assert all(n == edges[b, a] == 1 for (a, b), n in edges.items())
 
 
+def assert_print_dimensions(model, report):
+    assert not report["overlaps"] and not report["unchecked"]
+    for obj, row in zip(model.findall("m:resources/m:object", NS), report["parts"], strict=True):
+        assert not row["defects"]
+        vertices, triangles = mesh(obj)
+        assert_manifold(triangles)
+        assert np.ptp(vertices, axis=0) == pytest.approx(row["dimensions"], abs=.05)
+
+
 def test_3mf_keeps_parts_units_placement_colors_and_closed_meshes(tmp_path):
     path = tmp_path / 'model.3mf'
     box = BRepPrimAPI_MakeBox(40, 30, 10).Shape()

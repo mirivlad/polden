@@ -7,6 +7,7 @@ import pytest
 
 from freeshape import kernel as K, stdparts
 from webcad import bridge as b
+from webcad.test_3mf_export import assert_print_dimensions
 
 
 def test_library_options_and_threaded_pair_after_reopen():
@@ -49,6 +50,7 @@ def test_library_options_and_threaded_pair_after_reopen():
     with ZipFile(io.BytesIO(base64.b64decode(reply["file"]))) as archive:
         model = ET.fromstring(archive.read("3D/3dmodel.model"))
         assert model.get("unit") == "millimeter"
+        assert_print_dimensions(model, b.call({"op": "print_check"}))
         assert [obj.get("name") for obj in model.findall("./{*}resources/{*}object")] == ["ISO 4017 M3 × 6", "ISO 4032 M3"]
 
 

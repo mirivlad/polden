@@ -30,14 +30,15 @@ def _name(value):
                              or 0xE000 <= ord(c) <= 0xFFFD or 0x10000 <= ord(c) <= 0x10FFFF))
 
 
-def _manifold(triangles):
+def defective_edges(triangles):
+    """Edges without exactly two oppositely oriented incident triangles."""
     directed = np.concatenate((triangles[:, [0, 1]], triangles[:, [1, 2]], triangles[:, [2, 0]]))
-    _, pairs, counts = np.unique(np.sort(directed, axis=1), axis=0, return_inverse=True, return_counts=True)
+    edges, pairs, counts = np.unique(np.sort(directed, axis=1), axis=0, return_inverse=True, return_counts=True)
     balance = np.bincount(pairs, weights=np.where(directed[:, 0] < directed[:, 1], 1, -1))
-    return np.all(counts == 2) and not np.any(balance)
+    return edges[(counts != 2) | (balance != 0)]
 
 
-def _mesh(shape, is_solid, label):
+def mesh_for_3mf(shape, is_solid, label):
     deflection, degrees = K.STL_RESOLUTIONS["medium"]
     mesh = K.tessellate(shape, deflection, math.radians(degrees))
     if not np.isfinite(mesh.verts).all():
@@ -51,7 +52,7 @@ def _mesh(shape, is_solid, label):
     if not len(triangles):
         raise K.KernelError(f"Нет треугольников для 3MF в детали {label}")
     if is_solid:
-        if not _manifold(triangles):
+        if len(defective_edges(triangles)):
             raise K.KernelError(f"Не удалось получить замкнутую сетку 3MF для детали {label}")
         origin = vertices[0]
         a, b, c = (vertices[triangles[:, i]] - origin for i in range(3))
@@ -87,7 +88,7 @@ def write(path, parts):
                 emit(f'<base name={_name(label)} displaycolor="#{rgb}"/>\n')
             emit('</basematerials>\n')
             for index, (label, _, shape, is_solid) in enumerate(objects, 2):
-                vertices, triangles = _mesh(shape, is_solid, label)
+                vertices, triangles = mesh_for_3mf(shape, is_solid, label)
                 kind = 'model' if is_solid else 'surface'
                 emit(f'<object id="{index}" type="{kind}" name={_name(label)} pid="1" pindex="{index - 2}">\n')
                 emit('<mesh><vertices>\n')
