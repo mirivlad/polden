@@ -582,7 +582,14 @@ try{
   await offer.fill("20");await offer.press("Enter");await waitSketchRevision(drawn);
   if(tool==="revolve"){
    await activateTool("dimension");
-   for(const point of [[0,0],[10,0],[5,5]])await page.mouse.click(...await pixel(...point));
+   for(const [index,point] of [[0,0],[10,0]].entries()){
+    await page.mouse.click(...await pixel(...point));
+    await page.waitForFunction(n=>document.querySelector("#sk-info").textContent.endsWith("выбрано: "+n),index+1);
+   }
+   const label=await pixel(5,5);
+   await page.mouse.move(...label);
+   await page.locator("#sk-dimension-preview").waitFor();
+   await page.mouse.click(...label);
    const editor=page.locator("#dimension-overlay input");
    const before=await page.locator("#sk-info").getAttribute("data-revision");
    await editor.fill("10");await editor.press("Enter");await waitSketchRevision(before);
