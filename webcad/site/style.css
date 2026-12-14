@@ -416,3 +416,16 @@ main:has(.dialog:not([hidden])) #view-controls { transform: scale(.78); }
   .menubar { padding-inline: 6px; gap: 2px; }
   .menubar > .menu > summary { padding-inline: 6px; }
 }
+
+#drawing-dialog{padding:0;border:1px solid #cad4de;border-radius:6px;color:#21374e;background:#e8edf2}
+#drawing-dialog::backdrop{background:#15263655}
+#drawing-dialog form{display:flex;align-items:center;gap:12px;padding:8px 12px;background:white}
+#drawing-dialog output{margin-right:auto;color:#516074}
+#drawing-dialog figure{margin:14px}
+#drawing-dialog svg{display:block;width:min(90vw,calc((100vh - 120px)*1.4142857));height:auto;background:white;font-family:Arial,sans-serif;box-shadow:0 1px 5px #132a4326}
+@media print{
+ @page drawing{size:A4 landscape;margin:0}
+ body:has(#drawing-dialog[open]){display:block;margin:0;page:drawing}
+ body:has(#drawing-dialog[open]) > :not(#drawing-dialog),#drawing-dialog form,#drawing-dialog::backdrop{display:none}
+ #drawing-dialog[open],#drawing-dialog figure,#drawing-dialog svg{position:static;width:297mm;height:210mm;max-width:none;max-height:none;margin:0;border:none;box-shadow:none}
+}

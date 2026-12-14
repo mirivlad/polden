@@ -1484,6 +1484,14 @@ endsolid surface
   const buffer=await fs.readFile(new URL("../examples/hinge_parts.fshape",import.meta.url));
   await page.locator("#file").setInputFiles({name:"hinge_parts.fshape",mimeType:"application/json",buffer});
   await page.locator('#parts [data-part="F6:p1"]').waitFor();
+  await menuCommand("drawing");
+  const paper=page.locator("#drawing-dialog svg");
+  await paper.waitFor({state:"visible"});
+  assert.equal(await paper.getAttribute("viewBox"),"0 0 297 210");
+  assert.match(await page.locator("#drawing-dialog output").textContent(),/1:2/);
+  assert(await paper.locator("circle").count()>0&&await paper.locator("[stroke-dasharray]").count()>0);
+  await page.keyboard.press("Escape");await paper.waitFor({state:"detached"});
+  console.log("PASS visible parts drawing, A4 scale, circles and dashed lines");
   await page.locator("#assembly").click();await waitAssembly();
   for(const part of ["F2:p1","F4:p1"]){
    await page.selectOption("#asm-source",part);await action("insert");

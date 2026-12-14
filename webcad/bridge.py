@@ -2661,6 +2661,25 @@ def assembly_command(req):
     return result
 
 
+def drawing_sheet():
+    from freeshape.drawing import DrawingDoc, LAYER_STYLE, scale_label
+
+    if doc.errors:
+        raise ValueError("Сначала исправьте ошибки перестроения модели")
+    parts = [p for p in doc.state.parts.values() if p.id not in doc.hidden_parts]
+    if not parts:
+        raise ValueError("Нет видимых деталей для чертежа")
+    sheet = DrawingDoc()
+    sheet.sheet["size"] = "A4"
+    sheet.title.update(title=doc.name, tolerance="", rev="")
+    sheet.shape = K.compound(p.shape for p in parts)
+    sheet.auto_layout()
+    items = [item for item in sheet.items() if item[1] != "TRIM"]
+    styles = {layer: LAYER_STYLE[layer][:2] for layer in {item[1] for item in items}}
+    return {"size": sheet.sheet_size(), "scale": scale_label(sheet.sheet["scale"]),
+            "items": items, "styles": styles}
+
+
 def call(request):
     global doc, draft, assembly
     start = time.perf_counter()
@@ -2675,6 +2694,8 @@ def call(request):
         draft = assembly = None
     elif doc is None:
         raise ValueError("Open or create a document first")
+    elif op == "drawing":
+        return drawing_sheet()
     elif op == "assembly":
         return assembly_command(request)
     elif op == "import_step":
