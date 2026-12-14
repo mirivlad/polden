@@ -1841,7 +1841,8 @@ endsolid surface
  const arrow=page.locator('#solid-manipulators [data-arrow-key="value"]');
  await arrow.waitFor({state:"visible"});
  // Drag along the projected depth arrow. Native preview and field must agree.
- const ar=await arrow.boundingBox();
+ // The SVG children are replaced every frame. Read the live handle in one DOM operation.
+ const ar=await arrow.evaluate(el=>el.getBoundingClientRect().toJSON());
  const line=await page.locator("#solid-manipulators line").first().evaluate(el=>({x:Number(el.getAttribute("x2"))-Number(el.getAttribute("x1")),y:Number(el.getAttribute("y2"))-Number(el.getAttribute("y1"))}));
  const len=Math.hypot(line.x,line.y);assert(len>1);
  await page.mouse.move(ar.x+ar.width/2,ar.y+ar.height/2);await page.mouse.down();
