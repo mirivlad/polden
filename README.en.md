@@ -7,14 +7,14 @@
 Polden is free browser-based parametric CAD for makers. Draw sketches with dimensions, constraints and snapping, edit parameters in the feature history, save native `.fshape` files, import STEP, STL, DXF and SVG, and export to STEP, STL and 3MF. Your browser performs all geometry calculations. A local Docker container serves the app.
 
 ```sh
-docker run --rm -p 127.0.0.1:8086:8080 ghcr.io/mirivlad/polden:v0.7.1
+docker run --rm -p 127.0.0.1:8086:8080 ghcr.io/mirivlad/polden:v0.7.2
 ```
 
-Open <http://localhost:8086>. The Document menu (Документ) opens a demo part with a volume of 12,000 mm³. Changing the extrusion depth from 10 to 20 mm increases its volume to 24,000 mm³. Save your models to files. On localhost or HTTPS, cache the app with «Сохранить для офлайн-работы» while online to reopen it offline. The v0.7.1 workbench is in Russian.
+Open <http://localhost:8086>. The Document menu (Документ) opens a demo part with a volume of 12,000 mm³. Changing the extrusion depth from 10 to 20 mm increases its volume to 24,000 mm³. Save your models to files. On localhost or HTTPS, cache the app with «Сохранить для офлайн-работы» while online to reopen it offline. The v0.7.2 workbench is in Russian.
 
 To try a revolute joint, open the [part model](examples/hinge_parts.fshape), then open the [hinge assembly](examples/hinge.fasm) in the Assembly tab (Сборка). Select Шарнир and press +. Save the part model and assembly separately.
 
-The [v0.7.1 release](https://github.com/mirivlad/polden/releases/tag/v0.7.1) includes a downloadable Docker image archive. See the [roadmap](ROADMAP.md) for the release's scope and limitations.
+The [v0.7.2 release](https://github.com/mirivlad/polden/releases/tag/v0.7.2) includes a downloadable Docker image archive. See the [roadmap](ROADMAP.md) for the release's scope and limitations.
 
 [Architecture and provenance](docs/POLDEN_ARCHITECTURE.md) · [Contributing](CONTRIBUTING.md) · [License](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES.txt)
 

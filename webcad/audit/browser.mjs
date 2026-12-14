@@ -582,13 +582,16 @@ try{
   await offer.fill("20");await offer.press("Enter");await waitSketchRevision(drawn);
   if(tool==="revolve"){
    await activateTool("dimension");
-   for(const [index,point] of [[0,0],[10,0]].entries()){
+   // Locate the radius with a horizontal dimension from the origin to the
+   // endpoint. Put the label above the segment, clear of the length label.
+   for(const [index,point] of [[0,0],[10,10]].entries()){
     await page.mouse.click(...await pixel(...point));
     await page.waitForFunction(n=>document.querySelector("#sk-info").textContent.endsWith("выбрано: "+n),index+1);
    }
-   const label=await pixel(5,5);
+   const label=await pixel(5,16);
    await page.mouse.move(...label);
    await page.locator("#sk-dimension-preview").waitFor();
+   await capture("E-revolve-open-radius");
    await page.mouse.click(...label);
    const editor=page.locator("#dimension-overlay input");
    const before=await page.locator("#sk-info").getAttribute("data-revision");
@@ -3068,6 +3071,10 @@ try{
  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,viewport,dimensions_mm:dims,area_mm2:area,
   volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,toolbars,cube_turns,sloped_face_sketch,sketch_orbit,tilted_sketch_picking,tilted_sketch_snapping,snap_settings,drawing,slot_model_guide,overlapping_sketch_curves,click_away,offset_rejection,trim_text,trim_line_beside_text,arc_model_snaps,center_arc_preview,text_engrave,spline_model_guide,hexagons,conic_expression,midline_model,projects,history,folders,reorder,revolve,extrude_targets,open_profile,open_revolve,revolve_references,blend_faces,chamfer_modes,blend_preview_edges,face_repair,variables,manual_constraints,manual_dimensions,model_edge_dimension,raised_model_edge_dimension,raised_rim_dimension,edge_on_rim_dimension,adjacent_model_edges,coincident_model_edges,ellipse_radius,ellipse_arc_radius,angle_placement,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
  }
+}catch(error){
+ const page=browser.contexts()[0]?.pages()[0];
+ if(page&&!page.isClosed())await page.screenshot({path:path.join(output,"failure-web.png")}).catch(()=>{});
+ throw error;
 }finally{
  await browser.close();
 }
