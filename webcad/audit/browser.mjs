@@ -2785,9 +2785,13 @@ try{
  const toolbars=await toolbarCases();
  await modelOriginAxes();
  const cube_turns=await cubeTurns(),sloped_face_sketch=await slopedFaceSketch(),sketch_orbit=await orbitInSketch(),tilted_sketch_picking=await tiltedSketchPicking(),tilted_sketch_snapping=await tiltedSketchSnapping(),snap_settings=await snapSettingsCases();
+ await page.mouse.move(640,420);await page.mouse.down({button:"middle"});
+ await page.mouse.move(825,430,{steps:6});await page.mouse.up({button:"middle"});
+ await page.waitForFunction(()=>Math.hypot(...JSON.parse(document.body.dataset.camera).target)>1e-6);
  await documentMenu("new");await volume(0);
  await documentMenu("view-iso");
  await cubeFaces("front","right","top");
+ assert.deepEqual(JSON.parse(await page.locator("body").getAttribute("data-camera")).target,[0,0,0]);
  assert.equal(await page.locator("#view-cube .cube-face").count(),6);
  assert.equal(await page.locator("#view-cube .cube-edge").count(),12);
  assert.equal(await page.locator("#view-cube .cube-corner").count(),8);

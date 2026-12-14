@@ -1674,7 +1674,8 @@ endsolid surface
  await page.waitForFunction(()=>Math.abs(Number(document.body.dataset.previewVolume)-31200)<.1);
  // Docking the operation panel changes the width of the picking surface.
  const solidView=await page.locator("#view").boundingBox();
- const pixelsPerMm=async()=>Number(await page.locator("#scale-bar").getAttribute("data-pixels-per-mm"));
+ const pixelsPerMm=()=>page.locator("#scale-bar").evaluate(bar=>
+  new Promise(resolve=>requestAnimationFrame(()=>resolve(Number(bar.dataset.pixelsPerMm)))));
  const viewScale=await pixelsPerMm(),worldSpan=solidView.height/viewScale;
  await page.mouse.click(solidView.x+solidView.width/2+(worldSpan*.24-20)*viewScale,solidView.y+solidView.height/2+15*viewScale);
  assert.equal(await page.locator("#solid-target").inputValue(),"");

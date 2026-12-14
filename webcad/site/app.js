@@ -1157,7 +1157,13 @@ async function request(op,args={}){if(busy)throw Error("Вычисление у�
 async function run(op,args={},refit=false,draft={}){
  const replacing=["open","demo","new"].includes(op);
  if(replacing&&!assemblyUI.confirmReplace())return null;
- try{const r=await request(op,args);if(r.file!==undefined){const bytes=op==="export"?Uint8Array.from(atob(r.file),c=>c.charCodeAt(0)):r.file;const url=URL.createObjectURL(new Blob([bytes],{type:"application/octet-stream"}));const a=document.createElement("a");a.href=url;a.download=r.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}else{if(replacing){assemblyUI.reset();drafts?.replace(draft.binding,draft.record);accountModel=false;selected=null;selectedRows.clear();selectionAnchor=selectedFolder=null;selectStandardPlane(null);closeSketchPlanePrompt();}if(op==="solid"){solidOriginal=null;solidEdit=null;solidKind=null;solidContext=null;$("solid-dialog").hidden=true;}renderModel(r,refit);if(op==="solid"&&args.kind==="extrude")centerModelOrbit();if(op!=="new"&&!draft.record)drafts?.changed(r.name,!!draft.binding);if(op==="units"&&measuring())updateMeasurements();}return r;}catch(e){return null;}}
+ try{const r=await request(op,args);if(r.file!==undefined){const bytes=op==="export"?Uint8Array.from(atob(r.file),c=>c.charCodeAt(0)):r.file;const url=URL.createObjectURL(new Blob([bytes],{type:"application/octet-stream"}));const a=document.createElement("a");a.href=url;a.download=r.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}else{if(replacing){assemblyUI.reset();drafts?.replace(draft.binding,draft.record);accountModel=false;selected=null;selectedRows.clear();selectionAnchor=selectedFolder=null;selectStandardPlane(null);closeSketchPlanePrompt();
+  if(op==="new"&&controls){
+   camera.position.sub(controls.target);
+   controls.target.set(0,0,0);
+   controls.update();
+  }
+ }if(op==="solid"){solidOriginal=null;solidEdit=null;solidKind=null;solidContext=null;$("solid-dialog").hidden=true;}renderModel(r,refit);if(op==="solid"&&args.kind==="extrude")centerModelOrbit();if(op!=="new"&&!draft.record)drafts?.changed(r.name,!!draft.binding);if(op==="units"&&measuring())updateMeasurements();}return r;}catch(e){return null;}}
 const diagnosticsPanel=$("errors").parentElement;
 const sketchEditor=new SketchEditor(request,(result,sketchView)=>{
  diagnosticsPanel.append($("errors"));renderModel(result);drafts?.changed(result.name);restoreSketchCamera(sketchView,sketchRotation);sketchRotation=null;buttons();
