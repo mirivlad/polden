@@ -1662,6 +1662,223 @@ LAYER_STYLE = {
 }
 
 
+PT_PER_MM = 72.0 / 25.4
+
+# Approximate screen/print colours for the vector PDF (R, G, B).
+LAYER_RGB = {
+    "TRIM": (190, 194, 200), "BORDER": (20, 22, 26), "BORDER_THIN": (20, 22, 26),
+    "BORDER_TEXT": (40, 44, 50), "TITLE": (20, 22, 26), "TITLE_THIN": (40, 44, 50),
+    "TITLE_LABEL": (120, 126, 134), "TITLE_TEXT": (20, 22, 26), "VISIBLE": (14, 16, 20),
+    "HIDDEN": (70, 76, 86), "TANGENT": (140, 146, 154), "CENTER": (70, 76, 86),
+    "DIM": (14, 16, 20), "DIM_LOST": (217, 48, 37), "NOTE": (14, 16, 20),
+    "BEND": (200, 40, 40), "HATCH": (70, 76, 86), "CUT": (14, 16, 20),
+    "CUT_THICK": (14, 16, 20), "DETAIL": (14, 16, 20), "BOM": (14, 16, 20),
+    "BOM_THICK": (14, 16, 20), "BALLOON": (14, 16, 20),
+}
+
+_PDF_CAP = None
+_PDF_OUTLINES = {}
+
+
+def _pdf_num(v, places=3):
+    txt = f"{float(v):.{places}f}".rstrip("0").rstrip(".")
+    return "0" if txt in ("", "-0") else txt
+
+
+def _pdf_rgb(rgb):
+    return " ".join(_pdf_num(c / 255.0, 3) for c in rgb)
+
+
+def _pdf_cap_height():
+    """Cap height of the PDF text font in outline units for text_outlines(..., size=10)."""
+    global _PDF_CAP
+    if _PDF_CAP is None:
+        try:
+            ref = K.text_outlines("H", "Arial", 10.0)
+            pts = np.vstack(ref)
+            cap = float(pts[:, 1].max())
+            if cap > 1e-6:
+                _PDF_CAP = cap
+        except Exception:
+            pass
+        if _PDF_CAP is None:
+            _PDF_CAP = 7.0
+    return _PDF_CAP
+
+
+def _pdf_outlines(text):
+    key = str(text)
+    hit = _PDF_OUTLINES.get(key)
+    if hit is None:
+        try:
+            hit = [np.asarray(q, float) for q in K.text_outlines(key, "Arial", 10.0) if len(q) >= 2]
+        except Exception:
+            hit = []
+        if len(_PDF_OUTLINES) > 512:
+            _PDF_OUTLINES.clear()
+        _PDF_OUTLINES[key] = hit
+    return hit
+
+
+def _pdf_arc(out, center, radius, a0, a1):
+    """Add a circular arc as exact cubic Bézier segments (angles in degrees, counter-clockwise)."""
+    if a1 < a0:
+        a1 += 360.0
+    sweep = min(a1 - a0, 360.0)
+    if sweep <= 1e-9:
+        return
+    n = max(1, int(math.ceil(sweep / 90.0 - 1e-9)))
+    step = math.radians(a1 - a0) / n
+    t0 = math.radians(a0)
+    cx, cy = float(center[0]), float(center[1])
+    r = float(radius)
+    x0, y0 = cx + r * math.cos(t0), cy + r * math.sin(t0)
+    out.append(f"{_pdf_num(x0 * PT_PER_MM)} {_pdf_num(y0 * PT_PER_MM)} m")
+    for _ in range(n):
+        t1 = t0 + step
+        alpha = 4.0 / 3.0 * math.tan(step / 4.0)
+        p0 = (cx + r * math.cos(t0), cy + r * math.sin(t0))
+        p3 = (cx + r * math.cos(t1), cy + r * math.sin(t1))
+        p1 = (p0[0] - alpha * r * math.sin(t0), p0[1] + alpha * r * math.cos(t0))
+        p2 = (p3[0] + alpha * r * math.sin(t1), p3[1] - alpha * r * math.cos(t1))
+        out.append(f"{_pdf_num(p1[0] * PT_PER_MM)} {_pdf_num(p1[1] * PT_PER_MM)} "
+                   f"{_pdf_num(p2[0] * PT_PER_MM)} {_pdf_num(p2[1] * PT_PER_MM)} "
+                   f"{_pdf_num(p3[0] * PT_PER_MM)} {_pdf_num(p3[1] * PT_PER_MM)} c")
+        t0 = t1
+
+
+def export_pdf(doc: DrawingDoc, path):
+    """Write the sheet as a one-page vector PDF at its exact millimetre size (1:1 paper scale).
+
+    The PDF uses points internally (1 mm = 72 / 25.4 pt) with the origin at the bottom-left corner, the same
+    paper coordinates as the screen and DXF. Geometry is stroked in measured millimetres and text is exported
+    as vector outlines, so the result does not depend on fonts installed on the viewing machine."""
+    W, H = doc.sheet_size()
+    pw, ph = W * PT_PER_MM, H * PT_PER_MM
+    lines = []
+    strokes = []
+    stroke_layer = None
+
+    def flush():
+        nonlocal strokes, stroke_layer
+        if not strokes:
+            stroke_layer = None
+            return
+        layer = stroke_layer
+        wd, dash, _col, _lt = LAYER_STYLE.get(layer, (0.25, None, 7, "CONTINUOUS"))
+        rgb = LAYER_RGB.get(layer, (0, 0, 0))
+        lines.append("q")
+        lines.append(f"{_pdf_rgb(rgb)} RG")
+        lines.append(f"{_pdf_num(wd * PT_PER_MM)} w")
+        lines.append("1 J 1 j")
+        if dash:
+            lines.append("[" + " ".join(_pdf_num(x * PT_PER_MM) for x in dash) + "] 0 d")
+        else:
+            lines.append("[] 0 d")
+        lines.extend(strokes)
+        lines.append("S")
+        lines.append("Q")
+        strokes = []
+        stroke_layer = None
+
+    for it in doc.items():
+        kind, layer = it[0], it[1]
+        if layer == "TRIM":
+            continue
+        if kind in ("line", "circle", "arc", "poly"):
+            if stroke_layer != layer:
+                flush()
+                stroke_layer = layer
+            if kind == "line":
+                a, b = it[3], it[4]
+                strokes.append(f"{_pdf_num(a[0] * PT_PER_MM)} {_pdf_num(a[1] * PT_PER_MM)} m "
+                               f"{_pdf_num(b[0] * PT_PER_MM)} {_pdf_num(b[1] * PT_PER_MM)} l")
+            elif kind == "circle":
+                _pdf_arc(strokes, it[3], it[4], 0.0, 360.0)
+                strokes.append("h")
+            elif kind == "arc":
+                _pdf_arc(strokes, it[3], it[4], it[5], it[6])
+            else:
+                pts = it[3]
+                if len(pts) >= 2:
+                    strokes.append(f"{_pdf_num(pts[0][0] * PT_PER_MM)} {_pdf_num(pts[0][1] * PT_PER_MM)} m")
+                    for q in pts[1:]:
+                        strokes.append(f"{_pdf_num(q[0] * PT_PER_MM)} {_pdf_num(q[1] * PT_PER_MM)} l")
+            continue
+        flush()
+        rgb = LAYER_RGB.get(layer, (0, 0, 0))
+        if kind == "tri":
+            a, b, c = it[3], it[4], it[5]
+            lines.append("q")
+            lines.append(f"{_pdf_rgb(rgb)} rg")
+            lines.append(f"{_pdf_num(a[0] * PT_PER_MM)} {_pdf_num(a[1] * PT_PER_MM)} m "
+                         f"{_pdf_num(b[0] * PT_PER_MM)} {_pdf_num(b[1] * PT_PER_MM)} l "
+                         f"{_pdf_num(c[0] * PT_PER_MM)} {_pdf_num(c[1] * PT_PER_MM)} l h f")
+            lines.append("Q")
+        elif kind == "text":
+            _k, _l, _o, pos, txt, h, ang, ha, va = it
+            outlines = _pdf_outlines(txt)
+            if not outlines:
+                continue
+            cap = _pdf_cap_height()
+            size = max(float(h), 1e-6) / cap
+            xs = np.concatenate([q[:, 0] for q in outlines])
+            lo_x, hi_x = float(xs.min()), float(xs.max())
+            dx = 0.0 if ha == "left" else (-0.5 * (lo_x + hi_x) if ha == "center" else -hi_x)
+            dy = 0.0 if va in ("baseline", "bottom") else (-0.5 * cap if va == "middle" else -cap)
+            ar = math.radians(float(ang))
+            ca, sa = math.cos(ar), math.sin(ar)
+            px, py = float(pos[0]), float(pos[1])
+            lines.append("q")
+            lines.append(f"{_pdf_rgb(rgb)} rg")
+            for q in outlines:
+                X = (q[:, 0] + dx) * size
+                Y = (q[:, 1] + dy) * size
+                gx = px + X * ca - Y * sa
+                gy = py + X * sa + Y * ca
+                lines.append(f"{_pdf_num(gx[0] * PT_PER_MM)} {_pdf_num(gy[0] * PT_PER_MM)} m")
+                for x, y in zip(gx[1:], gy[1:]):
+                    lines.append(f"{_pdf_num(x * PT_PER_MM)} {_pdf_num(y * PT_PER_MM)} l")
+                lines.append("h")
+            lines.append("f*")
+            lines.append("Q")
+    flush()
+    stream = ("\n".join(lines) + "\n").encode("ascii")
+
+    def pdf_string(value):
+        text = str(value)
+        if not text:
+            return "()"
+        if all(32 <= ord(ch) < 127 for ch in text):
+            return "(" + text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)") + ")"
+        return "<FEFF" + text.encode("utf-16-be").hex().upper() + ">"
+
+    info = (f"<< /Title {pdf_string(doc.title_value('title'))} /Creator (Polden) "
+            f"/Producer (Polden vector PDF) >>").encode("ascii")
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        (f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {_pdf_num(pw)} {_pdf_num(ph)}] "
+         f"/Resources << >> /Contents 4 0 R >>").encode("ascii"),
+        b"<< /Length " + str(len(stream)).encode("ascii") + b" >>\nstream\n" + stream + b"endstream",
+        info,
+    ]
+    out = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    offsets = []
+    for index, obj in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += f"{index} 0 obj\n".encode("ascii") + obj + b"\nendobj\n"
+    xref = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n".encode("ascii")
+    out += b"0000000000 65535 f \n"
+    for off in offsets:
+        out += f"{off:010d} 00000 n \n".encode("ascii")
+    out += (f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R /Info {len(objects)} 0 R >>\n"
+            f"startxref\n{xref}\n%%EOF\n").encode("ascii")
+    with open(path, "wb") as fh:
+        fh.write(out)
+
+
 def export_dxf(doc: DrawingDoc, path, full_size=False):
     """Write the sheet as a DXF file for AutoCAD.
     full_size: scale everything so the views are at true size (1:1 model units) instead of paper size.
@@ -1725,6 +1942,8 @@ def _export_dxf_ezdxf(doc: DrawingDoc, path, full_size=False):
             continue
         out.layers.add(name, color=col, linetype=lt if lt in out.linetypes else "Continuous")
     msp = out.modelspace()
+    msp.dxf.limmin = (0.0, 0.0)
+    msp.dxf.limmax = (W * k, H * k)
     dim_ids = {a["id"] for a in doc.annots if a["type"] != "note"}
     align = {("left", "baseline"): TextEntityAlignment.LEFT, ("left", "bottom"): TextEntityAlignment.BOTTOM_LEFT,
              ("left", "middle"): TextEntityAlignment.MIDDLE_LEFT, ("left", "top"): TextEntityAlignment.TOP_LEFT,

@@ -1485,13 +1485,51 @@ endsolid surface
   await page.locator("#file").setInputFiles({name:"hinge_parts.fshape",mimeType:"application/json",buffer});
   await page.locator('#parts [data-part="F6:p1"]').waitFor();
   await menuCommand("drawing");
-  const paper=page.locator("#drawing-dialog svg");
+  const drawingDialog=page.locator("#drawing-dialog"),paper=drawingDialog.locator("svg");
   await paper.waitFor({state:"visible"});
   assert.equal(await paper.getAttribute("viewBox"),"0 0 297 210");
-  assert.match(await page.locator("#drawing-dialog output").textContent(),/1:2/);
+  assert.match(await drawingDialog.locator("output").textContent(),/1:2/);
   assert(await paper.locator("circle").count()>0&&await paper.locator("[stroke-dasharray]").count()>0);
+  assert.equal(await paper.getAttribute("data-views"),"4");
+  const paperClick=async(x,y)=>{
+   const r=await paper.boundingBox();
+   await page.mouse.click(r.x+x/297*r.width,r.y+(1-y/210)*r.height);
+  };
+  // Project another view from the front view and place it to its right.
+  await drawingDialog.locator("#drawing-projection").click();
+  await paperClick(92,159.5);
+  await paperClick(145,160);
+  await page.waitForFunction(()=>document.querySelector("#drawing-dialog svg")?.dataset.views==="5");
+  // Dimension the plate depth edge at 10 mm, then undo and redo it.
+  await drawingDialog.locator("#drawing-dimension").click();
+  await paperClick(71.6437,154.5234);
+  await page.waitForFunction(()=>document.querySelector("#drawing-dialog svg")?.dataset.annotations==="1");
+  assert.equal(await drawingDialog.locator('svg text[data-layer="DIM"]').textContent(),"10");
+  await drawingDialog.locator("#drawing-undo").click();
+  await page.waitForFunction(()=>document.querySelector("#drawing-dialog svg")?.dataset.annotations==="0");
+  await drawingDialog.locator("#drawing-redo").click();
+  await page.waitForFunction(()=>document.querySelector("#drawing-dialog svg")?.dataset.annotations==="1");
+  for(const [id,header] of [["drawing-dxf","AC1024"],["drawing-pdf","%PDF-1.4"]]){
+   const pending=page.waitForEvent("download",{timeout:90000});
+   await drawingDialog.locator("#"+id).click();
+   const data=await fs.readFile(await (await pending).path());
+   assert(data.toString("latin1",0,120).includes(header),id+" export header");
+  }
+  await drawingDialog.locator("#drawing-close").click();
+  await paper.waitFor({state:"detached"});
+  await page.locator('#features button[data-feature="F2"]').dblclick();
+  await page.locator("#solid-value").fill("14");await page.locator("#solid-apply").click();
+  await page.locator("#solid-dialog").waitFor({state:"hidden"});
+  await menuCommand("drawing");
+  await paper.waitFor({state:"visible"});
+  assert.equal(await paper.getAttribute("data-views"),"5");
+  assert.equal(await paper.getAttribute("data-annotations"),"1");
+  assert.equal(await drawingDialog.locator('svg text[data-layer="DIM"]').textContent(),"14");
   await page.keyboard.press("Escape");await paper.waitFor({state:"detached"});
-  console.log("PASS visible parts drawing, A4 scale, circles and dashed lines");
+  await page.locator('#features button[data-feature="F2"]').dblclick();
+  await page.locator("#solid-value").fill("10");await page.locator("#solid-apply").click();
+  await page.locator("#solid-dialog").waitFor({state:"hidden"});
+  console.log("PASS linked drawing views, rebuilt dimensions and verified PDF/DXF exports");
   await page.locator("#assembly").click();await waitAssembly();
   for(const part of ["F2:p1","F4:p1"]){
    await page.selectOption("#asm-source",part);await action("insert");

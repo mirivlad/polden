@@ -160,6 +160,12 @@ onmessage = ({data}) => {
         py.FS.writeFile(uploadPath,bytes,{canOwn:true});
         payload={...args,filename:file.name};
       }
+      if(payload.op==="drawing"&&payload.action==="export"&&payload.format==="dxf"&&!dxfReady){
+        await py.loadPackage(["fonttools","pyparsing","typing-extensions"]);
+        py.globals.set("dxf_wheel_url",dxfWheel);
+        await py.runPythonAsync("await micropip.install(dxf_wheel_url, deps=False)");
+        dxfReady=true;
+      }
       py.globals.set("request_json",JSON.stringify(installedFaces?{op:"refresh_fonts"}:payload));
       const reply=JSON.parse(py.runPython("dispatch(request_json)"));
       if(reply.error){console.error(reply.detail);postMessage({requestId,error:reply.error});}

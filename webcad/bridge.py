@@ -22,6 +22,8 @@ from freeshape import feature_clipboard as FC
 doc = None
 draft = None
 assembly = None
+drawing = None
+_drawing_shape_cache = None
 solid_preview_pick_state = None
 TEXT_INPUT_LIMIT = 32767
 STEP_UPLOAD_PATH = pathlib.Path("/tmp/polden-import.step")
@@ -2661,27 +2663,314 @@ def assembly_command(req):
     return result
 
 
-def drawing_sheet():
-    from freeshape.drawing import DrawingDoc, LAYER_STYLE, scale_label
+def _json_value(value):
+    if isinstance(value, np.ndarray):
+        return value.tolist()
+    if isinstance(value, np.generic):
+        return value.item()
+    if isinstance(value, (list, tuple)):
+        return [_json_value(item) for item in value]
+    if isinstance(value, dict):
+        return {str(key): _json_value(item) for key, item in value.items()}
+    return value
 
+
+def _drawing_visible_parts():
     if doc.errors:
         raise ValueError("Сначала исправьте ошибки перестроения модели")
     parts = [p for p in doc.state.parts.values() if p.id not in doc.hidden_parts]
     if not parts:
         raise ValueError("Нет видимых деталей для чертежа")
-    sheet = DrawingDoc()
-    sheet.sheet["size"] = "A4"
-    sheet.title.update(title=doc.name, tolerance="", rev="")
-    sheet.shape = K.compound(p.shape for p in parts)
-    sheet.auto_layout()
+    return parts
+
+
+def _drawing_shape(source=None):
+    global _drawing_shape_cache
+    parts = _drawing_visible_parts()
+    key = (doc.uid, tuple((p.id, id(p.shape)) for p in parts))
+    if _drawing_shape_cache is None or _drawing_shape_cache[0] != key:
+        _drawing_shape_cache = (key, K.compound(p.shape for p in parts))
+    return _drawing_shape_cache[1]
+
+
+def _drawing_ensure(reset=False):
+    from freeshape.drawing import DrawingDoc
+
+    global drawing
+    _drawing_visible_parts()
+    if reset or drawing is None:
+        sheet = DrawingDoc()
+        sheet.sheet["size"] = "A4"
+        sheet.title.update(title=doc.name, tolerance="", rev="")
+        sheet.source = {"kind": "studio", "name": doc.name, "uid": doc.uid}
+        sheet.resolver = _drawing_shape
+        sheet.refresh(notify=False)
+        sheet.auto_layout()
+        drawing = sheet
+    else:
+        sheet = drawing
+        sheet.source = {"kind": "studio", "name": doc.name, "uid": doc.uid}
+        sheet.resolver = _drawing_shape
+        if sheet.title.get("title") != doc.name:
+            sheet.title["title"] = doc.name
+            sheet.changed(notify=False)
+        sheet.refresh(notify=False)
+    return sheet
+
+
+def _drawing_payload(sheet):
+    from freeshape.drawing import LAYER_STYLE, scale_label
+
     items = [item for item in sheet.items() if item[1] != "TRIM"]
     styles = {layer: LAYER_STYLE[layer][:2] for layer in {item[1] for item in items}}
-    return {"size": sheet.sheet_size(), "scale": scale_label(sheet.sheet["scale"]),
-            "items": items, "styles": styles}
+    views = []
+    for view in sheet.views:
+        x0, y0, x1, y1 = sheet.view_box(view)
+        views.append({"id": view["id"], "type": view.get("type", "base"), "parent": view.get("parent"),
+                      "label": sheet.view_title(view), "box": [float(x0), float(y0), float(x1), float(y1)]})
+    annotations = []
+    for annot in sheet.annots:
+        if annot.get("type") not in ("lin", "pl", "dia", "rad"):
+            continue
+        geometry = sheet.dim_geometry(annot)
+        if geometry is None:
+            continue
+        value = float(geometry[2])
+        lost = any(isinstance(annot.get(key), dict) and annot[key].get("lost") for key in ("a", "b", "b2"))
+        annotations.append({"id": annot["id"], "type": annot["type"], "view": annot.get("view"),
+                            "text": sheet.dim_text(annot, value), "value": value, "lost": lost})
+    return {"size": [float(x) for x in sheet.sheet_size()], "scale": scale_label(sheet.sheet["scale"]),
+            "format": sheet.sheet.get("size", "A3"), "projection": sheet.sheet.get("projection", "first"),
+            "items": _json_value(items), "styles": styles, "views": views, "annotations": annotations,
+            "undo": sheet.can_undo(), "redo": sheet.can_redo()}
+
+
+def _drawing_view_at(sheet, point, pad=0.0):
+    for view in reversed(sheet.views):
+        x0, y0, x1, y1 = sheet.view_box(view)
+        if x0 - pad <= point[0] <= x1 + pad and y0 - pad <= point[1] <= y1 + pad:
+            return view
+    return None
+
+
+def _drawing_drawn_near(data, point, tolerance):
+    """Nearest point on the drawn line segments under the cursor, or None."""
+    A, B = data["SA"], data["SB"]
+    if not len(A):
+        return None
+    AB = B - A
+    length2 = np.maximum((AB * AB).sum(axis=1), 1e-24)
+    t = np.clip(((point - A) * AB).sum(axis=1) / length2, 0, 1)
+    Q = A + AB * t[:, None]
+    distances = np.linalg.norm(Q - point, axis=1)
+    index = int(np.argmin(distances))
+    return (Q[index], A[index], B[index]) if distances[index] <= tolerance else None
+
+
+def _drawing_find_snap(sheet, point, tolerance):
+    point = np.asarray(point, float)
+    view = _drawing_view_at(sheet, point, max(2.0, float(tolerance)))
+    if view is None:
+        return None, None
+    data = sheet.snap_data(view)
+    scale = sheet.view_scale(view)
+    circle_count = len(sheet._snapdata()[1])
+
+    best_circle = None
+    if len(data["cC"]):
+        # Only a circle that is actually drawn under the cursor can be picked, and the drawn piece there has to
+        # follow that circle (not merely cross it): gear tooth flanks are arcs, their full circles aren't.
+        near = _drawing_drawn_near(data, point, tolerance)
+        if near is not None:
+            Q, SA_, SB_ = near
+            tight = 0.02 + 2e-3 * data["cR"]
+            on = np.ones(len(data["cC"]), bool)
+            for q in (Q, SA_, SB_, (SA_ + SB_) / 2):
+                on &= np.abs(np.linalg.norm(data["cC"] - q, axis=1) - data["cR"]) <= tight
+            distances = np.where(on, np.abs(np.linalg.norm(data["cC"] - point, axis=1) - data["cR"]), np.inf)
+            index = int(np.argmin(distances))
+            if distances[index] <= tolerance:
+                position, radius, center, circle_index = data["circ"][index]
+                best_circle = (float(distances[index]), {
+                    "type": "circle", "view": view["id"], "c": center, "R": radius * scale, "p": position,
+                    "r": radius, "full": sheet._snapdata()[1][circle_index][3], "i": circle_index,
+                    "n": circle_count})
+
+    candidate = None
+    A, B = data["LA"], data["LB"]
+    if len(A):
+        AB = B - A
+        length2 = np.maximum((AB * AB).sum(axis=1), 1e-24)
+        t = np.clip(((point - A) * AB).sum(axis=1) / length2, 0, 1)
+        distances = np.linalg.norm(A + AB * t[:, None] - point, axis=1)
+        index = int(np.argmin(distances))
+        if distances[index] <= tolerance:
+            candidate = (float(distances[index]), ("line", A[index], B[index]))
+    for center, radius, a0, a1 in data["hc"]:
+        distance = abs(float(np.linalg.norm(point - center)) - radius)
+        if distance > tolerance or (candidate is not None and distance >= candidate[0]):
+            continue
+        full = a1 - a0 >= 2 * math.pi - 1e-6
+        angle = math.atan2(point[1] - center[1], point[0] - center[0])
+        if not full and ((angle - a0) % (2 * math.pi)) > (a1 - a0) + 1e-6:
+            continue
+        candidate = (distance, ("circle", center, radius, full))
+
+    if best_circle is not None and (candidate is None or best_circle[0] <= candidate[0] + 1e-9):
+        return view, best_circle[1]
+    if candidate is not None:
+        geometry = candidate[1]
+        if geometry[0] == "line":
+            ends = []
+            vertices = [(index, item) for index, item in enumerate(data["items"]) if item[0] == "vertex"]
+            vertex_xy = np.array([item[2] for _index, item in vertices], float).reshape(-1, 2)
+            for q in (geometry[1], geometry[2]):
+                match = None
+                if len(vertex_xy):
+                    distances = np.linalg.norm(vertex_xy - q, axis=1)
+                    index = int(np.argmin(distances))
+                    if distances[index] < 1e-3 * max(scale, 1e-9) + 1e-6:
+                        _kind, position, _xy, extra = vertices[index][1]
+                        match = {"kind": "vertex", "p": [float(c) for c in position], "i": extra["i"],
+                                 "n": extra["n"]}
+                if match is None:
+                    match = {"kind": "uv", "uv": [float(c) for c in sheet.from_paper(view, q)]}
+                ends.append(match)
+            return view, {"type": "line", "view": view["id"], "a": geometry[1], "b": geometry[2], "p3": ends}
+        center, radius = geometry[1], geometry[2]
+        for position, model_radius, xy, circle_index in data["circ"]:
+            if (np.linalg.norm(xy - center) < 1e-3 + 1e-4 * radius and
+                    abs(model_radius * scale - radius) < 1e-3 + 1e-4 * radius):
+                return view, {"type": "circle", "view": view["id"], "c": center, "R": radius, "p": position,
+                              "r": model_radius, "full": geometry[3], "i": circle_index, "n": circle_count}
+        return view, {"type": "circle", "view": view["id"], "c": center, "R": radius, "p": None,
+                      "r": radius / scale, "full": geometry[3]}
+
+    # Clicking a hole's centre (when no rim is within reach) still picks its circle for a diameter/radius.
+    if len(data["xy"]):
+        distances = np.linalg.norm(data["xy"] - point, axis=1)
+        index = int(np.argmin(distances))
+        if distances[index] <= tolerance:
+            kind, position, xy, extra = data["items"][index]
+            if kind == "centre" and extra.get("r") is not None:
+                circle_index = extra.get("i")
+                circles = sheet._snapdata()[1]
+                full = (bool(circles[circle_index][3]) if circle_index is not None and
+                        0 <= circle_index < len(circles) else True)
+                return view, {"type": "circle", "view": view["id"], "c": np.asarray(xy, float),
+                              "R": float(extra["r"]) * scale, "p": position, "r": float(extra["r"]),
+                              "full": full, "i": circle_index, "n": circle_count}
+    return None, None
+
+def _drawing_add_dimension(sheet, point, tolerance=4.0, offset=8.0):
+    from freeshape.drawing import _unit
+
+    point = np.asarray(point, float)
+    view, pick = _drawing_find_snap(sheet, point, float(tolerance))
+    if view is None or pick is None:
+        raise ValueError("Нажмите на ребро или окружность на виде")
+    box = sheet.view_box(view)
+    center = np.array([(box[0] + box[2]) / 2, (box[1] + box[3]) / 2])
+    if pick["type"] == "point" and pick.get("kind") == "centre" and pick.get("r") is not None:
+        paper_xy = np.asarray(pick["xy"], float)
+        circle_index = pick.get("i")
+        circles = sheet._snapdata()[1]
+        full = bool(circles[circle_index][3]) if circle_index is not None and 0 <= circle_index < len(circles) else True
+        pick = {"type": "circle", "view": view["id"], "c": paper_xy, "R": float(pick["r"]) * sheet.view_scale(view),
+                "p": pick["p"], "r": pick["r"], "full": full, "i": circle_index, "n": pick.get("n")}
+    elif pick["type"] == "point":
+        raise ValueError("Нажмите на ребро или окружность на виде")
+    if pick["type"] == "line":
+        A, B = np.asarray(pick["a"], float), np.asarray(pick["b"], float)
+        edge = B - A
+        if np.linalg.norm(edge) < 1e-9:
+            raise ValueError("Выберите ребро ненулевой длины")
+        normal = _unit(np.array([-edge[1], edge[0]]))
+        mid = (A + B) / 2
+        side_value = float((point - mid) @ normal)
+        if abs(side_value) > 1.0:
+            side = 1.0 if side_value > 0 else -1.0
+        else:
+            side = 1.0 if float((mid - center) @ normal) >= 0 else -1.0
+        placement = mid + normal * side * float(offset)
+        dx, dy = abs(edge[0]), abs(edge[1])
+        orient = "h" if dy < 1e-6 else "v" if dx < 1e-6 else "a"
+        annot = {"type": "lin", "view": view["id"], "a": dict(pick["p3"][0]), "b": dict(pick["p3"][1]),
+                 "orient": orient, "pos": [float(placement[0]), float(placement[1])]}
+    else:
+        if pick.get("p") is None or pick.get("r") is None:
+            raise ValueError("Не удалось привязать окружность к модели")
+        C = np.asarray(pick["c"], float)
+        radius = float(pick["R"])
+        away = C - center
+        direction = _unit(away) if np.linalg.norm(away) > 1e-6 else _unit(np.array([0.7071, -0.7071]))
+        placement = C + direction * (radius + float(offset))
+        annot = {"type": "dia" if pick.get("full") else "rad", "view": view["id"],
+                 "a": {"kind": "centre", "p": [float(c) for c in pick["p"]], "r": float(pick["r"]),
+                       "i": pick.get("i"), "n": pick.get("n")},
+                 "pos": [float(placement[0]), float(placement[1])]}
+    sheet.add_annot(annot)
+    return annot
+
+
+def drawing_command(request):
+    action = request.get("action", "show")
+    if action == "show":
+        sheet = _drawing_ensure()
+    elif action == "reset":
+        sheet = _drawing_ensure(reset=True)
+    elif action == "dimension":
+        sheet = _drawing_ensure()
+        at = request.get("at")
+        if not isinstance(at, (list, tuple)) or len(at) != 2:
+            raise ValueError("Укажите точку на листе")
+        _drawing_add_dimension(sheet, at, request.get("tolerance", 4.0), request.get("offset", 8.0))
+    elif action in ("projected", "add_projected"):
+        sheet = _drawing_ensure()
+        parent = sheet.view(request.get("parent"))
+        at = request.get("at")
+        if parent is None:
+            raise ValueError("Укажите вид, из которого строится проекция")
+        if not isinstance(at, (list, tuple)) or len(at) != 2:
+            raise ValueError("Укажите положение проекции на листе")
+        if sheet.add_projected(parent, [float(at[0]), float(at[1])]) is None:
+            raise ValueError("Нажмите рядом с видом, а не на его центре")
+    elif action in ("undo", "redo"):
+        sheet = _drawing_ensure()
+        getattr(sheet, action)()
+    elif action == "delete":
+        sheet = _drawing_ensure()
+        ids = request.get("ids", [request.get("id")] if request.get("id") else [])
+        if not isinstance(ids, list) or not ids:
+            raise ValueError("Select something to delete")
+        sheet.delete([str(item) for item in ids])
+    elif action == "export":
+        sheet = _drawing_ensure()
+        fmt = str(request.get("format", "")).lower()
+        if fmt not in ("dxf", "pdf"):
+            raise ValueError("Unknown drawing export format")
+        from freeshape.drawing import export_dxf, export_pdf
+
+        path = pathlib.Path("/tmp/polden-drawing." + fmt)
+        try:
+            if fmt == "dxf":
+                export_dxf(sheet, str(path), full_size=bool(request.get("full_size")))
+            else:
+                export_pdf(sheet, str(path))
+            data = path.read_bytes()
+            if not data:
+                raise RuntimeError("Empty drawing export")
+            mime = "application/dxf" if fmt == "dxf" else "application/pdf"
+            return {"file": base64.b64encode(data).decode("ascii"), "name": "drawing." + fmt, "mime": mime}
+        finally:
+            path.unlink(missing_ok=True)
+    else:
+        raise ValueError("Unknown drawing action")
+    return _drawing_payload(sheet)
 
 
 def call(request):
-    global doc, draft, assembly
+    global doc, draft, assembly, drawing, _drawing_shape_cache
     start = time.perf_counter()
     op = request["op"]
     if op in ("new", "demo", "open"):
@@ -2691,11 +2980,12 @@ def call(request):
             doc = demo()
         else:
             doc = open_document(request["content"])
-        draft = assembly = None
+        draft = assembly = drawing = None
+        _drawing_shape_cache = None
     elif doc is None:
         raise ValueError("Open or create a document first")
     elif op == "drawing":
-        return drawing_sheet()
+        return drawing_command(request)
     elif op == "assembly":
         return assembly_command(request)
     elif op == "import_step":

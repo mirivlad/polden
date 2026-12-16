@@ -335,11 +335,22 @@
 </dialog>
 <script type="module" src="app.js"></script>
 <dialog id="drawing-dialog" aria-labelledby="drawing-title">
- <form method="dialog">
+ <header class="drawing-head">
   <strong id="drawing-title" data-en="Drawing of visible parts">Чертёж видимых деталей</strong><output></output>
-  <button type="button" id="drawing-print" data-en="Print / PDF">Печать / PDF</button>
-  <button data-en="Close">Закрыть</button>
- </form>
+ </header>
+ <div class="drawing-toolbar" role="toolbar" aria-label="Инструменты чертежа">
+  <button type="button" id="drawing-projection" aria-pressed="false" data-en="Projected view">Спроецировать вид</button>
+  <button type="button" id="drawing-dimension" aria-pressed="false" data-en="Dimension">Размер</button>
+  <button type="button" id="drawing-undo" data-en="Undo">Отменить</button>
+  <button type="button" id="drawing-redo" data-en="Redo">Повторить</button>
+  <button type="button" id="drawing-reset" data-en="Auto layout">Авторазмещение</button>
+  <span class="spacer"></span>
+  <button type="button" id="drawing-dxf" data-en="Export DXF">Экспорт DXF</button>
+  <button type="button" id="drawing-pdf" data-en="Export PDF">Экспорт PDF</button>
+  <button type="button" id="drawing-print" data-en="Print">Печать</button>
+  <button type="button" id="drawing-close" data-en="Close">Закрыть</button>
+ </div>
+ <p id="drawing-hint" role="status" data-en="Views stay linked to the model; dimensions rebuild after edits.">Виды связаны с моделью; размеры перестраиваются после её правки.</p>
  <figure></figure>
 </dialog>
 </body></html>
