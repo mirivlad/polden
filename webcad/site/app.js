@@ -2387,7 +2387,7 @@ window.addEventListener("keydown",e=>{
 });
 $("offline").onclick=async()=>{if(!("serviceWorker" in navigator)){error("Офлайн-кэш требует HTTPS или localhost");return;}try{status("Подготовка офлайн-кэша…");const registration=await navigator.serviceWorker.register("./sw.js");await navigator.serviceWorker.ready;if(!navigator.serviceWorker.controller){await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error("Офлайн-кэш не активировался")),240000);navigator.serviceWorker.addEventListener("controllerchange",()=>{clearTimeout(timer);resolve();},{once:true});});}status("Офлайн-кэш готов");document.body.dataset.offline="ready";}catch(e){error(e);}};
 function canEditModel(){return ready&&current&&!$("asm-dialog")?.open&&!busy&&!sketchEditor.active&&!solidKind&&!choosingSketchPlane()&&!editingVariable();}
-setupDrawing(request);
+setupDrawing(request,()=>drafts?.changed(current.name));
 const printCheck=setupPrintCheck({
  scene,dispose,invalidate,geometry:lineGeometry,meshes:()=>pickables,
  check:()=>request("print_check"),units:()=>({unit:displayUnit(current.units),factor:unitFactor(current.units)})

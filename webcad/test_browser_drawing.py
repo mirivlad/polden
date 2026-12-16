@@ -108,7 +108,60 @@ def test_linked_views_and_dimensions_rebuild_after_model_edit():
     assert redone["annotations"][0]["text"] == "14"
     reset = action(action="reset")
     assert len(reset["views"]) == 4 and reset["annotations"] == []
-    assert bridge.call({"op": "save"})["file"] == saved
+    model = json.loads(saved)
+    assert "_brep" not in model.pop("drawing")
+    assert json.loads(bridge.call({"op": "save"})["file"]) == model
+    restored = action(action="undo")
+    assert restored["views"] == rebuilt["views"]
+    assert restored["annotations"] == rebuilt["annotations"]
+    assert action(action="redo")["annotations"] == []
+
+
+def test_drawing_survives_file_reopen_and_bad_links_do_not_replace_it():
+    open_hinge()
+    sheet = action(action="projected", parent="V1", at=[145, 160])
+    action(action="dimension", at=v1_depth_edge(sheet), tolerance=2)
+    saved = bridge.call({"op": "save"})["file"]
+    bridge.call({"op": "new"})
+    bridge.call({"op": "open", "content": saved})
+    assert json.loads(bridge.call({"op": "save"})["file"]) == json.loads(saved)
+    assert preview()["annotations"][0]["text"] == "10"
+    bad = json.loads(saved)
+    bad["drawing"]["views"][-1]["parent"] = "missing"
+    with pytest.raises(ValueError):
+        bridge.call({"op": "open", "content": json.dumps(bad)})
+    bridge.call({"op": "depth", "id": "F2", "value": 14})
+    rebuilt = preview()
+    assert len(rebuilt["views"]) == 5 and rebuilt["views"][-1]["parent"] == "V1"
+    assert rebuilt["annotations"][0]["text"] == "14" and not rebuilt["annotations"][0]["lost"]
+
+
+def test_isometric_edge_uses_true_length_on_sheet_and_in_dxf(tmp_path):
+    import ezdxf
+
+    bridge.call({"op": "demo"})
+    edge = next(it for it in preview()["items"] if it[:3] == ["line", "VISIBLE", "V4"]
+                and abs(it[3][0] - it[4][0]) < 1e-6)
+    at = [edge[3][0], (edge[3][1] + edge[4][1]) / 2]
+    assert action(action="dimension", at=at)["annotations"][0]["text"] == "10"
+    bridge.call({"op": "depth", "id": "F2", "value": 14})
+    assert preview()["annotations"][0]["text"] == "14"
+    path = tmp_path / "iso.dxf"
+    path.write_bytes(export("dxf"))
+    dim, = ezdxf.readfile(path).modelspace().query("DIMENSION")
+    assert dim.get_measurement() * dim.override().get("dimlfac") == pytest.approx(14)
+
+
+def test_pdf_glyphs_have_closed_contours_with_area():
+    from freeshape.drawing import _pdf_outlines
+
+    for text in ("14", "Ø8", "Hinge parts"):
+        contours = _pdf_outlines(text)
+        assert contours
+        for points in contours:
+            assert points[0] == pytest.approx(points[-1], abs=1e-5)
+        assert sum(abs(sum(x*y1 - x1*y for (x, y), (x1, y1) in zip(loop, loop[1:])))
+                   for loop in contours) > 10
 
 
 def test_diameter_dimension_detaches_and_restores_with_feature():

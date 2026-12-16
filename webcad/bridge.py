@@ -149,7 +149,25 @@ def open_document(content):
         raise ValueError("Expected a FreeShape Part Studio (.fshape)")
     if any(unsupported_feature(f) for f in d["features"]):
         raise ValueError("External derived documents, scripts and plugins are not supported")
-    return Document.from_dict(d)
+    model = Document.from_dict(d)
+    sheet = None
+    if "drawing" in d:
+        from freeshape.drawing import DrawingDoc, FILE_VERSION
+        data = d["drawing"]
+        if (data.get("version") != FILE_VERSION or data.get("source", {}).get("uid") != model.uid
+                or "_brep" in data or "_views" in data):
+            raise ValueError("Чертёж несовместим с моделью")
+        # The model is the only geometry source. Resolve it on first display, after the swap.
+        sheet = DrawingDoc.from_dict(data, refresh=False)
+        ids = set()
+        for view in sheet.views:
+            if (view["id"] in ids or view.get("type") not in ("base", "projected", "iso")
+                    or (view.get("parent") is not None and view["parent"] not in ids)):
+                raise ValueError("Некорректная связь видов чертежа")
+            ids.add(view["id"])
+        if any(a["view"] not in ids or a["type"] not in ("lin", "dia", "rad") for a in sheet.annots):
+            raise ValueError("Некорректный размер чертежа")
+    return model, sheet
 
 
 def unsupported_feature(feature):
@@ -2693,12 +2711,12 @@ def _drawing_shape(source=None):
     return _drawing_shape_cache[1]
 
 
-def _drawing_ensure(reset=False):
+def _drawing_ensure():
     from freeshape.drawing import DrawingDoc
 
     global drawing
     _drawing_visible_parts()
-    if reset or drawing is None:
+    if drawing is None:
         sheet = DrawingDoc()
         sheet.sheet["size"] = "A4"
         sheet.title.update(title=doc.name, tolerance="", rev="")
@@ -2897,6 +2915,12 @@ def _drawing_add_dimension(sheet, point, tolerance=4.0, offset=8.0):
         orient = "h" if dy < 1e-6 else "v" if dx < 1e-6 else "a"
         annot = {"type": "lin", "view": view["id"], "a": dict(pick["p3"][0]), "b": dict(pick["p3"][1]),
                  "orient": orient, "pos": [float(placement[0]), float(placement[1])]}
+        # Oblique projections shorten edges. Only dimension an identifiable model edge.
+        if np.max(np.abs(sheet.axes(view)[2])) < 1 - 1e-8:
+            a, b = annot["a"].get("p"), annot["b"].get("p")
+            if a is None or b is None or not _drawing_has_edge(sheet, a, b):
+                raise ValueError("Выберите целое ребро на основном виде")
+            annot["true_length"] = True
     else:
         if pick.get("p") is None or pick.get("r") is None:
             raise ValueError("Не удалось привязать окружность к модели")
@@ -2913,12 +2937,25 @@ def _drawing_add_dimension(sheet, point, tolerance=4.0, offset=8.0):
     return annot
 
 
+def _drawing_has_edge(sheet, a, b):
+    for edge in K.edges(sheet.shape):
+        if K.edge_line(edge) is None:
+            continue
+        pts = K.discretize_edge(edge)
+        if len(pts) == 2 and (np.allclose(pts, [a, b], rtol=1e-6, atol=1e-6)
+                              or np.allclose(pts, [b, a], rtol=1e-6, atol=1e-6)):
+            return True
+    return False
+
+
 def drawing_command(request):
     action = request.get("action", "show")
     if action == "show":
         sheet = _drawing_ensure()
     elif action == "reset":
-        sheet = _drawing_ensure(reset=True)
+        sheet = _drawing_ensure()
+        sheet.checkpoint()
+        sheet.auto_layout()
     elif action == "dimension":
         sheet = _drawing_ensure()
         at = request.get("at")
@@ -2938,6 +2975,7 @@ def drawing_command(request):
     elif action in ("undo", "redo"):
         sheet = _drawing_ensure()
         getattr(sheet, action)()
+        sheet._reattach()
     elif action == "delete":
         sheet = _drawing_ensure()
         ids = request.get("ids", [request.get("id")] if request.get("id") else [])
@@ -2974,13 +3012,15 @@ def call(request):
     start = time.perf_counter()
     op = request["op"]
     if op in ("new", "demo", "open"):
+        sheet = None
         if op == "new":
             doc = Document()
         elif op == "demo":
             doc = demo()
         else:
-            doc = open_document(request["content"])
-        draft = assembly = drawing = None
+            doc, sheet = open_document(request["content"])
+        draft = assembly = None
+        drawing = sheet
         _drawing_shape_cache = None
     elif doc is None:
         raise ValueError("Open or create a document first")
@@ -3165,7 +3205,12 @@ def call(request):
     elif op == "rename":
         doc.rename_feature(request["id"],str(request["name"])[:200])
     elif op == "save":
-        return {"file": doc.to_json(), "name": "model.fshape"}
+        content = doc.to_json()
+        if drawing is not None and (drawing.annots or len(drawing.views) != 4):
+            model = json.loads(content)
+            model["drawing"] = json.loads(drawing.to_json(embed=False))
+            content = json.dumps(model, indent=1)
+        return {"file": content, "name": "model.fshape"}
     elif op == "export":
         ext = request["format"]
         if ext not in ("step", "stl", "3mf"):

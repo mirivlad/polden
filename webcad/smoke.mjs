@@ -1509,6 +1509,11 @@ endsolid surface
   await page.waitForFunction(()=>document.querySelector("#drawing-dialog svg")?.dataset.annotations==="0");
   await drawingDialog.locator("#drawing-redo").click();
   await page.waitForFunction(()=>document.querySelector("#drawing-dialog svg")?.dataset.annotations==="1");
+  page.once("dialog",dialog=>dialog.accept());
+  await drawingDialog.locator("#drawing-reset").click();
+  await page.waitForFunction(()=>document.querySelector("#drawing-dialog svg")?.dataset.views==="4");
+  await drawingDialog.locator("#drawing-undo").click();
+  await page.waitForFunction(()=>document.querySelector("#drawing-dialog svg")?.dataset.annotations==="1");
   for(const [id,header] of [["drawing-dxf","AC1024"],["drawing-pdf","%PDF-1.4"]]){
    const pending=page.waitForEvent("download",{timeout:90000});
    await drawingDialog.locator("#"+id).click();
@@ -1517,6 +1522,11 @@ endsolid surface
   }
   await drawingDialog.locator("#drawing-close").click();
   await paper.waitFor({state:"detached"});
+  const withSheet=await save();
+  assert.equal(JSON.parse(withSheet).drawing.views.length,5);
+  await menuCommand("new");await volume(0);
+  await open(withSheet);
+  await page.locator('#parts [data-part="F6:p1"]').waitFor();
   await page.locator('#features button[data-feature="F2"]').dblclick();
   await page.locator("#solid-value").fill("14");await page.locator("#solid-apply").click();
   await page.locator("#solid-dialog").waitFor({state:"hidden"});

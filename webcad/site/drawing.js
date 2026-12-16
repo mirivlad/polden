@@ -59,7 +59,7 @@ function downloadFile(result){
  setTimeout(()=>URL.revokeObjectURL(url),2000);
 }
 
-export function setupDrawing(request){
+export function setupDrawing(request,changed){
  const button=document.getElementById("drawing"),dialog=document.getElementById("drawing-dialog");
  const paper=dialog.querySelector("figure"),output=dialog.querySelector("output");
  const hint=document.getElementById("drawing-hint"),english=document.documentElement.lang==="en";
@@ -90,7 +90,7 @@ export function setupDrawing(request){
   else if(mode==="dimension")setHint(tr("Щёлкните ребро или окружность на виде","Click an edge or circle on a view"));
   else if(mode==="projected"&&!parent)setHint(tr("Выберите вид-родитель","Pick the source view"));
   else if(mode==="projected")setHint(tr("Укажите место для проекции рядом с видом","Click beside the view to place the projection"));
-  else setHint(tr("Виды связаны с моделью; размеры перестраиваются после её правки","Views stay linked to the model; dimensions rebuild after edits"));
+  else setHint(tr("Чертёж сохраняется вместе с моделью в .fshape. Размеры обновляются при изменении модели.","The drawing is saved with the model in .fshape. Dimensions follow model edits."));
  }
  function clearMode(){mode=null;parent=null;}
  function render(next,message){
@@ -112,6 +112,7 @@ export function setupDrawing(request){
     render(null,message);
     return result;
    }
+   changed();
    render(result,message);
    return result;
   }catch(err){
@@ -161,7 +162,12 @@ export function setupDrawing(request){
  };
  control("drawing-undo").onclick=()=>run({action:"undo"});
  control("drawing-redo").onclick=()=>run({action:"redo"});
- control("drawing-reset").onclick=async()=>{clearMode();await run({action:"reset"},tr("авторазмещение","auto layout"));};
+ control("drawing-reset").onclick=async()=>{
+  if((sheet.views.length!==4||sheet.annotations.length)&&!confirm(tr(
+   "Вернуть четыре стандартных вида и убрать размеры? Действие можно отменить.",
+   "Restore the four standard views and remove dimensions? You can undo this action.")))return;
+  clearMode();await run({action:"reset"},tr("авторазмещение","auto layout"));
+ };
  control("drawing-dxf").onclick=()=>run({action:"export",format:"dxf"},tr("DXF · мм","DXF · mm"));
  control("drawing-pdf").onclick=()=>run({action:"export",format:"pdf"},tr("PDF · 1:1 лист","PDF · 1:1 sheet"));
  control("drawing-print").onclick=()=>window.print();

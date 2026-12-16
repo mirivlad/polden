@@ -1086,6 +1086,8 @@ class DrawingDoc:
             o = a.get("orient", "a")
             val = abs(uvB[0] - uvA[0]) if o == "h" else abs(uvB[1] - uvA[1]) if o == "v" else \
                 float(np.linalg.norm(uvB - uvA))
+            if a.get("true_length"):
+                val = math.dist(a["a"]["p"], a["b"]["p"])
             return ("lin", (A, B, o), val)
         if t == "pl":
             A = P(a["a"])
@@ -1710,10 +1712,25 @@ def _pdf_outlines(text):
     key = str(text)
     hit = _PDF_OUTLINES.get(key)
     if hit is None:
-        try:
-            hit = [np.asarray(q, float) for q in K.text_outlines(key, "Arial", 10.0) if len(q) >= 2]
-        except Exception:
-            hit = []
+        from OCP.BRepTools import BRepTools_WireExplorer
+        from OCP.TopAbs import TopAbs_WIRE, TopAbs_REVERSED
+        from OCP.TopExp import TopExp_Explorer
+
+        # A fill needs complete glyph contours, including counters. Closing individual
+        # edges gives straight strokes zero area and only fills the bows of curves.
+        hit = []
+        wires = TopExp_Explorer(K.text_shape(key, "Arial", 10.0), TopAbs_WIRE)
+        while wires.More():
+            edges = BRepTools_WireExplorer(K._as_wire(wires.Current()))
+            points = []
+            while edges.More():
+                edge = edges.Current()
+                xy = K.discretize_edge(edge, 0.02)[:, :2]
+                points.extend(xy[::-1] if edge.Orientation() == TopAbs_REVERSED else xy)
+                edges.Next()
+            if len(points) >= 3:
+                hit.append(np.asarray(points, float))
+            wires.Next()
         if len(_PDF_OUTLINES) > 512:
             _PDF_OUTLINES.clear()
         _PDF_OUTLINES[key] = hit
@@ -2022,6 +2039,11 @@ def _ezdxf_dim(doc, msp, a, k, S, f, vs, full_size):
     pos = np.asarray(a.get("pos", [0, 0]), float)
     if kind == "lin":
         A, B, o = (np.asarray(x, float) if not isinstance(x, str) else x for x in data)
+        if a.get("true_length"):
+            projected = float(np.linalg.norm(B - A)) * f
+            if projected < 1e-9:
+                raise ValueError("Degenerate projected edge")
+            ov["dimlfac"] = value / projected
         if o in ("h", "v"):
             d = msp.add_linear_dim(base=S(pos), p1=S(A), p2=S(B), angle=0 if o == "h" else 90, text=text,
                                    dimstyle="Standard", override=ov, dxfattribs=at)
