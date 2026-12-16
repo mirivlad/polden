@@ -1,4 +1,4 @@
-FROM python:3.12-slim AS vendor
+FROM public.ecr.aws/docker/library/python:3.12-slim AS vendor
 WORKDIR /src
 COPY webcad/fetch_runtime.py /src/
 RUN python fetch_runtime.py
@@ -16,7 +16,7 @@ COPY webcad/bridge.py /site/bridge.py
 COPY webcad/site/ /site/
 RUN python -c "import shutil; shutil.make_archive('/site/freeshape','zip','/src','freeshape')" \
  && python -c "import pathlib,json; p=pathlib.Path('/site'); (p/'offline-files.json').write_text(json.dumps(sorted(str(x.relative_to(p)) for x in p.rglob('*') if x.is_file())))"
-FROM golang:1.25-alpine AS server
+FROM public.ecr.aws/docker/library/golang:1.25-alpine AS server
 WORKDIR /src/server
 COPY server/go.mod server/go.sum ./
 RUN go mod download
@@ -37,7 +37,7 @@ RUN mkdir -p /go-licenses && cp "$(go env GOROOT)/LICENSE" /go-licenses/Go-LICEN
      fi; \
    done < /go-license-modules
 
-FROM alpine:3.22
+FROM public.ecr.aws/docker/library/alpine:3.22
 LABEL org.opencontainers.image.title="Polden" \
       org.opencontainers.image.description="Local-first parametric CAD in the browser" \
       org.opencontainers.image.source="https://github.com/mirivlad/polden" \
