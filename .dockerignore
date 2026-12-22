@@ -1,6 +1,7 @@
 .git
-.venv
-.pytest_cache
+**/.venv
+**/.pytest_cache
 **/__pycache__
-webcad/node_modules
-webcad-*.png
+cad/webcad/node_modules
+**/webcad-*.png
+sim/

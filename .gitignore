@@ -4,6 +4,9 @@ __pycache__/
 .pytest_cache/
 build/
 dist/
-/webcad/node_modules/
+/cad/webcad/node_modules/
 /webcad-*.png
 /captures/
+
+/cad/webcad-*.png
+/cad/captures/

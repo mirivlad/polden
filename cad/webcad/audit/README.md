@@ -215,6 +215,7 @@ Qt из `experiment/browser-wasm` и Chromium сверены на трёх ур�
 ```bash
 docker build -f webcad/Dockerfile -t freeshape-web:local-audit .
 docker run --rm --name freeshape-local-audit -p 127.0.0.1:18086:8080 -d freeshape-web:local-audit
+cd cad
 npm --prefix webcad install --no-save playwright@1.56.1
 cd webcad
 npx playwright install chromium
@@ -223,7 +224,7 @@ npx playwright install chromium
 Команды ниже выполняются из каталога настольных исходников в активированном окружении FreeShape с установленным проектом и Xvfb.
 
 ```bash
-web_checkout=/absolute/path/to/FreeShape-web
+web_checkout=/absolute/path/to/polden/cad
 captures=/absolute/path/to/captures
 profile=$(mktemp -d)
 env PYTHONPATH="$PWD" XDG_CONFIG_HOME="$profile/config" \
@@ -243,7 +244,7 @@ env PYTHONPATH="$PWD" XDG_CONFIG_HOME="$profile/config" \
 python "$web_checkout/webcad/audit/compare.py" "$captures"
 ```
 
-`compare.py` сверяет геометрию прямоугольника, координаты и структуру эскизов сценария D, объёмы деталей и ошибки ссылок. Он создаёт индекс пар `index.md`. Для независимого повторения предусмотрены `--dimensions-only`, `--edit-only`, `--history-only`, `--solids-only` и `--projects-only` для пластины и эскиза на грани. Для истории в Playwright нужно указать `CAD_EXAMPLES`. Playwright также проверяет светлую рабочую область, цвет предпросмотра, размер линейки, позицию и фокус полей, изменение и удаление обозначений. Полный функциональный прогон выполняется командой `CAD_URL=http://127.0.0.1:18086 node webcad/smoke.mjs` из корня веб-репозитория.
+`compare.py` сверяет геометрию прямоугольника, координаты и структуру эскизов сценария D, объёмы деталей и ошибки ссылок. Он создаёт индекс пар `index.md`. Для независимого повторения предусмотрены `--dimensions-only`, `--edit-only`, `--history-only`, `--solids-only` и `--projects-only` для пластины и эскиза на грани. Для истории в Playwright нужно указать `CAD_EXAMPLES`. Playwright также проверяет светлую рабочую область, цвет предпросмотра, размер линейки, позицию и фокус полей, изменение и удаление обозначений. Полный функциональный прогон выполняется командой `CAD_URL=http://127.0.0.1:18086 node webcad/smoke.mjs` из каталога `cad/`.
 
 
 Для отдельных проверок в Firefox установите его через `npx playwright install firefox` в каталоге `webcad`. Запустите smoke-тест на том же стенде с `CAD_BROWSER=firefox`. В среде без дисплея используйте Xvfb.

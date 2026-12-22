@@ -1,4 +1,4 @@
-> Исторический журнал FreeShape Web до выделения. Инструкции Polden находятся в [INSTALL.md](../INSTALL.md).
+> Исторический журнал FreeShape Web до выделения. Инструкции Polden находятся в [INSTALL.md](../../INSTALL.md).
 
 # FreeShape Web — experimental serverless port
 

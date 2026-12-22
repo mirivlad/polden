@@ -27,6 +27,7 @@ jobs:
         with:
           python-version: '3.13'
       - name: Native geometry and document tests
+        working-directory: cad
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 fonts-dejavu-core fonts-liberation xvfb xauth
@@ -55,8 +56,8 @@ jobs:
           curl -fsS "$CAD_URL/manifest.webmanifest" | jq -e '.short_name == "Полдень-САПР"'
       - name: Install browser test dependencies
         run: |
-          npm install --prefix webcad --no-save playwright@1.64.1
-          (cd webcad && npx playwright install --with-deps chromium firefox)
+          npm install --prefix cad/webcad --no-save playwright@1.64.1
+          (cd cad/webcad && npx playwright install --with-deps chromium firefox)
           sudo apt-get install -y --no-install-recommends fonts-dejavu-core fonts-urw-base35 python3-fonttools xvfb xauth
           /usr/bin/python3 - <<'PY'
           from pathlib import Path
@@ -70,7 +71,7 @@ jobs:
           PY
       - name: Personal projects and recovery in Chromium and Firefox
         run: |
-          root="$PWD"
+          root="$PWD/cad"
           for browser in chromium firefox; do
             mkdir -p "captures/projects/$browser"
             (
@@ -89,7 +90,7 @@ jobs:
           CAD_TEST_FONT_COLLECTION: /tmp/polden-test-font.ttc
           CAD_TEST_TYPE1_FONT: /usr/share/fonts/type1/urw-base35/NimbusRoman-Regular.t1
         run: |
-          root="$PWD"
+          root="$PWD/cad"
           for browser in chromium firefox; do
             mkdir -p "captures/$browser"
             system_font=""
@@ -106,7 +107,7 @@ jobs:
           done
       - name: Account registration, offline drafts and project sharing
         run: |
-          root="$PWD"
+          root="$PWD/cad"
           for browser in chromium firefox; do
             mkdir -p "captures/accounts/$browser"
             (
@@ -121,8 +122,8 @@ jobs:
           done
       - name: Sketch interactions and feature history
         run: |
-          node webcad/audit/browser.mjs captures/sketch
-          CAD_EXAMPLES="$GITHUB_WORKSPACE/examples" node webcad/audit/browser.mjs captures/history --history-only
+          node cad/webcad/audit/browser.mjs captures/sketch
+          CAD_EXAMPLES="$GITHUB_WORKSPACE/cad/examples" node cad/webcad/audit/browser.mjs captures/history --history-only
       - name: Upload UI screenshots
         if: always()
         uses: actions/upload-artifact@v4
