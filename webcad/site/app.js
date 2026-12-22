@@ -9,6 +9,9 @@ import {OrbitControls} from "./three/examples/jsm/controls/OrbitControls.js";
 import {SketchEditor} from "./sketch-ui.js";
 import {ViewCube,viewDirections} from "./view-cube.js";
 const $=id=>document.getElementById(id);
+$("launcher").close();
+$("launcher").showModal();
+$("launcher").oncancel=event=>event.preventDefault();
 const unitFactor=unit=>({mm:1,cm:10,m:1000,in:25.4,ft:304.8})[unit]||1;
 const displayUnit=unit=>({mm:"мм",cm:"см",m:"м",in:"in",ft:"ft"})[unit]||"мм";
 const worker=new Worker("./worker.js");
@@ -2364,7 +2367,7 @@ $("delete").onclick=()=>{
 $("rename").onclick=()=>{const f=selectedFeature();if(f){const name=prompt("Название",f.name);if(name?.trim())run("rename",{id:f.id,name:name.trim()});}};
 $("suppress").onclick=()=>{const f=selectedFeature();if(f)run("suppress",{id:f.id,value:!f.suppressed});};
 window.addEventListener("keydown",e=>{
- if($("drawing-dialog").open||$("asm-dialog")?.open||$("sk-text-modal").open||systemFontDialog.open||$("projects-dialog").open||$("draft-dialog").open)return;
+ if($("launcher").open||$("drawing-dialog").open||$("asm-dialog")?.open||$("sk-text-modal").open||systemFontDialog.open||$("projects-dialog").open||$("draft-dialog").open)return;
  if(e.key==="Escape"&&!$("print-check-dialog").hidden){e.preventDefault();printCheck.close();return;}
  if(e.key==="Escape"&&measuring()){e.preventDefault();closeMeasurements();$("measure").focus();return;}
  if(e.key==="Escape"&&choosingSketchPlane()&&!busy){closeSketchPlanePrompt();return;}

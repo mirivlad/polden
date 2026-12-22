@@ -45,14 +45,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Build and start Polden
+      - name: Build and start Полдень-САПР
         run: |
           bash -n update-web.sh
           docker compose -f webcad/compose.yaml config --quiet
           docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -f webcad/Dockerfile -t polden:test .
           docker run -d --name polden-ci -p 127.0.0.1:8086:8080 polden:test
           curl --retry 20 --retry-all-errors --retry-delay 1 -fsS "$CAD_URL/healthz"
-          curl -fsS "$CAD_URL/manifest.webmanifest" | jq -e '.short_name == "Polden"'
+          curl -fsS "$CAD_URL/manifest.webmanifest" | jq -e '.short_name == "Полдень-САПР"'
       - name: Install browser test dependencies
         run: |
           npm install --prefix webcad --no-save playwright@1.64.1
@@ -181,7 +181,7 @@ jobs:
           docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$ref" | tee image-digest.txt
           docker run -d --name polden-published -p 127.0.0.1:8086:8080 "$ref"
           curl --retry 20 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:8086/healthz
-          curl -fsS http://127.0.0.1:8086/manifest.webmanifest | jq -e '.short_name == "Polden"'
+          curl -fsS http://127.0.0.1:8086/manifest.webmanifest | jq -e '.short_name == "Полдень-САПР"'
           docker save "$ref" | gzip -1 > polden-linux-amd64.tar.gz
           sha256sum polden-linux-amd64.tar.gz > SHA256SUMS
       - uses: actions/upload-artifact@v4

@@ -156,7 +156,7 @@
 #measure-results dd{margin:0;text-align:right;font-weight:600}
 #measure-clear{margin-top:5px}
 #projects-dialog{width:min(560px,calc(100vw - 24px));max-height:calc(100% - 24px);overflow:auto;border:1px solid var(--border);border-radius:6px;padding:14px;color:var(--ink)}
-#projects-dialog::backdrop{background:#26314028}
+#projects-dialog::backdrop{background:#0c264966}
 #projects-dialog header,#projects-dialog form,.projects-actions{display:flex;align-items:end;gap:8px;flex-wrap:wrap}
 #projects-dialog header{justify-content:space-between;align-items:center;margin-bottom:12px}
 #projects-dialog h2{margin:0;font-size:16px}
@@ -434,4 +434,61 @@ main:has(.dialog:not([hidden])) #view-controls { transform: scale(.78); }
  body:has(#drawing-dialog[open]){display:block;margin:0;page:drawing}
  body:has(#drawing-dialog[open]) > :not(#drawing-dialog),#drawing-dialog .drawing-head,#drawing-dialog .drawing-toolbar,#drawing-dialog #drawing-hint,#drawing-dialog::backdrop{display:none!important}
  #drawing-dialog[open],#drawing-dialog figure,#drawing-dialog svg{position:static;width:297mm;height:210mm;max-width:none;max-height:none;margin:0;padding:0;border:none;border-radius:0;box-shadow:none;overflow:visible}
+}
+
+/* Platform and account navigation */
+#launcher {
+  position: fixed; inset: 0; width: 100%; height: 100dvh; max-width: none; max-height: none;
+  padding: 0 max(5vw, 18px); border: none; margin: 0; background: #f3f7fb; color: #173550;
+}
+#launcher:focus { outline: none; }
+#launcher[open] { display: grid; grid-template-rows: auto 1fr auto; }
+#launcher header { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; min-height: 84px; padding: 15px 0; border-bottom: 1px solid #d5e0eb; }
+#launcher .brand { font-size: 24px; font-weight: 700; gap: 10px; }
+#launcher .brand img { width: 38px; height: 38px; }
+#launcher section { margin: auto; width: min(100%, 960px); padding: 40px 0; }
+#launch-title { margin: 0 0 24px; font-size: clamp(24px, 3.2vw, 38px); font-weight: 650; letter-spacing: -.035em; }
+#launch-cad {
+  display: flex; align-items: center; justify-content: space-between; width: 100%;
+  border: none; padding: 3% 4% 3% 6%; border-radius: 20px; color: white; text-align: left;
+  background: linear-gradient(98deg, #123252, #12325288 52%, transparent),
+    linear-gradient(#99ceff17 1px, transparent 1px) center / 28px 28px,
+    linear-gradient(90deg, #99ceff17 1px, transparent 1px) center / 28px 28px, #1d4e7c;
+  box-shadow: 0 12px 30px #213b571a; opacity: 1;
+}
+#launch-cad img { width: 50%; }
+.tool-description { display: grid; gap: 14px; width: 50%; font-size: clamp(15px, 1.65vw, 19px); line-height: 1.5; color: #d3e6f7; text-wrap: balance; }
+.tool-description strong { font-size: clamp(26px, 4vw, 46px); line-height: 1.15; letter-spacing: -.04em; color: white; }
+#launch-action { margin-top: 20px; font-size: 16px; font-weight: 650; }
+#launch-cad:enabled #launch-action { padding: 12px 21px; width: fit-content; color: #153350; border-radius: 8px; background: #f7bf5e; }
+#launch-cad:enabled #launch-action::after { content: " →"; margin-left: 12px; }
+#launch-cad:enabled:hover #launch-action { background: #ffd48a; }
+#launcher footer { padding: 26px 0; text-align: center; font-size: 15px; color: #4a637c; }
+#account-nav { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+#launcher #account-nav { font-size: 15px; }
+#launcher #account-nav > button { border-radius: 7px; padding: 9px 16px; }
+#account-nav .primary:hover, #projects-sign-in:hover { background: #175499; color: white; }
+#account-menu summary { display: flex; align-items: center; gap: 5px; font-weight: 600; color: #154e83; }
+#account-name { max-width: min(36vw, 220px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#account-menu .menu-items { right: 0; left: auto; }
+.menubar #account-name { max-width: min(14vw, 170px); }
+#projects-dialog:has(#projects-account:not([hidden]) #projects-login:not([hidden])) { width: min(430px, calc(100vw - 24px)); border: 0; border-radius: 14px; padding: 24px; }
+#projects-dialog #projects-login { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 8px; }
+#projects-login label { grid-column: 1 / -1; }
+#projects-login input, #projects-login button, #projects-continue { padding: 10px; border-radius: 6px; }
+#projects-login #projects-sign-in[hidden] + button, #projects-login:has(#projects-register[hidden]) #projects-sign-in { grid-column: 1 / -1; }
+#projects-sign-in { background: #2169c3; color: white; border-color: #2169c3; }
+#projects-policy, #projects-guest p { line-height: 1.5; color: #4a637c; }
+#projects-guest { border-top: 1px solid #d5e0eb; padding-top: 16px; margin-top: 18px; }
+#projects-continue { width: 100%; font-weight: 600; color: #154e83; }
+#projects-account:has(#projects-login:not([hidden])) { margin: 0; border: 0; padding: 0; }
+#projects-guest p { margin-bottom: 0; }
+@media (max-width: 700px) {
+  #launch-cad { flex-direction: column-reverse; gap: 14px; padding: 24px; }
+  #launch-cad img { width: min(90%, 290px); }
+  .tool-description { width: 100%; gap: 10px; }
+  #launch-action { margin-top: 8px; }
+  #launcher #account-nav > button { font-size: 13px; padding: 7px; }
+  #launcher section { padding: 24px 0; }
+  #projects-dialog #projects-login { grid-template-columns: 1fr; }
 }

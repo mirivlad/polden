@@ -38,7 +38,7 @@ RUN mkdir -p /go-licenses && cp "$(go env GOROOT)/LICENSE" /go-licenses/Go-LICEN
    done < /go-license-modules
 
 FROM public.ecr.aws/docker/library/alpine:3.22
-LABEL org.opencontainers.image.title="Polden" \
+LABEL org.opencontainers.image.title="Полдень-САПР" \
       org.opencontainers.image.description="Local-first parametric CAD in the browser" \
       org.opencontainers.image.source="https://github.com/mirivlad/polden" \
       org.opencontainers.image.licenses="GPL-3.0-or-later"

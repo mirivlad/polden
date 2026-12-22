@@ -6,7 +6,7 @@ main() {
     bind="${POLDEN_BIND:-127.0.0.1}"
     port="${POLDEN_PORT:-8086}"
     name="${POLDEN_CONTAINER:-polden}"
-    image="${POLDEN_IMAGE:-ghcr.io/mirivlad/polden:v0.8.0}"
+    image="${POLDEN_IMAGE:-ghcr.io/mirivlad/polden:v0.8.1}"
     backup="$name-update-backup"
 
     if [[ ! "$port" =~ ^[0-9]{1,5}$ ]] || (( 10#$port < 1 || 10#$port > 65535 )); then
@@ -79,7 +79,7 @@ main() {
         docker rm "$backup" >/dev/null
     fi
 
-    printf '\nPolden запущен.\n'
+    printf '\nПолдень-САПР запущен.\n'
     printf 'На этом ПК: http://localhost:%s/\n' "$port"
     if [[ -n "${POLDEN_URL:-}" ]]; then
         printf 'Внешний адрес: %s\n' "$POLDEN_URL"

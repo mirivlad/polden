@@ -1,8 +1,38 @@
 <!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Polden · Полдень</title><link rel="icon" type="image/svg+xml" href="polden.svg"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="assembly.css"><link rel="manifest" href="manifest.webmanifest">
+<title>Полдень</title><link rel="icon" type="image/svg+xml" href="polden.svg"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="assembly.css"><link rel="manifest" href="manifest.webmanifest">
 <script type="importmap">{"imports":{"three":"./three/build/three.module.js"}}</script></head><body>
-<header class="menubar"><div class="brand"><img src="polden.svg" alt=""><strong>Polden</strong></div><strong id="name" class="document-name">Part Studio 1</strong><details class="menu"><summary>Документ</summary><div class="menu-items"><button type="button" id="new" disabled>Новый</button><button type="button" id="open" disabled>Открыть…</button><button type="button" id="import-step" disabled>Импорт STEP…</button><button type="button" id="import-stl" title="Координаты STL считаются миллиметрами" disabled>Импорт STL (мм)…</button><button type="button" id="projects-menu" hidden disabled>Личные проекты…</button><button type="button" id="draft-menu">Черновики…</button><button type="button" id="import-font" disabled>Добавить шрифт…</button><button type="button" id="system-fonts" hidden disabled>Системные шрифты…</button><button type="button" id="save" disabled>Сохранить…</button><hr><button type="button" id="drawing" data-en="Drawing of visible parts…" disabled>Чертёж видимых деталей…</button><button type="button" id="print-check" data-en="Check for 3D printing…" disabled>Проверить для 3D-печати…</button><button type="button" id="step" disabled>Экспорт STEP…</button><button type="button" id="stl" disabled>Экспорт STL…</button><button type="button" id="export-3mf" disabled>Экспорт 3MF…</button><hr><button type="button" id="demo" disabled>Демонстрационная модель</button></div></details><details class="menu"><summary>Вид</summary><div class="menu-items"><button type="button" id="fit-menu" >Вписать</button><button type="button" id="view-iso" >Изометрия</button><button type="button" id="view-top" >Сверху</button><button type="button" id="view-front" >Спереди</button><button type="button" id="view-back">Сзади</button><button type="button" id="view-right" >Справа</button><button type="button" id="view-left">Слева</button><button type="button" id="view-bottom">Снизу</button><hr><label><input id="edge-mode" type="checkbox"> Выбор рёбер</label><button type="button" id="clear-selection" >Снять выделение</button></div></details><details class="menu"><summary>Инструменты</summary><div class="menu-items"><button type="button" id="variable-menu" disabled>Переменная…</button><button type="button" id="rebuild" disabled>Перестроить</button><button type="button" id="offline" >Сохранить для офлайн-работы</button><details class="diagnostics"><summary>Диагностика</summary><div id="runtime"></div><div id="metrics"></div></details></div></details><input type="file" id="file" accept=".fshape" hidden><input type="file" id="step-file" accept=".step,.stp" hidden><input type="file" id="stl-file" accept=".stl" hidden><input type="file" id="font-file" accept=".ttf,.otf,.ttc,.otc,.pfb,.pfa,.t1" hidden></header><nav id="main-tools" class="toolbar" aria-label="Моделирование">
+<dialog id="launcher" open aria-labelledby="launch-title">
+ <header>
+  <div class="brand"><img src="polden.svg" alt="">Полдень</div>
+  <div id="account-nav" hidden>
+   <button id="account-login" class="primary">Войти</button>
+   <button id="account-register" hidden>Зарегистрироваться</button>
+   <details class="menu" id="account-menu" hidden>
+    <summary><span id="account-name"></span> ▾</summary>
+    <div class="menu-items">
+     <button id="account-projects">Личные проекты</button>
+     <button id="account-settings">Настройки</button>
+     <hr>
+     <button id="account-logout">Выйти</button>
+    </div>
+   </details>
+  </div>
+ </header>
+ <section>
+  <h1 id="launch-title">Выберите инструмент</h1>
+  <button id="launch-cad" disabled>
+   <span class="tool-description">
+    <strong>Полдень-САПР</strong>
+    <span>Параметрическое моделирование, сборки и чертежи в браузере</span>
+    <span id="launch-action" role="status">Загрузка САПР…</span>
+   </span>
+   <img src="flange.svg" alt="">
+  </button>
+ </section>
+ <footer>Право творить принадлежит каждому</footer>
+</dialog>
+<header class="menubar"><div class="brand"><img src="polden.svg" alt=""><strong>Полдень-САПР</strong></div><strong id="name" class="document-name">Part Studio 1</strong><details class="menu"><summary>Документ</summary><div class="menu-items"><button type="button" id="new" disabled>Новый</button><button type="button" id="open" disabled>Открыть…</button><button type="button" id="import-step" disabled>Импорт STEP…</button><button type="button" id="import-stl" title="Координаты STL считаются миллиметрами" disabled>Импорт STL (мм)…</button><button type="button" id="projects-menu" hidden disabled>Личные проекты…</button><button type="button" id="draft-menu">Черновики…</button><button type="button" id="import-font" disabled>Добавить шрифт…</button><button type="button" id="system-fonts" hidden disabled>Системные шрифты…</button><button type="button" id="save" disabled>Сохранить…</button><hr><button type="button" id="drawing" data-en="Drawing of visible parts…" disabled>Чертёж видимых деталей…</button><button type="button" id="print-check" data-en="Check for 3D printing…" disabled>Проверить для 3D-печати…</button><button type="button" id="step" disabled>Экспорт STEP…</button><button type="button" id="stl" disabled>Экспорт STL…</button><button type="button" id="export-3mf" disabled>Экспорт 3MF…</button><hr><button type="button" id="demo" disabled>Демонстрационная модель</button></div></details><details class="menu"><summary>Вид</summary><div class="menu-items"><button type="button" id="fit-menu" >Вписать</button><button type="button" id="view-iso" >Изометрия</button><button type="button" id="view-top" >Сверху</button><button type="button" id="view-front" >Спереди</button><button type="button" id="view-back">Сзади</button><button type="button" id="view-right" >Справа</button><button type="button" id="view-left">Слева</button><button type="button" id="view-bottom">Снизу</button><hr><label><input id="edge-mode" type="checkbox"> Выбор рёбер</label><button type="button" id="clear-selection" >Снять выделение</button></div></details><details class="menu"><summary>Инструменты</summary><div class="menu-items"><button type="button" id="variable-menu" disabled>Переменная…</button><button type="button" id="rebuild" disabled>Перестроить</button><button type="button" id="offline" >Сохранить для офлайн-работы</button><details class="diagnostics"><summary>Диагностика</summary><div id="runtime"></div><div id="metrics"></div></details></div></details><input type="file" id="file" accept=".fshape" hidden><input type="file" id="step-file" accept=".step,.stp" hidden><input type="file" id="stl-file" accept=".stl" hidden><input type="file" id="font-file" accept=".ttf,.otf,.ttc,.otc,.pfb,.pfa,.t1" hidden></header><nav id="main-tools" class="toolbar" aria-label="Моделирование">
 <div class="tool-group" role="group" aria-label="История">
 <button id="undo" type="button" class="tool" title="Отменить (Ctrl+Z)" aria-label="Отменить (Ctrl+Z)" disabled><img src="icons/undo.png" alt=""></button>
 <button id="redo" type="button" class="tool" title="Повторить (Ctrl+Y)" aria-label="Повторить (Ctrl+Y)" disabled><img src="icons/redo.png" alt=""></button>
@@ -201,6 +231,7 @@
 </aside></main><div class="document-tabs"><div class="document-tab"><img src="icons/part.png" alt=""><span id="tab-name">Part Studio 1</span></div><button id="assembly" disabled><img src="icons/explode_part.png" alt="">Сборка</button><span id="status" role="status"></span><span id="draft-state" role="status"></span><span id="selection-info"></span><label class="units">Единицы <select id="units" disabled><option value="mm">мм</option><option value="cm">см</option><option value="m">м</option><option value="in">in</option><option value="ft">ft</option></select></label></div><dialog id="projects-dialog" aria-labelledby="projects-title">
  <header><h2 id="projects-title">Личные проекты</h2><button type="button" id="projects-close" aria-label="Закрыть проекты">×</button></header>
  <section id="projects-account" hidden>
+  <p id="projects-policy" hidden></p>
   <form id="projects-login" hidden>
    <label>Email<input id="projects-email" type="email" autocomplete="username" maxlength="254" required></label>
    <label><span data-en="Password">Пароль</span><input id="projects-password" type="password" maxlength="1024" autocomplete="current-password" required></label>
@@ -209,6 +240,10 @@
    <button id="projects-forgot" type="button" data-en="Reset password" hidden>Сбросить пароль</button>
    <button id="projects-resend" type="button" data-en="Resend verification" hidden>Повторить письмо</button>
   </form>
+  <div id="projects-guest" hidden>
+   <button id="projects-continue" type="button" data-en="Continue without signing in">Работать без входа</button>
+   <p data-en="Save a file to this computer from the Document menu.">Сохраняйте файлы на компьютере через «Документ → Сохранить…».</p>
+  </div>
   <form id="projects-confirm-link" hidden>
    <label id="projects-reset-field"><span data-en="New password">Новый пароль</span><input id="projects-new-password" type="password" autocomplete="new-password" minlength="12" maxlength="1024"></label>
    <button id="projects-apply-link" type="submit">Подтвердить</button>
@@ -219,6 +254,11 @@
    <button id="projects-manage" type="button" data-en="Manage accounts" hidden>Управление аккаунтами</button>
    <button id="projects-sign-out" type="button" data-en="Sign out">Выйти</button>
   </div>
+  <section id="projects-settings" hidden>
+   <p id="projects-role"></p>
+   <button type="button" id="projects-reset-password" data-en="Email a password reset link">Отправить ссылку для смены пароля</button>
+   <button type="button" id="projects-drafts" data-en="Manage local drafts">Управление локальными черновиками</button>
+  </section>
   <section id="projects-admin" hidden>
    <form id="projects-invite">
     <label><span data-en="New user email">Email нового пользователя</span><input id="projects-invite-email" type="email" maxlength="254" required></label>

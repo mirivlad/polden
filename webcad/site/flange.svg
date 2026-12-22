@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 340" fill="none">
+ <defs>
+  <linearGradient id="top" x2=".8" y2="1">
+   <stop stop-color="#fff"/><stop offset="1" stop-color="#b2d8fa"/>
+  </linearGradient>
+  <linearGradient id="metal">
+   <stop stop-color="#578ec8"/><stop offset=".18" stop-color="#b2d7f3"/>
+   <stop offset=".47" stop-color="#7eb2e8"/><stop offset=".8" stop-color="#376aa5"/>
+   <stop offset="1" stop-color="#5184bb"/>
+  </linearGradient>
+  <linearGradient id="bore">
+   <stop stop-color="#38689d"/><stop offset=".45" stop-color="#254c80"/><stop offset="1" stop-color="#83b9e8"/>
+  </linearGradient>
+  <g id="hole" stroke="#1b497b" stroke-width="1.5">
+   <ellipse rx="14" ry="8" fill="url(#bore)"/>
+   <path d="M-12 4Q0 -3 12 4" stroke="#89bbe2"/>
+  </g>
+  <marker id="arrow" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto-start-reverse">
+   <path d="M0 0 8 3 0 6Z" fill="#f7bf5e"/>
+  </marker>
+ </defs>
+ <g stroke="#86c8f4" stroke-width="1" opacity=".6">
+  <path d="M10 280 450 60M10 60 450 280M230 12V320" stroke-dasharray="14 5 2 5"/>
+  <ellipse cx="230" cy="170" rx="204" ry="102" stroke-dasharray="4 5"/>
+ </g>
+ <g stroke="#143f71" stroke-width="1.6" stroke-linejoin="round">
+  <path fill="url(#metal)" d="M58 170v28a172 86 0 0 0 344 0v-28"/>
+  <ellipse cx="230" cy="170" rx="172" ry="86" fill="url(#top)"/>
+  <ellipse cx="230" cy="170" rx="167" ry="83.5" stroke="white" opacity=".8"/>
+  <ellipse cx="230" cy="170" rx="138" ry="69" stroke="#5680ad" stroke-dasharray="10 4 2 4" stroke-width="1"/>
+  <use href="#hole" x="92" y="170"/><use href="#hole" x="368" y="170"/>
+  <use href="#hole" x="132" y="121"/><use href="#hole" x="328" y="121"/>
+  <use href="#hole" x="132" y="219"/><use href="#hole" x="328" y="219"/>
+  <use href="#hole" x="230" y="239"/>
+  <path fill="url(#metal)" d="M131 157v13a99 49.5 0 0 0 198 0v-13"/>
+  <ellipse cx="230" cy="157" rx="99" ry="49.5" fill="url(#top)"/>
+  <path fill="url(#metal)" d="M148 95v62a82 41 0 0 0 164 0V95"/>
+  <ellipse cx="230" cy="95" rx="82" ry="41" fill="url(#top)"/>
+  <ellipse cx="230" cy="95" rx="54" ry="27" fill="url(#bore)"/>
+  <ellipse cx="230" cy="95" rx="57" ry="28.5" stroke="white"/>
+ </g>
+ <g stroke="#f7bf5e" stroke-width="1.4">
+  <path d="M58 204V316M402 204V316M269 76 336 28H402"/>
+  <path d="M58 306H201M259 306H402" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <circle cx="269" cy="76" r="3" fill="#f7bf5e"/>
+ </g>
+ <g font-family="monospace" font-size="16" fill="#ffce78" text-anchor="middle">
+  <text x="230" y="312">Ø160</text><text x="370" y="21">Ø50</text>
+ </g>
+</svg>

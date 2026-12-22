@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"mime"
 	"net"
 	"net/smtp"
 	"strings"
@@ -70,7 +71,7 @@ func (c smtpConfig) send(to, subject, link string) error {
 		return err
 	}
 	message := fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n%s\r\n",
-		c.from, to, subject, strings.TrimSpace(link))
+		c.from, to, mime.QEncoding.Encode("UTF-8", subject), strings.TrimSpace(link))
 	if _, err := data.Write([]byte(message)); err != nil {
 		return err
 	}

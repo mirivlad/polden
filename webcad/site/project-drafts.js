@@ -19,7 +19,7 @@ function openDraftDatabase(){
   };
   request.onsuccess=()=>resolve(request.result);
   request.onerror=()=>reject(request.error);
-  request.onblocked=()=>reject(Error("Закройте другую вкладку Polden"));
+  request.onblocked=()=>reject(Error("Закройте другую вкладку Полдень-САПР"));
  });
 }
 function readDrafts(db,scope){

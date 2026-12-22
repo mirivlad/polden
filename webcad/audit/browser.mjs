@@ -1577,6 +1577,7 @@ try{
   await showSettings();await special.uncheck();
   await page.locator("#sk-finish-toolbar").click();await cv.waitFor({state:"hidden"});
   await page.reload();await page.waitForFunction(()=>document.body.dataset.ready==="true");
+  await page.locator("#launch-cad").click();
   await documentMenu("demo");await volume(12000);await startSketch();await zoomForModelDimensions(20,15);
   await showSettings();
   assert.equal(await sensitivity.inputValue(),"13");assert.equal(await special.isChecked(),false);
@@ -2744,6 +2745,7 @@ try{
  }
  await page.goto(process.env.CAD_URL||"http://127.0.0.1:18086");
  await page.waitForFunction(()=>document.body.dataset.ready==="true",{},{timeout:240000});
+ await page.locator("#launch-cad").click();
  await capture("A-00-launch");
  await documentMenu("new");
  await page.waitForFunction(()=>document.body.dataset.status==="Готово");

@@ -4,6 +4,17 @@ export function setupProjects({saveModel, openModel, clearAccountModel, modelNam
  const $=id=>document.getElementById("projects-"+id);
  const button=$("menu"),dialog=$("dialog");
  const folders=$("folders"),projectList=$("list"),versionList=$("versions");
+ const launcher=document.getElementById("launcher"),launch=document.getElementById("launch-cad");
+ const accountNav=document.getElementById("account-nav");
+ const nav=id=>document.getElementById("account-"+id);
+ let settings=false,registration=false;
+ function enterEditor(){
+  if(!launcher.open)return;
+  launcher.close();
+  nav("register").hidden=true;
+  document.querySelector(".menubar").append(accountNav);
+  document.title="Полдень-САПР";
+ }
  const sharedFolder="shared";
  let projects=[],visibleFolders=[],busy=false;
  let accountsEnabled=false,accountState=null,ownerID="",users=[];
@@ -26,6 +37,7 @@ export function setupProjects({saveModel, openModel, clearAccountModel, modelNam
  window.addEventListener("hashchange",()=>{
   const accountLink=takeLink(),publicLink=sharing.readHash();
   if(!accountsEnabled)return;
+  if(accountLink||publicLink)enterEditor();
   if(dialog.open){
    render();
    if(publicLink)perform(sharing.loadPublic);
@@ -40,7 +52,7 @@ export function setupProjects({saveModel, openModel, clearAccountModel, modelNam
    clearProjects();
    throw Error(path==="/account/login"?tr("Не удалось войти. Проверьте пароль и статус подтверждения.","Sign-in failed. Check your password and approval status."):tr("Войдите в аккаунт.","Sign in to your account."));
   }
-  if(response.status===403)throw Error(path.startsWith("/account")?tr("Эта операция недоступна.","This action is unavailable."):"Откройте Polden по настроенному адресу.");
+  if(response.status===403)throw Error(path.startsWith("/account")?tr("Эта операция недоступна.","This action is unavailable."):"Откройте Полдень-САПР по настроенному адресу.");
   if(response.status===404)throw Error("Проект или версия больше недоступны.");
   if(response.status===413)throw Error("Файл больше 100 МиБ.");
   if(response.status===429)throw Error(tr("Слишком много попыток. Повторите через минуту.","Too many attempts. Try again in a minute."));
@@ -71,8 +83,29 @@ export function setupProjects({saveModel, openModel, clearAccountModel, modelNam
  }
  function renderAccount(){
   const user=accountState?.user,admin=user?.role==="admin";
+  const canRegister=accountState&&accountState.mode!=="closed";
+  if(!canRegister||user)registration=false;
+  if(!user||linkPurpose)settings=false;
+  accountNav.hidden=!accountsEnabled;
+  nav("menu").hidden=!user;
+  nav("name").textContent=user?.email||"";
+  nav("login").hidden=!!user;
+  nav("register").hidden=!!user||!canRegister||!launcher.open;
   $("account").hidden=!accountsEnabled;
-  $("workspace").hidden=accountsEnabled&&(!user||!!linkPurpose);
+  $("title").textContent=settings?tr("Настройки","Settings"):
+   accountsEnabled&&!user&&!linkPurpose?(registration?tr("Регистрация","Register"):tr("Вход","Sign in")):"Личные проекты";
+  $("settings").hidden=!settings;
+  $("role").textContent=admin?tr("Администратор","Administrator"):tr("Пользователь","User");
+  $("reset-password").hidden=!accountState?.mail;
+  $("guest").hidden=!launcher.open||!!user||!!linkPurpose;
+  $("policy").hidden=!!user||!!linkPurpose;
+  const policy=[];
+  if(canRegister)policy.push(tr("Для регистрации нужен пароль от 12 символов.","Use at least 12 characters to register."));
+  if(accountState?.mode==="closed")policy.push(tr("Регистрация только по приглашению.","Registration is by invitation only."));
+  if(accountState?.email_approval)policy.push(tr("Подтвердите адрес по ссылке из письма.","Verify your email using the link sent to you."));
+  if(accountState?.admin_approval)policy.push(tr("Дождитесь одобрения администратора.","Wait for administrator approval."));
+  $("policy").textContent=policy.join(" ");
+  $("workspace").hidden=accountsEnabled&&(!user||!!linkPurpose||settings);
   $("login").hidden=!!user||!!linkPurpose;
   $("confirm-link").hidden=!linkPurpose;
   $("reset-field").hidden=linkPurpose!=="reset";
@@ -82,9 +115,13 @@ export function setupProjects({saveModel, openModel, clearAccountModel, modelNam
   $("user").textContent=user?.email||"";
   $("manage").hidden=!admin;
   if(!admin||linkPurpose)$("admin").hidden=true;
-  $("register").hidden=!accountState||accountState.mode==="closed";
-  $("forgot").hidden=!accountState?.mail;
-  $("resend").hidden=!accountState?.mail;
+  $("register").hidden=!canRegister;
+  $("sign-in").hidden=registration;
+  $("sign-in").type=registration?"button":"submit";
+  $("password").autocomplete=registration?"new-password":"current-password";
+  $("password").minLength=registration?12:0;
+  $("forgot").hidden=registration||!accountState?.mail;
+  $("resend").hidden=registration||!accountState?.mail;
   $("link-field").hidden=!$("link").value;
   const selected=users.find(user=>user.id===$("users").value);
   for(const action of $("account-actions").querySelectorAll("button")){
@@ -151,7 +188,7 @@ export function setupProjects({saveModel, openModel, clearAccountModel, modelNam
   selected:()=>({project:currentProject(),revision:versionList.value}),
   folders:()=>visibleFolders,
   openModel:async content=>{
-   if(await openModel(content,false))dialog.close();
+   if(await openModel(content,false)){enterEditor();dialog.close();}
    else throw Error(tr("Не удалось открыть опубликованную версию.","Couldn't open the published version."));
   },
   copySaved:async(folder,copied)=>{
@@ -161,9 +198,9 @@ export function setupProjects({saveModel, openModel, clearAccountModel, modelNam
   }
  });
  sharing.readHash();
- async function refreshAccount(){
+ async function refreshAccount(loadFolders=true){
   if(accountsEnabled){
-   const state=await query("/account/status");
+   const state=await query("/account/status",{signal:AbortSignal.timeout(2500)});
    const next=state.user?.id||"";
    if(next&&ownerID&&ownerID!==next){
     try{await clearAccountModel();}
@@ -176,7 +213,7 @@ export function setupProjects({saveModel, openModel, clearAccountModel, modelNam
    }
    ownerID=next||ownerID;
   }
-  if(!accountsEnabled||accountState?.user)await refreshFolders();
+  if(loadFolders&&!settings&&(!accountsEnabled||accountState?.user))await refreshFolders();
  }
  async function refreshUsers(preferred=$("users").value){
   users=(await query("/account/admin/accounts")).filter(user=>user.role!=="admin");
@@ -187,13 +224,34 @@ export function setupProjects({saveModel, openModel, clearAccountModel, modelNam
  }
  function forgetLink(){linkPurpose="";linkToken="";$("new-password").value="";}
 
- button.onclick=()=>{
-  if(!canOpen())return;
+ function openDialog(mode){
+  if(!canOpen()||busy)return;
+  settings=mode==="settings";
+  registration=mode==="register";
   $("message").textContent="";
   $("project-name").value=modelName();
-  dialog.showModal();render();
-  perform(async()=>{await refreshAccount();await sharing.loadPublic();});
+  render();dialog.showModal();
+  perform(async()=>{await refreshAccount();await sharing.loadPublic();}).then(()=>{
+   if(dialog.open&&!$("login").hidden)$("email").focus();
+  });
+ }
+ button.onclick=()=>openDialog();
+ nav("login").onclick=()=>openDialog();
+ nav("register").onclick=()=>openDialog("register");
+ nav("projects").onclick=()=>openDialog();
+ nav("settings").onclick=()=>openDialog("settings");
+ $("drafts").onclick=()=>{
+  enterEditor();dialog.close();document.getElementById("draft-menu").click();
  };
+ $("reset-password").onclick=()=>perform(async()=>{
+  await postAccount("/request-link",{email:accountState.user.email,purpose:"reset"});
+  $("message").textContent=tr("Проверьте почту.","Check your email.");
+ });
+ launch.onclick=()=>{
+  if(accountsEnabled&&!accountState?.user)openDialog();
+  else enterEditor();
+ };
+ $("continue").onclick=()=>{dialog.close();enterEditor();};
  $("close").onclick=()=>dialog.close();
  dialog.oncancel=event=>{if(busy)event.preventDefault();};
  dialog.addEventListener("close",()=>{
@@ -203,16 +261,18 @@ export function setupProjects({saveModel, openModel, clearAccountModel, modelNam
  });
  $("login").onsubmit=event=>{
   event.preventDefault();
-  const registering=event.submitter===$("register");
+  const registering=registration||event.submitter===$("register");
   perform(async()=>{
    const values={email:$("email").value,password:$("password").value};
    $("password").value="";
    await postAccount(registering?"/register":"/login",values);
    if(registering){
+    registration=false;
     $("message").textContent=accountState.email_approval
      ?tr("Проверьте почту и выполните условия подтверждения, затем войдите.","Check your email and complete any required approvals before signing in.")
      :accountState.admin_approval?tr("После одобрения администратором войдите.","You can sign in once an administrator approves the account."):tr("Теперь можно войти.","You can sign in now.");
    }else{
+    enterEditor();
     await accountChanged();
     await refreshAccount();
    }
@@ -233,13 +293,19 @@ export function setupProjects({saveModel, openModel, clearAccountModel, modelNam
   });
  };
  $("cancel-link").onclick=()=>{forgetLink();render();};
- $("sign-out").onclick=()=>perform(async()=>{
+ nav("logout").onclick=()=>{
+  if(!canOpen()||busy)return;
+  dialog.showModal();
+  perform(async()=>{await signOut();dialog.close();});
+ };
+ $("sign-out").onclick=()=>perform(signOut);
+ async function signOut(){
   await postAccount("/logout");
   accountState.user=null;clearProjects();
   await accountChanged(true);
   await clearAccountModel();
-  ownerID="";
- });
+  ownerID="";$("email").value="";
+ }
  $("manage").onclick=()=>perform(async()=>{
   if(!$("admin").hidden){$("admin").hidden=true;$("link").value="";return;}
   await refreshUsers();$("admin").hidden=false;
@@ -298,7 +364,7 @@ export function setupProjects({saveModel, openModel, clearAccountModel, modelNam
  $("open-version").onclick=()=>perform(async()=>{
   const response=await api(versionPath());
   const binding=currentProject().role==="reader"?null:{project:projectList.value,base:Number(versionList.value)};
-  if(await openModel(await response.text(),accountsEnabled,binding))dialog.close();
+  if(await openModel(await response.text(),accountsEnabled,binding)){enterEditor();dialog.close();}
   else throw Error("Не удалось открыть выбранную версию.");
  });
  $("download").onclick=()=>perform(async()=>{
@@ -312,15 +378,29 @@ export function setupProjects({saveModel, openModel, clearAccountModel, modelNam
   await api(`/projects/${projectList.value}/restore`,{method:"POST"});
   await refreshProjects();
  });
- function discoverProjects(){
-  fetch("./api/v1/status",{cache:"no-store"})
-   .then(response=>response.ok?response.json():null)
-   .then(status=>{
-    button.hidden=!status?.projects;
-    accountsEnabled=!!status?.accounts;
-    if(accountsEnabled&&(linkPurpose||sharing.readHash())&&!dialog.open)button.click();
-   })
-   .catch(()=>{});
+ async function discoverProjects(){
+  try{
+   const status=await query("/status",{signal:AbortSignal.timeout(2500)});
+   button.hidden=!status.projects;
+   accountsEnabled=!!status.accounts;
+   if(accountsEnabled)await refreshAccount(false);
+   else accountState=null;
+   renderAccount();
+   if(accountsEnabled&&(linkPurpose||sharing.readHash())&&!dialog.open){
+    enterEditor();
+    button.click();
+   }
+  }catch{
+   // Cached CAD remains available without the project server.
+   if(launcher.open){button.hidden=true;accountsEnabled=false;accountState=null;renderAccount();}
+  }finally{
+   launch.disabled=false;
+   document.getElementById("launch-action").textContent="Открыть САПР";
+  }
+ }
+ if(document.body.dataset.ready==="false"){
+  enterEditor();
+  return;
  }
  discoverProjects();
  window.addEventListener("online",discoverProjects);

@@ -120,6 +120,7 @@ async function menu(page,id){
 }
 async function projects(page){
  const dialog=el(page,"dialog");
+ if(await page.locator("#launcher").isVisible())await page.locator("#launch-cad").click();
  if(!await dialog.isVisible())await menu(page,"projects-menu");
  await dialog.waitFor();
 }
@@ -226,7 +227,7 @@ async function credentials(page,email,password=secret){
 async function login(page,email,password=secret){
  await credentials(page,email,password);
  await el(page,"sign-in").click();
- await page.getByText(email,{exact:true}).waitFor();
+ await el(page,"user").filter({hasText:email}).waitFor();
 }
 async function pending(page,email){
  await credentials(page,email);
@@ -242,6 +243,40 @@ async function logout(page){
  await el(page,"sign-out").click();
  await el(page,"login").waitFor();
 }
+async function guest(page,closed=false){
+ await page.locator("#account-login").waitFor();
+ if(!closed)await page.screenshot({path:"polden-start.png"});
+ assert.equal(await page.locator("#account-register").isHidden(),closed);
+ await page.locator("#launch-cad").click();
+ await el(page,"continue").waitFor();
+ if(closed)await page.screenshot({path:"polden-guest-closed.png"});
+ assert.equal(await el(page,"register").isHidden(),closed);
+ assert(await el(page,"workspace").isHidden());
+ await el(page,"continue").click();
+ await page.locator(".menubar #account-login").waitFor();
+ assert(await page.locator("#launcher").isHidden());
+ assert.equal((await page.context().request.get(origin+"/api/v1/folders")).status(),401);
+}
+async function guestFile(){
+ const page=await pageAt();
+ await guest(page);
+ await menu(page,"demo");await volume(page,12000);
+ await menu(page,"drawing");
+ await page.locator('#drawing-dialog svg[data-views="4"]').waitFor();
+ await page.locator("#drawing-dimension").click();
+ const edge=await page.locator("#drawing-dialog svg line[data-owner]").first().evaluate(line=>line.getBoundingClientRect().toJSON());
+ await page.mouse.click(edge.x+edge.width/2,edge.y+edge.height/2);
+ await page.locator('#drawing-dialog svg[data-annotations="1"]').waitFor();
+ await page.locator("#drawing-close").click();
+ const download=page.waitForEvent("download");
+ await menu(page,"save");
+ const file=await download;
+ assert(file.suggestedFilename().endsWith(".fshape"));
+ const buffer=await fs.readFile(await file.path());
+ assert.equal(JSON.parse(buffer).drawing.annots.length,1);
+ await page.context().close();
+ return {name:file.suggestedFilename(),mimeType:"application/json",buffer};
+}
 async function visitLink(page,url){
  await page.goto(url);
  await el(page,"confirm-link").waitFor({timeout:180000});
@@ -254,8 +289,31 @@ try{
    "--ignore-certificate-errors-spki-list="+certPin]});
  const shared=newVolume();
  await start(shared,"open");
+ const file=await guestFile();
  const first=await pageAt();
- await projects(first);await register(first,"first@example.test");await login(first,"first@example.test");
+ const uploads=[];
+ first.on("request",request=>{
+  if(request.method()==="POST"&&/\/api\/v1\/(folders|projects)\//.test(request.url()))uploads.push(request.url());
+ });
+ await first.locator("#account-register").click();
+ await register(first,"first@example.test");
+ await el(first,"close").click();
+ await guest(first);
+ const picker=first.waitForEvent("filechooser");
+ await menu(first,"open");await (await picker).setFiles(file);
+ await volume(first,12000);await menu(first,"drawing");
+ await first.locator('#drawing-dialog svg[data-views="4"][data-annotations="1"]').waitFor();
+ await first.locator("#drawing-close").click();
+ await first.context().setOffline(true);await editDepth(first,11);
+ await first.context().setOffline(false);
+ await first.locator("#account-login").click();await login(first,"first@example.test");
+ await el(first,"close").click();
+ await menu(first,"account-settings");await el(first,"settings").waitFor();
+ await el(first,"close").click();
+ await menu(first,"account-projects");await el(first,"workspace").waitFor();
+ assert.deepEqual(uploads,[]);
+ await volume(first,13200);
+ console.log(`PASS ${engine} guest file and drawing in a fresh session, reconnect and sign-in without uploads`);
  await el(first,"close").click();await menu(first,"demo");
  await volume(first,12000);
  await projects(first);await el(first,"folder-name").fill("Личная папка");
@@ -275,7 +333,7 @@ try{
  await menu(first,"save");
  assert((await offlineFile).suggestedFilename().endsWith(".fshape"));
  await editDepth(first,15);
- await first.reload();await waitReady(first);
+ await first.reload();await waitReady(first);await first.locator("#launch-cad").click();
  await drafts(first);await first.locator("#draft-restore").click();
  await volume(first,18000);
  const peer=await pageAt();
@@ -317,13 +375,25 @@ try{
  console.log(`PASS ${engine} restores an edited offline draft, synchronizes a conflict, and clears only the selected account's drafts`);
  await start(shared,"closed");
  await first.reload();await first.waitForFunction(()=>document.body.dataset.ready==="true",null,{timeout:180000});
- await projects(first);await first.getByText("first@example.test",{exact:true}).waitFor();
+ await first.locator("#launcher #account-menu").waitFor();
+ await menu(first,"account-projects");await el(first,"user").filter({hasText:"first@example.test"}).waitFor();
+ await el(first,"close").click();
+ await first.locator("#launch-cad").click();
+ assert(await first.locator("#launcher").isHidden());
+ await projects(first);
  await el(first,"list").locator("option").filter({hasText:"Личная модель"}).waitFor({state:"attached"});
  await el(first,"list").selectOption(id);
  await el(first,"open-version").click();await el(first,"dialog").waitFor({state:"hidden"});
  await volume(first,28800);
- await projects(first);await logout(first);await first.waitForFunction(()=>Number(document.body.dataset.volume)===0);
+ await menu(first,"account-logout");await first.locator(".menubar #account-login").waitFor();
+ await first.waitForFunction(()=>Number(document.body.dataset.volume)===0);
  assert.equal(await el(first,"project-name").inputValue(),"");
+ await first.reload();await waitReady(first);await guest(first,true);
+ await drafts(first);
+ // Only the pre-login guest draft (11 mm) is available after signing out.
+ assert.equal(await first.locator("#draft-select option").count(),2);
+ await first.locator("#draft-restore").click();await volume(first,13200);
+ await projects(first);assert(await el(first,"workspace").isHidden());
  assert(await el(first,"register").isHidden());
  const admin=await pageAt();
  await projects(admin);await login(admin,administrator);
@@ -361,7 +431,12 @@ try{
   const before=letters.length;
   await start(newVolume(),"approval",approval);
   const page=await pageAt(),email="member-"+approval+"@example.test";
-  await projects(page);await register(page,email);await pending(page,email);
+  await page.locator("#account-login").click();
+  await el(page,"register").waitFor();
+  const policy=await el(page,"policy").textContent();
+  assert.equal(policy.includes("из письма"),approval!=="admin");
+  assert.equal(policy.includes("администратора"),approval!=="email");
+  await register(page,email);await pending(page,email);
   if(approval!=="admin"){
    const letter=await waitFor(()=>letters.at(before));
    const link=letter.split("\n").find(line=>line.startsWith(origin+"/#account-verify="));

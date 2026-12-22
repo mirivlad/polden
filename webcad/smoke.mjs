@@ -63,7 +63,7 @@ try {
   await page.locator("#extrude").click();
  }
  await page.goto(process.env.CAD_URL||"http://localhost:8086");
- await ready();await volume(0);
+ await ready();await page.locator("#launch-cad").click();await volume(0);
  assert(await page.locator("#main-tools").isVisible());assert(!(await page.locator("#sketch-tools").isVisible()));
  await page.waitForFunction(()=>[...document.querySelectorAll(".tool img,.brand img")].every(i=>i.complete&&i.naturalWidth>0));
  await page.screenshot({path:"webcad-model.png"});
@@ -1886,16 +1886,30 @@ endsolid surface
  const aarea=Number(await page.locator("#solid-regions input").getAttribute("data-area"));
  await page.waitForFunction(a=>Math.abs(Number(document.body.dataset.previewVolume)-a*10)<.1,aarea);
  await page.locator('[data-view="iso"]').click();
- const arrow=page.locator('#solid-manipulators [data-arrow-key="value"]');
- await arrow.waitFor({state:"visible"});
- // Drag along the projected depth arrow. Native preview and field must agree.
- // The SVG children are replaced every frame. Read the live handle in one DOM operation.
- const ar=await arrow.evaluate(el=>el.getBoundingClientRect().toJSON());
- const line=await page.locator("#solid-manipulators line").first().evaluate(el=>({x:Number(el.getAttribute("x2"))-Number(el.getAttribute("x1")),y:Number(el.getAttribute("y2"))-Number(el.getAttribute("y1"))}));
- const len=Math.hypot(line.x,line.y);assert(len>1);
- await page.mouse.move(ar.x+ar.width/2,ar.y+ar.height/2);await page.mouse.down();
- await page.mouse.move(ar.x+ar.width/2+line.x/len*35,ar.y+ar.height/2+line.y/len*35,{steps:6});await page.mouse.up();
- const dragged=Number(await page.locator("#solid-value").inputValue());assert(dragged>10,"arrow must increase depth");
+ // The camera and projected SVG handles are updated together on the next frame.
+ const handle=await page.waitForFunction(()=>{
+  const {position,target}=JSON.parse(document.body.dataset.camera);
+  const [x,y,z]=position.map((v,i)=>v-target[i]);
+  if(x<=0||Math.abs(x+y)>.001||Math.abs(x-z)>.001)return false;
+  const hit=document.querySelector('#solid-manipulators [data-arrow-key="value"]');
+  if(!hit)return false;
+  const r=hit.getBoundingClientRect(),cx=r.x+r.width/2,cy=r.y+r.height/2;
+  if(document.elementFromPoint(cx,cy)!==hit)return false;
+  const line=hit.parentNode.querySelector("line");
+  return {cx,cy,dx:line.x2.baseVal.value-line.x1.baseVal.value,dy:line.y2.baseVal.value-line.y1.baseVal.value};
+ });
+ const {cx,cy,dx,dy}=await handle.jsonValue();
+ const len=Math.hypot(dx,dy);assert(len>1);
+ await page.mouse.move(cx,cy);
+ await page.evaluate(()=>document.addEventListener("pointerdown",event=>{
+  const hit=document.querySelector('#solid-manipulators [data-arrow-key="value"]');
+  window.arrowPress={target:event.target.outerHTML.slice(0,160),x:event.clientX,y:event.clientY,handle:hit?.getBoundingClientRect().toJSON()};
+ },{once:true,capture:true}));
+ await page.mouse.down();
+ await page.mouse.move(cx+dx/len*35,cy+dy/len*35,{steps:6});await page.mouse.up();
+ const dragged=Number(await page.locator("#solid-value").inputValue());
+ const press=await page.evaluate(()=>({press:window.arrowPress,volume:document.body.dataset.previewVolume}));
+ assert(dragged>10,"arrow must increase depth "+JSON.stringify({cx,cy,dragged,...press}));
  await page.waitForFunction(([a,d])=>Math.abs(Number(document.body.dataset.previewVolume)-a*d)<.1,[aarea,dragged]);
  await page.locator('[data-solid-segment="solid-creation:surface"]').click();
  assert.equal(await page.locator("#solid-curves option:checked").count(),4);
@@ -2467,7 +2481,7 @@ endsolid surface
  await page.locator("#features button").filter({hasText:/extrude/i}).first().click();
  await page.locator("#depth").fill("14");await page.locator("#apply").click();await volume(16800);
  await page.locator('#draft-state[data-state="saved"]').waitFor();
- await page.reload();await ready();await volume(0);
+ await page.reload();await ready();await page.locator("#launch-cad").click();await volume(0);
  await menuCommand("draft-menu");await page.locator("#draft-restore").click();await volume(16800);
  console.log(`PASS local draft restores the edited model after offline reload in ${engine}`);
  await open(created);await volume(expected,0.1);

@@ -1870,8 +1870,8 @@ def export_pdf(doc: DrawingDoc, path):
             return "(" + text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)") + ")"
         return "<FEFF" + text.encode("utf-16-be").hex().upper() + ">"
 
-    info = (f"<< /Title {pdf_string(doc.title_value('title'))} /Creator (Polden) "
-            f"/Producer (Polden vector PDF) >>").encode("ascii")
+    info = (f"<< /Title {pdf_string(doc.title_value('title'))} /Creator {pdf_string('Полдень-САПР')} "
+            f"/Producer {pdf_string('Полдень-САПР vector PDF')} >>").encode("ascii")
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",

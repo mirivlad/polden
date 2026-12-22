@@ -8,7 +8,7 @@ export function setupAssembly({call,parts,dispose,lineGeometry,segments,onOpen,o
  dialog.id="asm-dialog";dialog.setAttribute("aria-labelledby","asm-title");
  dialog.innerHTML=`
  <header class="menubar">
-  <div class="brand"><img src="polden.svg" alt=""><strong>Polden</strong></div>
+  <div class="brand"><img src="polden.svg" alt=""><strong>Полдень-САПР</strong></div>
   <strong class="document-name" id="asm-title">Сборка</strong>
   <button id="asm-new">Новая сборка</button><button id="asm-open">Открыть…</button>
   <input id="asm-file" type="file" accept=".fasm" hidden>

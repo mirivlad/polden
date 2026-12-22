@@ -279,9 +279,9 @@ func (a *accountAPI) sendLink(email, purpose string) {
 		defer func() { <-a.deliver }()
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		lifetime, subject := time.Hour, "Polden password reset"
+		lifetime, subject := time.Hour, "Полдень-САПР · Смена пароля"
 		if purpose == "verify" {
-			lifetime, subject = 24*time.Hour, "Verify your Polden email"
+			lifetime, subject = 24*time.Hour, "Полдень-САПР · Подтверждение почты"
 		}
 		token, err := a.store.accountLink(ctx, email, purpose, lifetime)
 		if errors.Is(err, sql.ErrNoRows) {

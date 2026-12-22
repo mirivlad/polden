@@ -62,7 +62,13 @@ try{
   if(!await button.isVisible())await button.locator("xpath=ancestor::details[1]/summary").click();
   await button.click();
  }
- async function ready(){await page.waitForFunction(()=>document.body.dataset.ready==="true",null,{timeout:180000});}
+ async function ready(){
+  await page.waitForFunction(()=>document.body.dataset.ready==="true",null,{timeout:180000});
+  await page.locator("#launch-cad:enabled").waitFor();
+  assert(await page.locator("#account-nav").isHidden());
+  await page.locator("#launch-cad").click();
+  assert(await page.locator("#launcher").isHidden());
+ }
  async function volume(expected){
   await page.waitForFunction(expected=>Math.abs(Number(document.body.dataset.volume)-expected)<.01||!document.querySelector("#errors").hidden,expected);
   assert(await error.isHidden(),await error.textContent());
