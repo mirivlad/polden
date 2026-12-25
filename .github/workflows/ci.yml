@@ -26,6 +26,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
+      - name: Deployment and promotion logic tests
+        run: |
+          bash -n update-web.sh deploy/lib-image.sh deploy/publish-release-image.sh deploy/promote-latest.sh deploy/test-compose.sh
+          python3 deploy/test-promotion.py
       - name: Native geometry and document tests
         working-directory: cad
         run: |
@@ -49,11 +53,18 @@ jobs:
       - name: Build and start Полдень-САПР
         run: |
           bash -n update-web.sh
+          bash -n deploy/test-compose.sh
+          docker compose -f compose.yaml config --quiet
           docker compose -f webcad/compose.yaml config --quiet
-          docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -f webcad/Dockerfile -t polden:test .
+          bash deploy/test-compose.sh
+          docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -f deploy/Dockerfile -t polden:test .
           docker run -d --name polden-ci -p 127.0.0.1:8086:8080 polden:test
           curl --retry 20 --retry-all-errors --retry-delay 1 -fsS "$CAD_URL/healthz"
           curl -fsS "$CAD_URL/manifest.webmanifest" | jq -e '.short_name == "Полдень-САПР"'
+      - name: Verify Compose deployment, volume persistence and accounts
+        env:
+          POLDEN_TEST_IMAGE: polden:test
+        run: bash deploy/test-compose.sh
       - name: Install browser test dependencies
         run: |
           npm install --prefix cad/webcad --no-save playwright@1.64.1
@@ -168,23 +179,7 @@ jobs:
       - name: Publish and pull back the tested image
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          ref="$IMAGE:$GITHUB_REF_NAME"
-          docker load < polden-test-linux-amd64.tar.gz
-          tested_id=$(docker image inspect -f '{{.Id}}' polden:test)
-          docker tag polden:test "$ref"
-          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker push "$ref"
-          docker image rm "$ref" polden:test
-          docker pull "$ref"
-          test "$(docker image inspect -f '{{.Id}}' "$ref")" = "$tested_id"
-          test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$ref")" = "$GITHUB_SHA"
-          docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$ref" | tee image-digest.txt
-          docker run -d --name polden-published -p 127.0.0.1:8086:8080 "$ref"
-          curl --retry 20 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:8086/healthz
-          curl -fsS http://127.0.0.1:8086/manifest.webmanifest | jq -e '.short_name == "Полдень-САПР"'
-          docker save "$ref" | gzip -1 > polden-linux-amd64.tar.gz
-          sha256sum polden-linux-amd64.tar.gz > SHA256SUMS
+        run: bash deploy/publish-release-image.sh
       - uses: actions/upload-artifact@v4
         with:
           name: polden-release-image
@@ -194,3 +189,26 @@ jobs:
             image-digest.txt
           compression-level: 0
           retention-days: 7
+
+  publish-latest:
+    if: github.repository == 'mirivlad/polden' && startsWith(github.ref, 'refs/tags/v')
+    needs: [publish-image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: publish-latest
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      packages: write
+    env:
+      IMAGE: ghcr.io/mirivlad/polden
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Reconcile Git and GHCR latest with the highest verified release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash deploy/promote-latest.sh

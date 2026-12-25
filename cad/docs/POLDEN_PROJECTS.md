@@ -9,11 +9,11 @@
 ```sh
 settings="${XDG_CONFIG_HOME:-$HOME/.config}/polden/projects.env"
 install -d -m 700 "$(dirname "$settings")"
-(umask 077; set -C; printf 'POLDEN_IMAGE=ghcr.io/mirivlad/polden:v0.8.1\nREGISTRATION_MODE=disabled\nPOLDEN_DATA_DIR=/data\nPOLDEN_OWNER_ORIGIN=http://127.0.0.1:8086\n' > "$settings")
-docker compose --env-file "$settings" -p polden-projects -f webcad/compose.yaml up -d --wait
+(umask 077; set -C; printf 'POLDEN_IMAGE=ghcr.io/mirivlad/polden:v0.8.2\nREGISTRATION_MODE=disabled\nPOLDEN_DATA_DIR=/data\nPOLDEN_OWNER_ORIGIN=http://127.0.0.1:8086\n' > "$settings")
+docker compose --env-file "$settings" -p polden-projects -f compose.yaml up -d --wait
 ```
 
-При повторном запуске используйте тот же файл настроек, имя Compose-проекта и том. Для обновления личных проектов выполните `up` с новым образом через тот же Compose-проект. Команда `docker compose down -v` удаляет том вместе с проектами.
+Корневой `compose.yaml` заменяет исторический `webcad/compose.yaml`; прежний файл оставлен для совместимости существующих установок. При повторном запуске используйте тот же файл настроек, имя Compose-проекта и том. Для обновления личных проектов выполните `up` с новым образом через тот же Compose-проект. Команда `docker compose down -v` удаляет том вместе с проектами.
 
 ## Граница доступа
 
@@ -29,12 +29,12 @@ Compose публикует порт на `127.0.0.1` по умолчанию. П
 
 ```sh
 backup="polden-$(date -u +%Y%m%dT%H%M%SZ).sqlite"
-docker compose --env-file "$settings" -p polden-projects -f webcad/compose.yaml exec -T polden polden backup "/tmp/$backup"
-(umask 077; docker compose --env-file "$settings" -p polden-projects -f webcad/compose.yaml cp "polden:/tmp/$backup" "./$backup")
+docker compose --env-file "$settings" -p polden-projects -f compose.yaml exec -T polden polden backup "/tmp/$backup"
+(umask 077; docker compose --env-file "$settings" -p polden-projects -f compose.yaml cp "polden:/tmp/$backup" "./$backup")
 docker volume create polden-projects-restored
-docker run --rm -i -e POLDEN_DATA_DIR=/data -v polden-projects-restored:/data ghcr.io/mirivlad/polden:v0.8.1 restore - < "$backup"
+docker run --rm -i -e POLDEN_DATA_DIR=/data -v polden-projects-restored:/data ghcr.io/mirivlad/polden:v0.8.2 restore - < "$backup"
 docker run -d --name polden-projects-restored -p 127.0.0.1:8087:8080 --env-file "$settings" \
-  -e POLDEN_BIND=127.0.0.1 -e POLDEN_OWNER_ORIGIN=http://127.0.0.1:8087 -v polden-projects-restored:/data ghcr.io/mirivlad/polden:v0.8.1
+  -e POLDEN_BIND=127.0.0.1 -e POLDEN_OWNER_ORIGIN=http://127.0.0.1:8087 -v polden-projects-restored:/data ghcr.io/mirivlad/polden:v0.8.2
 ```
 
 Откройте восстановленные проекты на `http://127.0.0.1:8087`. Для последующих восстановлений выберите имя нового тома.

@@ -10,7 +10,7 @@ python -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt pytest
 QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest -q webcad/test*.py tests
 
-(cd .. && docker build -f webcad/Dockerfile -t polden:test .)
+(cd .. && docker build -f deploy/Dockerfile -t polden:test .)
 docker run -d --name polden-test -p 127.0.0.1:8086:8080 polden:test
 (cd webcad && npm install --no-save playwright@1.64.1 && npx playwright install chromium firefox)
 node webcad/smoke.mjs
