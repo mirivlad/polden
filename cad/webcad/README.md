@@ -16,13 +16,13 @@ For a local Git checkout on the `experiment/browser-wasm` branch, run from the r
 The script pulls from `origin` (fast-forward only), builds `freeshape-web:local`, replaces the local standalone container, checks `/healthz`, and prints the browser URL. It refuses to modify a Compose/Portainer-managed container and preserves the old container if the new one fails to start. Requires Bash, Git and access to a local Docker daemon. Defaults: `WEB_PORT=8086`, `WEB_CONTAINER=freeshape-web`, `WEB_IMAGE=freeshape-web:local`. Optionally set `WEB_URL` to print your reverse-proxy URL. Example: `WEB_PORT=8090 ./update-web.sh`. Existing local edits must be committed or stashed first.
 
 
-Portainer Web editor: paste webcad/compose.yaml after the CI image is published.
+Portainer Git Stack: use the root `compose.yaml` with reference `refs/tags/latest` (see [deploy/README.md](../../deploy/README.md) after release v0.8.2); the legacy `webcad/compose.yaml` stays available for older installations.
 The container listens at 8080, mapped to host 8086. The GHCR package may need
 public visibility or registry authentication. To build without GHCR:
 
     git clone --branch experiment/browser-wasm https://github.com/mirivlad/FreeShape.git
     cd FreeShape
-    docker build -f webcad/Dockerfile -t freeshape-web:local .
+    docker build -f deploy/Dockerfile -t freeshape-web:local .
     docker run --rm -p 8086:8080 freeshape-web:local
 
 Open http://HOST:8086. Reverse proxy the same port using HTTPS for offline

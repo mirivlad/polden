@@ -7,14 +7,16 @@
 
 Версии инструментов меняются независимо. Версия в `cad/pyproject.toml` относится к унаследованному FreeShape. Для релиза САПР используйте версию из [журнала](cad/CHANGELOG.md). Сохраняйте запуск проверок САПР для main и PR. Тег СИМ не соответствует фильтру `v*`. При появлении второго канала публикации не заменяйте им GitHub Latest, пока клиенты САПР зависят от него.
 
-## Совместимость с v0.8.1
+## Совместимость с v0.8.1 и v0.8.2
 
-Из корня репозитория выполняются прежние команды. Каталог `webcad/` сохраняет два входа для развёртывания САПР. Docker копирует только нужные исходники из `cad/` и корневую лицензию. Файл `cad/LICENSE` дублирует лицензию для автономной нативной упаковки FreeShape.
+Из корня репозитория выполняются прежние команды. Корневой `compose.yaml` — стабильная точка входа развёртывания и Portainer Git Stack; `deploy/` содержит Dockerfile, руководство и проверки, а `webcad/` сохраняет совместимый старый путь и входы САПР. Docker копирует только нужные исходники из `cad/` и корневую лицензию. Файл `cad/LICENSE` дублирует лицензию для автономной нативной упаковки FreeShape.
 
 ```sh
 bash -n update-web.sh
+docker compose -f compose.yaml config --quiet
 docker compose -f webcad/compose.yaml config --quiet
-docker build -f webcad/Dockerfile -t polden:test .
+bash deploy/test-compose.sh
+docker build -f deploy/Dockerfile -t polden:test .
 (cd cad/server && go test ./...)
 ```
 

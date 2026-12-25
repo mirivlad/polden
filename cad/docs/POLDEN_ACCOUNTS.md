@@ -8,16 +8,16 @@
 
 ## Запуск через Compose
 
-Укажите релизный образ и настройки в локальном файле `accounts.env` и храните файл с правами `0600`. Используйте одно имя Compose-проекта, чтобы при обновлениях открывался тот же том.
+Укажите релизный образ и настройки в локальном файле `accounts.env` и храните файл с правами `0600`. Используйте одно имя Compose-проекта, чтобы при обновлениях открывался тот же том. Прежний `webcad/compose.yaml` остаётся совместимым путём; порядок Git Stack Portainer, HTTPS и обновления описан в [deploy/README.md](../../deploy/README.md).
 
 ```sh
-docker compose --env-file accounts.env -p polden-accounts -f webcad/compose.yaml up -d --wait
+docker compose --env-file accounts.env -p polden-accounts -f compose.yaml up -d --wait
 ```
 
 Для сетевого доступа задайте следующие общие параметры.
 
 ```dotenv
-POLDEN_IMAGE=ghcr.io/mirivlad/polden:v0.8.1
+POLDEN_IMAGE=ghcr.io/mirivlad/polden:v0.8.2
 POLDEN_DATA_DIR=/data
 POLDEN_PUBLIC_URL=https://cad.example.org
 POLDEN_BIND=127.0.0.1
@@ -62,7 +62,7 @@ SMTP_PASSWORD=
 read -rs -p 'Пароль администратора: ' polden_admin_password
 printf '\n'
 printf '%s\n' "$polden_admin_password" |
-  docker compose --env-file accounts.env -p polden-accounts -f webcad/compose.yaml exec -T polden polden bootstrap-admin admin@example.org
+  docker compose --env-file accounts.env -p polden-accounts -f compose.yaml exec -T polden polden bootstrap-admin admin@example.org
 unset polden_admin_password
 ```
 
@@ -77,7 +77,7 @@ unset polden_admin_password
 При переходе с локального хранилища сначала создайте владельца в режиме с аккаунтами. Для явного переноса прежних локальных папок в его аккаунт сделайте резервную копию и выполните:
 
 ```sh
-docker compose --env-file accounts.env -p polden-accounts -f webcad/compose.yaml exec -T polden polden move-local-projects owner@example.org
+docker compose --env-file accounts.env -p polden-accounts -f compose.yaml exec -T polden polden move-local-projects owner@example.org
 ```
 
 Сохраняются папки, модели, версии и корзина. Передача включает все папки локального режима. Для снимков и восстановления пользуйтесь [руководством по SQLite](POLDEN_PROJECTS.md) с именем вашего Compose-проекта. После восстановления пользователи входят заново и при необходимости запрашивают новые ссылки подтверждения или сброса. Храните копии в доступе оператора.
