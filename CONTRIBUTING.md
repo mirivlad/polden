@@ -16,6 +16,7 @@ bash -n update-web.sh
 docker compose -f compose.yaml config --quiet
 docker compose -f webcad/compose.yaml config --quiet
 bash deploy/test-compose.sh
+python3 deploy/test-promotion.py
 docker build -f deploy/Dockerfile -t polden:test .
 (cd cad/server && go test ./...)
 ```

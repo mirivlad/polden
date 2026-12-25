@@ -9,7 +9,8 @@ compose=("docker" "compose" "-f" "$root/compose.yaml")
 test "$(docker compose -f "$root/compose.yaml" config --images)" = "ghcr.io/mirivlad/polden:latest"
 test "$(POLDEN_IMAGE=registry.example/polden:pin docker compose -f "$root/compose.yaml" config --images)" = "registry.example/polden:pin"
 docker compose -f "$root/webcad/compose.yaml" config --quiet
-cmp -s "$root/deploy/Dockerfile" "$root/webcad/Dockerfile"
+test -L "$root/webcad/Dockerfile"
+test "$(readlink "$root/webcad/Dockerfile")" = "../deploy/Dockerfile"
 bash -n "$root/update-web.sh"
 
 if [[ -z "${POLDEN_TEST_IMAGE:-}" ]]; then
