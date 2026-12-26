@@ -451,3 +451,18 @@ main:has(#instruments[hidden]) {
     padding-inline: 5px;
   }
 }
+#issues {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 10px;
+  margin-bottom: 14px;
+  max-height: 180px;
+  overflow: auto;
+}
+#issues button {
+  display: block;
+  width: 100%;
+  color: #983621;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+}

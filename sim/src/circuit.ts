@@ -43,13 +43,26 @@ export function networks(p: Project) {
   }
   return nodes
 }
+export function wiringProblems(p: Project) {
+  const problems: Problem[] = []
+  const connected = new Set(p.wires.flatMap((w) => [w.a, w.b]))
+  const analog = p.components.some((c) => !logic.includes(c.model) || ['ADC', 'DAC'].includes(c.model))
+  if (analog && !p.components.some((c) => c.model === 'G'))
+    problems.push(new Problem('ground', 'Добавьте землю и соедините её с минусом источника.'))
+  for (const c of p.components) {
+    for (const pin of pinPositions(c)) {
+      if (!connected.has(pin.key)) problems.push(new Problem('unwired', 'Подключите вывод ' + pin.key, c.id))
+    }
+  }
+  if (!p.probes.length) problems.push(new Problem('probe', 'Выберите щуп A и нажмите на вывод схемы.'))
+  return problems
+}
 export function compile(p: Project) {
+  const issues = wiringProblems(p)
+  if (issues.length) throw issues[0]
   const nodes = networks(p)
   const ground = p.components.filter((c) => c.model === 'G')
-  const hasLogic = p.components.some((c) => logic.includes(c.model)),
-    pure = p.components.every((c) => logic.includes(c.model) && !['ADC', 'DAC'].includes(c.model))
-  if (!ground.length && !pure)
-    throw new Problem('ground', 'Добавьте землю и соедините её с минусом источника.')
+  const hasLogic = p.components.some((c) => logic.includes(c.model))
   const names = new Map(ground.map((c) => [nodes.get(c.id + '.g')!, '0']))
   const net = (key: string) => {
     const root = nodes.get(key)!
@@ -65,17 +78,13 @@ export function compile(p: Project) {
       const n = net(pin.key)
       if (digitalNodes.has(n)) labels[n] ??= pin.key
     }
-  const connected = new Set(p.wires.flatMap((w) => [w.a, w.b]))
   const groups: string[][] = []
   const branches = new Map<string, string>()
   const sources = new Map<string, string>()
   const definitions = new Set<string>()
   for (const [index, c] of p.components.entries()) {
     if (c.model === 'G') continue
-    const pins = pinPositions(c).map((pin) => {
-      if (!connected.has(pin.key)) throw new Problem('unwired', 'Подключите вывод ' + pin.key, c.id)
-      return net(pin.key)
-    })
+    const pins = pinPositions(c).map((pin) => net(pin.key))
     groups.push(pins)
     const { model, params: a } = c,
       v = a.value,
@@ -122,7 +131,6 @@ export function compile(p: Project) {
   for (const c of p.components)
     if (pinPositions(c).some((pin) => !reached.has(net(pin.key))))
       throw new Problem('floating', 'Нет пути к земле у ' + c.id, c.id)
-  if (!p.probes.length) throw new Problem('probe', 'Выберите щуп A и нажмите на вывод схемы.')
   const channels = p.probes.map((q) => {
     const [id, pin] = q.at.split('.')
     const key = q.quantity === 'A' ? branches.get(id) : net(q.at)

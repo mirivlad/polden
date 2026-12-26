@@ -17,7 +17,7 @@ import {
   type Project,
   type Point,
 } from './project'
-import { example, compile, mixedExample, networks } from './circuit'
+import { example, compile, mixedExample, networks, wiringProblems } from './circuit'
 const el = (id: string) => document.getElementById(id)!
 const field = (id: string) => el(id) as HTMLInputElement
 const sheet = document.querySelector<SVGSVGElement>('#sheet')!
@@ -51,6 +51,38 @@ function fail(err: unknown) {
   }
   status(err instanceof Error ? err.message : String(err), true)
 }
+function showProblems(issues: Problem[]) {
+  const panel = el('issues')
+  panel.replaceChildren()
+  panel.hidden = !issues.length
+  if (!issues.length) return
+  const heading = document.createElement('h2')
+  heading.textContent = 'Проверка схемы · ' + issues.length
+  panel.append(heading)
+  for (const issue of issues) {
+    const button = document.createElement('button')
+    button.textContent = issue.message
+    button.onclick = () => {
+      const c = project.components.find((x) => x.id === issue.target)
+      if (c) {
+        group.clear()
+        selected = c.id
+        project.view = { ...project.view, x: c.x, y: c.y }
+        choose('select')
+        sheet.focus()
+      } else if (issue.code === 'probe') {
+        choose('A')
+        el('terminals').focus()
+      } else {
+        el('search').focus()
+      }
+    }
+    panel.append(button)
+  }
+  panel.scrollIntoView({ block: 'nearest' })
+  status('Проверьте схему · ' + issues.length + ' замечаний', true)
+  panel.querySelector('button')?.focus()
+}
 function stop() {
   worker?.abort()
   worker = undefined
@@ -59,6 +91,7 @@ function stop() {
 function change(p: Project, record = true) {
   stop()
   result = undefined
+  showProblems([])
   revision++
   dirty = true
   project = p
@@ -125,6 +158,9 @@ async function run() {
     status('Расчёт остановлен')
     return
   }
+  const issues = wiringProblems(project)
+  showProblems(issues)
+  if (issues.length) return
   const updateModels = JSON.stringify(project.models) !== JSON.stringify(build)
   if (updateModels && !confirm('Версии движка или моделей отличаются. Повторить расчёт с текущей сборкой?'))
     return

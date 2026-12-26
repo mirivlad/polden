@@ -2,7 +2,9 @@ import { chromium, firefox } from 'playwright'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-for (const type of [chromium, firefox]) {
+const extended = process.argv.includes('--extended')
+const cycles = extended ? 240 : 100
+for (const type of extended ? [chromium] : [chromium, firefox]) {
   const server = await type.launchServer()
   const monitor = spawn('python3', ['-u', 'tests/pss.py', String(server.process().pid)], {
     stdio: ['pipe', 'inherit', 'inherit'],
@@ -31,7 +33,7 @@ for (const type of [chromium, firefox]) {
     })
     const measurements = new Map()
     let maxCancel = 0
-    for (let i = 1; i <= 100; i++) {
+    for (let i = 1; i <= cycles; i++) {
       const id = ['rc', 'logic', 'mixed', 'divider'][i % 4]
       const cancel = await p.evaluate(async (id) => {
         const click = (id) => document.getElementById(id).click()
@@ -61,9 +63,22 @@ for (const type of [chromium, firefox]) {
         monitor.stdin.write(i + '\n')
       }
     }
+    if (extended) {
+      await p.waitForTimeout(30000)
+      monitor.stdin.write('idle 30s\n')
+      const session = await p.context().newCDPSession(p)
+      await session.send('HeapProfiler.collectGarbage')
+      await p.waitForTimeout(1500)
+      monitor.stdin.write('after GC\n')
+      await p.waitForTimeout(300)
+    }
     assert.deepEqual(errors, [])
     assert(maxCancel < 500)
-    console.log(type.name(), '300 starts, 100 stops, 100 switches, 0 live jobs, worst stop ms', maxCancel)
+    console.log(
+      type.name(),
+      `${3 * cycles} starts, ${cycles} stops, ${cycles} switches, 0 live jobs, worst stop ms`,
+      maxCancel,
+    )
   } finally {
     const exit = once(monitor, 'exit')
     monitor.stdin.end()
