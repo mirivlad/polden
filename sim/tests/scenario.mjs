@@ -11,7 +11,19 @@ for (const type of [chromium, firefox]) {
     console.error(err)
   })
   const click = (s) => page.locator(s).click()
-  page.on('dialog', (d) => d.accept())
+  const prompts = []
+  page.on('dialog', (d) => {
+    if (d.message().includes('Версии движка')) {
+      prompts.push(d.message())
+      if (prompts.length === 1) return d.dismiss()
+    }
+    return d.accept()
+  })
+  const save = async () => {
+    const pending = page.waitForEvent('download')
+    await click('#download')
+    return fs.readFile(await (await pending).path())
+  }
   try {
     await page.goto(process.env.SIM_URL || 'http://127.0.0.1:18743')
     await page.waitForFunction(() => document.querySelector('#values strong'))
@@ -34,9 +46,7 @@ for (const type of [chromium, firefox]) {
     const measured = () =>
       page.waitForFunction(() => document.querySelector('#values strong')?.textContent === '2,5 В')
     await measured()
-    const pending = page.waitForEvent('download')
-    await click('#download')
-    const bytes = await fs.readFile(await (await pending).path())
+    const bytes = await save()
     const file = page.locator('#file')
     await file.setInputFiles({
       name: 'future.psim',
@@ -51,6 +61,20 @@ for (const type of [chromium, firefox]) {
     await page.waitForSelector('[data-id=V1]')
     await click('#run')
     await measured()
+    const previous = JSON.parse(bytes)
+    previous.models.sha256 = 'f'.repeat(64)
+    const previousBytes = Buffer.from(JSON.stringify(previous))
+    await file.setInputFiles({ name: 'previous.psim', mimeType: 'application/json', buffer: previousBytes })
+    await page.waitForFunction(() => document.querySelector('#status').textContent === 'Проект открыт')
+    await click('#run')
+    assert.equal(prompts.length, 1)
+    assert.deepEqual(await save(), previousBytes)
+    await click('#run')
+    await measured()
+    assert.equal(prompts.length, 2)
+    assert.deepEqual(await save(), bytes)
+    await click('#undo')
+    assert.deepEqual(await save(), previousBytes)
     assert.deepEqual(errors, [])
     console.log(type.name(), 'PASS new → divider → 2.5 V → unknown version → reopen → 2.5 V')
   } finally {

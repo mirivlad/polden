@@ -87,8 +87,10 @@
             ><button id="csv">CSV ↓</button>
           </div>
           <canvas
-            tabindex="0"
-            aria-label="График. Щелчки устанавливают курсоры. Стрелки перемещают второй курсор, Shift и стрелки — первый."
+            tabindex="-1"
+            role="slider"
+            aria-label="График. Стрелки перемещают второй курсор, Shift и стрелки — первый."
+            aria-valuenow="0"
           ></canvas>
         </div>
       </section>
@@ -99,9 +101,9 @@
         ><button id="pick" type="button">Выбрать элемент</button><button>Закрыть</button>
       </form>
     </dialog>
-    <dialog id="samples" aria-label="Таблица отсчётов">
-      <form method="dialog"><button>Закрыть</button> Первые 200 точек интервала</form>
-      <table>
+    <dialog id="samples" aria-label="Таблица отсчётов" aria-describedby="range-description">
+      <form method="dialog"><button>Закрыть</button> <span id="range-description">Первые 200 точек интервала</span></form>
+      <table tabindex="0" aria-label="Значения каналов">
         <thead></thead>
         <tbody></tbody>
       </table>

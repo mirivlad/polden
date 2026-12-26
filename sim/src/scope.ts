@@ -38,9 +38,21 @@ export function initScope(refresh: () => void, download: (text: string, name: st
     refresh()
   }
   canvas.onkeydown = (e) => {
-    if (!data || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return
+    if (!data || from === to) return
+    const page = Math.max(1, Math.round((to - from) / 10))
+    const steps: Record<string, number> = {
+      ArrowLeft: -1,
+      ArrowDown: -1,
+      ArrowRight: 1,
+      ArrowUp: 1,
+      PageDown: -page,
+      PageUp: page,
+      Home: from - to,
+      End: to - from,
+    }
+    const delta = steps[e.key]
+    if (delta === undefined) return
     e.preventDefault()
-    const delta = e.key === 'ArrowLeft' ? -1 : 1
     const move = (n: number) => Math.max(from, Math.min(to, n + delta))
     if (e.shiftKey) start = move(start)
     else end = move(end)
@@ -91,7 +103,8 @@ export function initScope(refresh: () => void, download: (text: string, name: st
     list.replaceChildren()
     const header = dialog.querySelector('thead')!.insertRow()
     dialog.querySelector('thead')!.replaceChildren(header)
-    for (const name of [unit, ...data.lines.map((l) => l.id + ' · ' + l.unit)]) {
+    const axis = unit === 'с' ? 'Время' : unit === 'Гц' ? 'Частота' : 'Развёртка'
+    for (const name of [axis, ...data.lines.map((l) => 'Канал ' + l.id)]) {
       const th = document.createElement('th')
       th.scope = 'col'
       th.textContent = name
@@ -99,10 +112,13 @@ export function initScope(refresh: () => void, download: (text: string, name: st
     }
     for (let i = Math.min(start, end); i <= Math.max(start, end) && list.rows.length < 200; i++) {
       const row = list.insertRow()
-      row.insertCell().textContent = String(data.x[i])
-      for (const line of data.lines)
-        row.insertCell().textContent =
-          line.unit === 'лог.' && line.values[i] === 0.5 ? 'U' : String(line.values[i])
+      const cell = (value: number, unit: string) => {
+        const td = row.insertCell()
+        td.textContent = sample(value, unit)
+        td.title = unit === 'лог.' ? td.textContent : value + ' ' + unit
+      }
+      cell(data.x[i], unit)
+      for (const line of data.lines) cell(line.values[i], line.unit)
     }
     dialog.showModal()
   }
@@ -135,12 +151,27 @@ export function scope(next: Data | undefined, p: Project, highlight: (pin: strin
   for (const key of ['zoom', 'all', 'trigger', 'table', 'csv', 'events', 'reading'])
     field(key).disabled = !data
   text('delta').textContent = ''
+  canvas.tabIndex = data && from !== to ? 0 : -1
+  canvas.setAttribute('aria-disabled', String(canvas.tabIndex < 0))
+  canvas.setAttribute('aria-valuemin', String(from))
+  canvas.setAttribute('aria-valuemax', String(to))
+  canvas.setAttribute('aria-valuenow', String(end))
   if (!data) {
+    canvas.removeAttribute('aria-valuetext')
     ctx.fillText('Нажмите «Пуск», чтобы получить измерения', 25, 38)
     values.textContent = p.probes.map((q) => q.id + ' · ' + q.at).join('     ') || 'Щупы не установлены'
     return
   }
   const { x, lines, events } = data
+  const channelValues = lines.map((l) => 'Канал ' + l.id + ' ' + sample(l.values[end], l.unit))
+  canvas.setAttribute(
+    'aria-valuetext',
+    [
+      'Первый курсор ' + sample(x[start], unit),
+      'Второй курсор ' + sample(x[end], unit),
+      ...channelValues,
+    ].join('. '),
+  )
   field('events').hidden = !events.length
   field('trigger').disabled = mode !== 'tran'
   const a = Math.min(start, end),

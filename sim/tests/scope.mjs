@@ -11,6 +11,18 @@ for (const type of [chromium, firefox]) {
     p.on('dialog', (d) => d.accept())
     await p.goto(process.env.SIM_URL || 'http://127.0.0.1:18743')
     await p.waitForSelector('#values strong')
+    const graph = p.getByRole('slider', { name: /График/ })
+    await graph.press('Home')
+    assert.equal(await graph.getAttribute('aria-valuenow'), '0')
+    await graph.press('PageUp')
+    const second = await graph.getAttribute('aria-valuenow')
+    assert(Number(second) > 1)
+    const reading = await graph.getAttribute('aria-valuetext')
+    assert.match(reading, /Первый курсор .*Второй курсор .*Канал A .*Канал B /)
+    await graph.press('Shift+ArrowRight')
+    assert.equal(await graph.getAttribute('aria-valuenow'), second)
+    assert.notEqual(await graph.getAttribute('aria-valuetext'), reading)
+    await p.click('#all')
     await p.selectOption('#reading', 'rms')
     assert.match(await p.locator('#values .A strong').innerText(), /^4,19/)
     await p.selectOption('#reading', 'point')
@@ -19,6 +31,8 @@ for (const type of [chromium, firefox]) {
     await p.click('#zoom')
     await p.click('#table')
     assert.equal(await p.locator('tbody tr').count(), 200)
+    assert.equal(await p.getByRole('columnheader', { name: 'Время' }).count(), 1)
+    assert.match(await p.locator('tbody td').first().innerText(), /с$/)
     await p.click('#samples button')
     await p.click('#examples summary')
     await p.click('#divider')
@@ -45,13 +59,11 @@ for (const type of [chromium, firefox]) {
     await p.click('#download')
     const doc = JSON.parse(await readFile(await (await save).path(), 'utf8'))
     doc.experiments[0].stop = 0.006
-    await p
-      .locator('#file')
-      .setInputFiles({
-        name: 'clock.psim',
-        mimeType: 'application/json',
-        buffer: Buffer.from(JSON.stringify(doc)),
-      })
+    await p.locator('#file').setInputFiles({
+      name: 'clock.psim',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(doc)),
+    })
     await p.waitForFunction(() => !document.querySelector('#values strong'))
     await p.click('#run')
     await p.waitForSelector('#values strong')
