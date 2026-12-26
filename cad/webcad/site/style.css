@@ -463,6 +463,14 @@ main:has(.dialog:not([hidden])) #view-controls { transform: scale(.78); }
 #launch-cad:enabled #launch-action { padding: 12px 21px; width: fit-content; color: #153350; border-radius: 8px; background: #f7bf5e; }
 #launch-cad:enabled #launch-action::after { content: " →"; margin-left: 12px; }
 #launch-cad:enabled:hover #launch-action { background: #ffd48a; }
+#launch-sim:not([hidden]) {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 14px 22px; margin-top: 18px;
+  padding: 22px 6%; border-radius: 18px; border: 1px solid #9ccccc;
+  background: #e2f5f2; color: #155158; text-decoration: none; font-size: 16px;
+}
+#launch-sim:hover { background: #d3efea; }
+#launch-sim strong { display: block; font-size: 26px; margin-bottom: 4px; }
+#launch-sim span:last-child { margin-left: auto; font-weight: 650; }
 #launcher footer { padding: 26px 0; text-align: center; font-size: 15px; color: #4a637c; }
 #account-nav { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 #launcher #account-nav { font-size: 15px; }

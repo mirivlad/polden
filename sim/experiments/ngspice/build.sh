@@ -3,9 +3,13 @@
 set -euo pipefail
 revision=98802fafdd257a37061a84c67bb4fb80cb71c2ee
 mkdir easy
-git -C easy init -q
-git -C easy fetch --depth 1 https://github.com/easyeda/eext-simulation-with-ngspice.git "$revision"
-git -C easy checkout -q --detach FETCH_HEAD
+if [[ -n ${SIM_ENGINE_SOURCES:-} ]]; then
+  cp -a "$SIM_ENGINE_SOURCES"/. easy/
+else
+  git -C easy init -q
+  git -C easy fetch --depth 1 https://github.com/easyeda/eext-simulation-with-ngspice.git "$revision"
+  git -C easy checkout -q --detach FETCH_HEAD
+fi
 echo "a0d1699af1940b06649276dcd6ff5a566c8c0cad01b2f7b5e99dedbb4d64c19b  easy/third_party/ngspice-46.tar.gz" | sha256sum -c -
 tar xf easy/third_party/ngspice-46.tar.gz
 mkdir native
@@ -33,4 +37,10 @@ sed -e 's/^    python - /    python3 - /' \
     -e 's/536870912/67108864 -sMAXIMUM_MEMORY=268435456/' \
     -e "s/'FS','ENV'/'FS','ENV','HEAPU8'/" \
     wasm-build/build-ngspice-wasm.sh > wasm-build/linux.sh
+if [[ ${SIM_LAB_BUILD:-0} == 1 ]]; then
+  # The lab loads only these models, exclusively from /usr/lib/ngspice.
+  sed -i -e 's/for model in spice2poly analog digital xtradev xtraevt table tlines;/for model in analog digital;/' \
+         -e '/^  if .*spinit_path.*then$/a\    sed -i "/^[[:space:]]*codemodel /d" "$spinit_path"' \
+         -e '\|embed_args+=.*@/usr/local/lib/ngspice/|d' wasm-build/linux.sh
+fi
 JOBS=8 bash wasm-build/linux.sh

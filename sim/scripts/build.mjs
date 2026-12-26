@@ -1,0 +1,54 @@
+import { build } from 'esbuild'
+import { readdirSync, cpSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+const hash = (file) => JSON.stringify(createHash('sha256').update(readFileSync(file)).digest('hex'))
+rmSync('dist', { recursive: true, force: true })
+cpSync('public', 'dist', { recursive: true })
+cpSync('.engine', 'dist', { recursive: true })
+const define = {
+  ENGINE: hash('.engine/ngspice.wasm'),
+  MODELS: JSON.stringify(
+    createHash('sha256')
+      .update(['catalog', 'mixed', 'circuit'].map((key) => hash('src/' + key + '.ts')).join())
+      .digest('hex'),
+  ),
+}
+await build({
+  entryPoints: ['src/circuit.ts'],
+  bundle: true,
+  format: 'iife',
+  globalName: 'SimModel',
+  outfile: 'dist/model.js',
+  define,
+})
+await build({
+  entryPoints: ['run', 'project', 'app', 'circuit', 'editor', 'measure'].map((name) => 'src/' + name + '.ts'),
+  bundle: true,
+  format: 'esm',
+  splitting: true,
+  outdir: 'dist',
+  define,
+})
+const { schema, serialize } = await import('../dist/project.js')
+const { example, mixedExample } = await import('../dist/circuit.js')
+for (const [name, project] of Object.entries({
+  divider: example(false),
+  rc: example(),
+  logic: mixedExample(false),
+  mixed: mixedExample(true),
+})) {
+  writeFileSync('dist/' + name + '.psim', serialize(project))
+}
+writeFileSync('dist/project-v1.schema.json', JSON.stringify(schema, null, 2))
+cpSync('node_modules/zod/LICENSE', 'dist/ZOD-LICENSE.txt')
+const files = readdirSync('dist').sort()
+const version = JSON.parse(readFileSync('package.json')).version
+const worker = readFileSync('scripts/offline.js', 'utf8')
+const fingerprint = createHash('sha256')
+  .update(worker)
+  .update(files.map((f) => f + hash('dist/' + f)).join())
+  .digest('hex')
+writeFileSync(
+  'dist/sw.js',
+  `const CACHE="polden-sim-${version}-${fingerprint}", FILES=${JSON.stringify(files)};\n` + worker,
+)

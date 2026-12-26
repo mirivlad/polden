@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Полдень</title><link rel="icon" type="image/svg+xml" href="polden.svg"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="assembly.css"><link rel="manifest" href="manifest.webmanifest">
+<script defer src="launcher.js"></script>
 <script type="importmap">{"imports":{"three":"./three/build/three.module.js"}}</script></head><body>
 <dialog id="launcher" open aria-labelledby="launch-title">
  <header>
@@ -29,6 +30,14 @@
    </span>
    <img src="flange.svg" alt="">
   </button>
+  <a id="launch-sim" hidden target="_blank" rel="noopener noreferrer">
+   <svg viewBox="0 0 64 48" width="64" height="48" aria-hidden="true">
+    <rect x="2" y="2" width="60" height="44" rx="8" fill="#11585d"/>
+    <path d="M8 26h11l6-14 10 24 6-14h14" fill="none" stroke="#76efd4" stroke-width="3" stroke-linejoin="round"/>
+   </svg>
+   <span><strong>Полдень-СИМ</strong>Электронные схемы и виртуальные приборы</span>
+   <span>Открыть в новой вкладке ↗</span>
+  </a>
  </section>
  <footer>Право творить принадлежит каждому</footer>
 </dialog>

@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Полдень-СИМ</title>
+    <link rel="icon" href="logo.svg" />
+    <link rel="stylesheet" href="lab.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <img src="logo.svg" width="36" alt="" /><b>Полдень<span> СИМ</span></b>
+      <details id="filemenu">
+        <summary>Файл</summary>
+        <div>
+          <button id="new">Новый проект</button><button id="open">Открыть файл…</button
+          ><button id="save">Скачать проект</button>
+          <button id="drafts">Черновики…</button>
+          <button id="offline">Сохранить для офлайн-работы</button>
+          <button id="netlist">Скачать SPICE</button>
+        </div>
+      </details>
+      <input type="file" id="file" accept=".psim,.json" hidden />
+      <details id="examples">
+        <summary>Примеры</summary>
+        <div>
+          <button id="divider">Делитель напряжения</button><button id="rc">Заряд конденсатора</button
+          ><button id="logic">Логика · XOR</button><button id="mixed">Порог и D-триггер</button>
+        </div>
+      </details>
+      <input id="title" maxlength="100" aria-label="Название проекта" />
+      <button id="download" title="Скачать проект (Ctrl+S)">↓ Сохранить</button>
+      <button id="run">▶ Пуск</button>
+    </header>
+    <nav>
+      <button id="undo" title="Отменить (Ctrl+Z)">↶</button
+      ><button id="redo" title="Повторить (Ctrl+Y)">↷</button> <i></i><button id="select">↖ Выбор</button
+      ><button id="wire">⌁ Провод</button> <button id="A" class="A">● Щуп A</button
+      ><button id="B" class="B">● Щуп B</button><i></i> <button id="terminals">Выводы</button
+      ><button id="rotate" title="Повернуть (R)">⟳</button
+      ><button id="delete" title="Удалить (Delete)">Удалить</button>
+      <button id="copy" title="Дублировать (Ctrl+D)">Копия</button>
+      <div class="spacer"></div>
+      <button id="toggle" aria-controls="instruments" aria-expanded="true">Приборы</button
+      ><button id="minus" aria-label="Уменьшить">−</button><button id="fit" title="Вписать">100%</button
+      ><button id="plus" aria-label="Увеличить">+</button>
+    </nav>
+    <main>
+      <aside>
+        <h2>Компоненты</h2>
+        <input id="search" placeholder="Поиск по названию" aria-label="Поиск компонентов" />
+        <div id="parts"></div>
+      </aside>
+      <section id="board">
+        <svg id="sheet" tabindex="0" aria-label="Рабочее поле"></svg>
+        <div id="hint"></div>
+      </section>
+      <aside id="right">
+        <section id="issues" aria-label="Замечания к схеме" hidden></section>
+        <h2>Свойства</h2>
+        <div id="properties"></div>
+        <hr />
+        <h2>Эксперимент</h2>
+        <select id="mode" aria-label="Тип расчёта">
+          <option value="op">Рабочая точка</option>
+          <option value="tran">Переходный процесс</option>
+          <option value="dc">Развёртка DC</option>
+          <option value="ac">Частотный AC</option>
+        </select>
+        <div id="settings"></div>
+      </aside>
+      <section id="instruments">
+        <div id="readout">
+          <select id="reading" aria-label="Измерение">
+            <option value="point">Мультиметр</option>
+            <option value="mean">Среднее</option>
+            <option value="rms">Истинное RMS</option>
+          </select>
+          <div id="values"></div>
+        </div>
+        <div id="plot">
+          <div id="controls">
+            <button id="trigger">↑ Фронт A</button><button id="zoom">Интервал</button
+            ><button id="all">Весь сигнал</button><span id="delta"></span><span class="spacer"></span
+            ><button id="table">Таблица</button><button id="events" hidden>События</button
+            ><button id="csv">CSV ↓</button>
+          </div>
+          <canvas
+            tabindex="-1"
+            role="slider"
+            aria-label="График. Стрелки перемещают второй курсор, Shift и стрелки — первый."
+            aria-valuenow="0"
+          ></canvas>
+        </div>
+      </section>
+    </main>
+    <dialog id="connections" aria-label="Выводы схемы">
+      <form method="dialog">
+        <label>Вывод или узел<select id="terminal"></select></label><button id="apply" type="button"></button
+        ><button id="pick" type="button">Выбрать элемент</button><button>Закрыть</button>
+      </form>
+    </dialog>
+    <dialog id="samples" aria-label="Таблица отсчётов" aria-describedby="range-description">
+      <form method="dialog"><button>Закрыть</button> <span id="range-description">Первые 200 точек интервала</span></form>
+      <table tabindex="0" aria-label="Значения каналов">
+        <thead></thead>
+        <tbody></tbody>
+      </table>
+    </dialog>
+    <dialog id="recovery" aria-label="Локальные черновики">
+      <form method="dialog"><button style="float: right">Закрыть</button></form>
+      <h2>Локальные черновики</h2>
+      <section></section>
+    </dialog>
+    <footer>
+      <span id="status" role="status"></span><span class="spacer"></span><span id="rev"></span> · ngspice 46
+    </footer>
+  </body>
+</html>
