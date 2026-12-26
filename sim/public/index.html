@@ -5,6 +5,7 @@
 <header><img src="logo.svg" width="36" alt=""><b>Полдень<span> СИМ</span></b>
 <details id="filemenu"><summary>Файл</summary><div>
 <button id="new">Новый проект</button><button id="open">Открыть файл…</button><button id="save">Скачать проект</button>
+<button id="drafts">Черновики…</button>
 <button id="offline">Сохранить для офлайн-работы</button>
 </div></details><input type="file" id="file" accept=".psim,.json" hidden>
 <details id="examples"><summary>Примеры</summary><div><button id="divider">Делитель напряжения</button><button id="rc">Заряд конденсатора</button></div></details>
@@ -16,7 +17,7 @@
 <i></i><button id="select">↖ Выбор</button><button id="wire">⌁ Провод</button>
 <button id="A" class="A">● Щуп A</button><button id="B" class="B">● Щуп B</button><i></i>
 <button id="rotate" title="Повернуть (R)">⟳</button><button id="delete" title="Удалить (Delete)">Удалить</button>
-<div class="spacer"></div><button id="minus" aria-label="Уменьшить">−</button><button id="fit" title="Вписать">100%</button><button id="plus" aria-label="Увеличить">+</button>
+<button id="copy" title="Дублировать (Ctrl+D)">Копия</button><div class="spacer"></div><button id="minus" aria-label="Уменьшить">−</button><button id="fit" title="Вписать">100%</button><button id="plus" aria-label="Увеличить">+</button>
 </nav>
 <main>
 <aside><h2>Компоненты</h2><input id="search" placeholder="Поиск по названию" aria-label="Поиск компонентов"><div id="parts"></div>
@@ -27,5 +28,6 @@
 <div id="settings"></div></aside>
 <section id="instruments"><div id="readout"><h2>Измерения</h2><div id="values"></div></div><div id="plot"><canvas aria-label="График измерений"></canvas></div></section>
 </main>
+<dialog id="recovery"><form method="dialog"><button style="float:right">Закрыть</button></form><h2>Локальные черновики</h2><section></section></dialog>
 <footer><span id="status" role="status"></span><span class="spacer"></span><span id="rev"></span> · ngspice 46</footer>
 </body></html>

@@ -1,3 +1,6 @@
+import {terminals,split,connect,remove,duplicate,translate} from './editor'
+import {checkpoint,detach,drafts} from './drafts'
+let group=new Set<string>()
 import {catalog,display,number} from './catalog'
 import {blank,build,check,open,serialize,next,pinPositions,Problem,maxBytes,type Project,type Point} from './project'
 import {example,compile} from './circuit'
@@ -24,9 +27,9 @@ function stop(){
  worker?.terminate();worker=undefined
  el('run').textContent='▶ Пуск'
 }
-function change(p:Project){
+function change(p:Project,record=true){
  stop();result=undefined;revision++;dirty=true;project=p;start=''
- status('Схема изменена. Нажмите «Пуск» для расчёта.')
+ if(record)try{checkpoint(project);status('Черновик сохранён · «Пуск» для пересчёта')}catch{status('Черновик не сохранён. Скачайте проект на диск.',true)}
  render()
 }
 function edit(action:(p:Project)=>void){
@@ -42,7 +45,7 @@ function edit(action:(p:Project)=>void){
 }
 function replace(p:Project){
  if(dirty&&!confirm('Заменить текущий проект? Сначала скачайте файл, если хотите сохранить изменения.'))return
- past=[];future=[];selected='';tool='select';change(p);dirty=false
+ detach();group.clear();past=[];future=[];selected='';tool='select';change(p,false);dirty=false
  status('Проект открыт')
 }
 function download(text:string,name:string){
@@ -113,22 +116,25 @@ function point(e:MouseEvent){
  const r=sheet.getBoundingClientRect(),v=project.view
  return {x:snap((e.clientX-r.left-r.width/2)/v.zoom+v.x),y:snap((e.clientY-r.top-r.height/2)/v.zoom+v.y)}
 }
-function paint(){
- const {components,wires,probes,view}=project
+function paint(source=project){
+ const {components,wires,probes,view}=source
  const width=sheet.clientWidth/view.zoom,height=sheet.clientHeight/view.zoom
  sheet.setAttribute('viewBox',[view.x-width/2,view.y-height/2,width,height].join(' '))
- const pins=[...components.flatMap(pinPositions),...project.junctions.map(j=>({...j,key:j.id}))]
+ const pins=terminals(source)
  const at=(key:string)=>pins.find(p=>p.key===key)!
  const parts=components.map(c=>{
  const part=catalog[c.model],vertical=c.turn%2,tx=vertical?32:0
- return `<g data-id="${c.id}" class="component ${selected===c.id?'selected':''}" transform="translate(${c.x} ${c.y})">
- <g transform="rotate(${90*c.turn})"><rect x="-40" y="-22" width="80" height="44" rx="5" fill="${selected===c.id?'#d3eeea':'transparent'}"/>
+ return `<g data-id="${c.id}" class="component ${ids().has(c.id)?'selected':''}" transform="translate(${c.x} ${c.y})">
+ <g transform="rotate(${90*c.turn})"><rect x="-40" y="-22" width="80" height="44" rx="5" fill="${ids().has(c.id)?'#d3eeea':'transparent'}"/>
  <path d="${part.symbol}" stroke="currentColor" fill="none" stroke-width="2.6"/></g>
  ${c.model==='G'?'':`<g text-anchor="${vertical?'start':'middle'}"><text class="name" x="${tx}" y="${vertical?-5:-23}">${c.id}</text><text x="${tx}" y="${vertical?16:31}">${display(c.params.value,part.unit)}</text></g>`}</g>`
  }).join('')
  sheet.innerHTML=`<defs><pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#c1d3df"/></pattern></defs><rect x="-20000" y="-20000" width="40000" height="40000" fill="url(#grid)"/>`+
- wires.map(w=>`<polyline data-id="${w.id}" class="wire" points="${[at(w.a),...w.bends,at(w.b)].map(p=>p.x+','+p.y).join(' ')}"/>`).join('')+parts+
- pins.map(p=>`<circle class="pin" data-pin="${p.key}" cx="${p.x}" cy="${p.y}" r="${p.key===start?8:4}"><title>${p.key}</title></circle>`).join('')+
+ wires.map(w=>{
+ const points=[at(w.a),...w.bends,at(w.b)].map(p=>p.x+','+p.y).join(' ')
+ return `<g data-id="${w.id}"><polyline class="wire ${ids().has(w.id)?"selected":""}" points="${points}"/><polyline class="hit" points="${points}" fill="none" stroke="transparent" stroke-width="14"/></g>`
+ }).join('')+parts+
+ pins.map(p=>`<circle class="pin" ${p.key.includes(".")?"":"data-joint"} data-pin="${p.key}" cx="${p.x}" cy="${p.y}" r="${p.key===start?8:4}"><title>${p.key}</title></circle>`).join('')+
  probes.map(q=>`<g pointer-events="none" transform="translate(${at(q.at).x} ${at(q.at).y})"><path d="M0 0l16 -20" stroke="${colors[q.id]??'#268'}" stroke-width="2"/><circle cx="18" cy="-22" r="11" fill="${colors[q.id]??'#268'}"/><text x="18" y="-17" text-anchor="middle" style="fill:white">${q.id}</text></g>`).join('')
  el('fit').textContent=Math.round(100*view.zoom)+'%'
 }
@@ -150,7 +156,7 @@ function render(){
  el('parts').querySelectorAll('button').forEach(button=>button.classList.toggle('active',tool==='add:'+button.dataset.model))
  field('undo').disabled=!past.length;field('redo').disabled=!future.length
  const c=project.components.find(x=>x.id===selected)
- field('rotate').disabled=!c;field('delete').disabled=!selected
+ field('rotate').disabled=!c;field('delete').disabled=!selected;field('copy').disabled=!c
  el('properties').textContent=c?c.id+' · '+catalog[c.model].name:'Выберите элемент на схеме, чтобы изменить его параметры.'
  if(c&&'value' in c.params)prop('Номинал',c.params.value,catalog[c.model].unit,(p,n)=>p.components.find(x=>x.id===c.id)!.params.value=n)
  el('settings').replaceChildren()
@@ -161,7 +167,7 @@ function render(){
  el('hint').textContent=start?'Выберите второй вывод · Esc — отмена':tool.startsWith('add:')?'Щёлкните на листе для установки':tool==='select'?'Нажмите на вывод, чтобы начать провод':'Выберите вывод на схеме'
  paint();draw()
 }
-function choose(nextTool:string){start='';tool=nextTool;render()}
+function choose(nextTool:string){bends=[];start='';tool=nextTool;render()}
 function terminal(pin:string){
  if(tool==='A'||tool==='B'){
  edit(p=>{p.probes=p.probes.filter(q=>q.id!==tool);p.probes.push({id:tool,at:pin,reference:null,quantity:'V'})})
@@ -169,39 +175,162 @@ function terminal(pin:string){
  }else if(!start){start=pin;render()}
  else{
  const a=start
- if(a!==pin)edit(p=>{p.wires.push({id:next(p.wires,'W'),a,b:pin,bends:[]})})
+ if(a!==pin)edit(p=>connect(p,a,pin,bends));bends=[]
  start='';render()
  }
 }
-sheet.onpointerdown=e=>{
- const hit=(e.target as Element).closest<SVGElement>('[data-id],[data-pin]')?.dataset
- if(hit?.pin)return terminal(hit.pin)
- if(tool.startsWith('add:')){
+let bends:Point[]=[]
+function place(at:Point){
  const model=tool.slice(4)
- edit(p=>{selected=next(p.components,model);p.components.push({id:selected,model,turn:0,...point(e),params:{...catalog[model].defaults}})})
- choose('select');return
- }
- selected=hit?.id??'';render()
+ group.clear()
+ edit(p=>{selected=next(p.components,model);p.components.push({id:selected,model,turn:0,...at,params:{...catalog[model].defaults}})})
+ choose('select')
 }
+function ids(){return group.size?group:new Set([selected])}
+let gesture:{kind:'move'|'pan'|'frame',at:Point,x:number,y:number,view:Project['view']}|undefined
+let space=false
+sheet.onpointerdown=e=>{
+ if(e.button===2)return
+ const hit=(e.target as Element).closest<SVGElement>('[data-id],[data-pin]')?.dataset
+ const pan=e.button===1||space
+ const at=point(e)
+ if(!pan){
+ if(hit?.pin&&!(e.altKey&&!hit.pin.includes('.')))return terminal(hit.pin)
+ if(tool.startsWith('add:'))return place(at)
+ if(start||tool==='wire'){
+ if(hit?.id&&project.wires.some(w=>w.id===hit.id)){
+ const from=start;let key=''
+ edit(p=>{key=split(p,hit.id!,at);if(from)connect(p,from,key,bends)})
+ if(!from&&project.junctions.some(j=>j.id===key))start=key
+ bends=[];render();return
+ }
+ if(start)bends.push(at)
+ return
+ }
+ const id=hit?.id??hit?.pin??''
+ if(e.shiftKey&&id){
+ if(selected)group.add(selected)
+ if(group.has(id))group.delete(id);else group.add(id)
+ selected=[...group][0]??'';render();return
+ }
+ if(!group.has(id))group.clear()
+ selected=id
+ }
+ gesture={kind:pan?'pan':selected?'move':'frame',at,x:e.clientX,y:e.clientY,view:{...project.view}}
+ sheet.setPointerCapture(e.pointerId)
+ render()
+}
+sheet.onpointermove=e=>{
+ const at=point(e)
+ if(!gesture){
+ if(start){
+ const a=terminals(project).find(q=>q.key===start)!
+ sheet.querySelector('.preview')?.remove()
+ sheet.insertAdjacentHTML('beforeend',`<polyline class="wire preview" points="${[a,...bends,at].map(q=>q.x+','+q.y).join(' ')}"/>`)
+ el('hint').textContent=(e.target as Element).closest('.hit,.wire')?'Соединить с проводом через узел':'Щелчок — изгиб без соединения · Esc — отмена'
+ }
+ return
+ }
+ const g=gesture
+ if(g.kind==='pan'){
+ const {x,y,zoom}=g.view
+ project.view={x:x+(g.x-e.clientX)/zoom,y:y+(g.y-e.clientY)/zoom,zoom}
+ paint()
+ }else if(g.kind==='move'){
+ const copy=structuredClone(project)
+ translate(copy,ids(),at.x-g.at.x,at.y-g.at.y);paint(copy)
+ }else{
+ sheet.querySelector('.frame')?.remove()
+ sheet.insertAdjacentHTML('beforeend',`<rect class="frame" x="${Math.min(g.at.x,at.x)}" y="${Math.min(g.at.y,at.y)}" width="${Math.abs(at.x-g.at.x)}" height="${Math.abs(at.y-g.at.y)}" fill="#22aacc22" stroke="#1488aa"/>`)
+ }
+}
+sheet.onpointerup=e=>{
+ const g=gesture
+ if(!g)return
+ gesture=undefined
+ const at=point(e)
+ if(g.kind==='move')edit(p=>translate(p,ids(),at.x-g.at.x,at.y-g.at.y))
+ if(g.kind==='frame'&&(at.x!==g.at.x||at.y!==g.at.y)){
+ group=new Set([...project.components,...project.junctions].filter(o=>(o.x-at.x)*(o.x-g.at.x)<=0&&(o.y-at.y)*(o.y-g.at.y)<=0).map(o=>o.id))
+ selected=[...group][0]??''
+ }
+ render()
+}
+sheet.onpointercancel=()=>{gesture=undefined;paint()}
+sheet.ondblclick=()=>{const input=el('properties').querySelector('input');input?.select()}
+sheet.onwheel=e=>{
+ e.preventDefault()
+ const rect=sheet.getBoundingClientRect(),v=project.view
+ const z=Math.min(4,Math.max(.25,v.zoom*(e.deltaY>0?.8:1.25)))
+ v.x+=(e.clientX-rect.left-rect.width/2)*(1/v.zoom-1/z)
+ v.y+=(e.clientY-rect.top-rect.height/2)*(1/v.zoom-1/z)
+ v.zoom=z;paint()
+}
+sheet.ondragover=e=>e.preventDefault()
+sheet.ondrop=e=>{
+ e.preventDefault();const model=e.dataTransfer?.getData('application/x-polden')
+ if(model&&Object.hasOwn(catalog,model)){tool='add:'+model;place(point(e))}
+}
+document.addEventListener('keydown',e=>{
+ if(document.querySelector('dialog[open]'))return
+ const command=e.ctrlKey||e.metaKey
+ if(command&&e.code==='KeyS'){e.preventDefault();(e.target as HTMLElement).blur();save();return}
+ if((e.target as HTMLElement).matches('input,select,textarea'))return
+ if(e.code==='Escape'){gesture=undefined;selected='';group.clear();choose('select');return}
+ if(command){
+ const id=({KeyZ:e.shiftKey?'redo':'undo',KeyY:'redo',KeyD:'copy'} as Record<string,string>)[e.code]
+ if(id){e.preventDefault();el(id).click()}
+ return
+ }
+ if(e.code==='Space'){space=true;return}
+ if(e.code==='Delete')el('delete').click()
+ if(e.code==='KeyR')el('rotate').click()
+ if(e.code==='F5'){e.preventDefault();run()}
+ if(e.code.startsWith('Arrow')&&selected){
+ e.preventDefault();edit(p=>translate(p,ids(),e.code==='ArrowRight'?20:e.code==='ArrowLeft'?-20:0,e.code==='ArrowUp'?-20:e.code==='ArrowDown'?20:0))
+ }
+})
+window.onkeyup=e=>{if(e.code==='Space')space=false}
+window.onblur=()=>space=false
+el('copy').onclick=()=>edit(p=>{group=duplicate(p,ids());selected=[...group][0]??''})
+el('drafts').onclick=()=>{
+ const dialog=el('recovery') as HTMLDialogElement
+ const list=dialog.querySelector('section')!;list.replaceChildren()
+ try{
+ for(const d of drafts()){
+ const row=document.createElement('div'),label=document.createElement('span')
+ label.textContent=d.project?d.project.title+' · '+new Date(d.time).toLocaleString():'Неизвестный формат'
+ row.append(label)
+ for(const name of ['Открыть','Скачать','Удалить']){
+ const b=document.createElement('button');b.textContent=name;b.disabled=name==='Открыть'&&!d.project
+ b.onclick=()=>{
+ if(name==='Открыть'){dialog.close();replace(d.project!)}
+ if(name==='Скачать')download(d.text,'draft.psim')
+ if(name==='Удалить'&&confirm('Удалить этот черновик?')){localStorage.removeItem(d.key);row.remove()}
+ }
+ row.append(b)
+ }
+ list.append(row)
+ }
+ if(!list.children.length)list.textContent='Нет локальных черновиков'
+ dialog.showModal()
+ }catch(err){fail(err)}
+}
+try{const count=drafts().length;if(count)el('drafts').textContent+=' ('+count+')'}catch{}
 for(const [model,part] of Object.entries(catalog)){
  const b=document.createElement('button');b.dataset.model=model
  b.innerHTML=`<svg viewBox="-45 -25 90 55"><path stroke="currentColor" stroke-width="4" fill="none" d="${part.symbol}"/></svg>${part.name}`
- b.onclick=()=>choose('add:'+model)
+ b.draggable=true;b.ondragstart=e=>e.dataTransfer?.setData('application/x-polden',model)
+ b.onclick=e=>{choose('add:'+model);if(!e.detail){place({x:snap(project.view.x),y:snap(project.view.y)});sheet.focus()}}
  el('parts').append(b)
 }
 field('search').oninput=()=>{for(const b of el('parts').querySelectorAll('button'))b.style.display=(b.textContent+' '+b.dataset.model).toLowerCase().includes(field('search').value.toLowerCase())?'':'none'}
 for(const id of ['select','wire','A','B'])el(id).onclick=()=>choose(id)
 el('rotate').onclick=()=>edit(p=>{const c=p.components.find(c=>c.id===selected)!;c.turn=(c.turn+1)%4})
-el('delete').onclick=()=>edit(p=>{
- p.components=p.components.filter(c=>c.id!==selected)
- const keep=(s:string)=>!s.startsWith(selected+'.')
- p.wires=p.wires.filter(w=>w.id!==selected&&keep(w.a)&&keep(w.b))
- p.probes=p.probes.filter(q=>keep(q.at))
- selected=''
-})
+el('delete').onclick=()=>edit(p=>{remove(p,ids());group.clear();selected=''})
 el('undo').onclick=()=>{if(past.length){future.push(project);change(past.pop()!)}}
 el('redo').onclick=()=>{if(future.length){past.push(project);change(future.pop()!)}}
-for(const [key,factor] of [['plus',1.25],['minus',0.8],['fit',0]] as const)el(key).onclick=()=>{project.view.zoom=factor?Math.min(4,Math.max(.25,project.view.zoom*factor)):1;paint()}
+for(const [key,factor] of [['plus',1.25],['minus',0.8],['fit',0]] as const)el(key).onclick=()=>{if(!factor)project.view={x:0,y:0,zoom:1};project.view.zoom=factor?Math.min(4,Math.max(.25,project.view.zoom*factor)):1;paint()}
 el('mode').onchange=()=>edit(p=>p.experiments[0].mode=field('mode').value as Project['experiments'][0]['mode'])
 el('title').onchange=()=>edit(p=>p.title=field('title').value)
 el('run').onclick=run;el('download').onclick=el('save').onclick=save

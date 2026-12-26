@@ -39,5 +39,6 @@ jobs:
           curl --retry 10 --retry-all-errors -fsS "$SIM_URL/healthz"
           npx playwright install --with-deps chromium firefox
           node tests/scenario.mjs
+          node tests/editor.mjs
           node tests/offline.mjs
           node tests/update.mjs
