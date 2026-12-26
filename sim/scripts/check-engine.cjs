@@ -24,6 +24,11 @@ async function check(directory) {
     }
     visit('/usr')
     assert.deepEqual(modules.sort(), ['/usr/lib/ngspice/analog.cm', '/usr/lib/ngspice/digital.cm'])
+    // Only the worker should load models. The stock spinit also requests absent files over HTTP.
+    for (const prefix of ['/usr', '/usr/local']) {
+      const init = FS.readFile(prefix + '/share/ngspice/scripts/spinit', { encoding: 'utf8' })
+      assert.doesNotMatch(init, /^\s*codemodel\s/m)
+    }
     const sha = (bytes) => createHash('sha256').update(bytes).digest('hex')
     console.log(sha(wasmBinary), 'ngspice.wasm')
     for (const path of modules) {

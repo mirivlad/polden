@@ -40,12 +40,11 @@ onmessage = async ({ data: { protocol, type, runId, revision, snapshot, experime
     const limit = Math.min(120000, limits.points)
     const module = await createNgspiceModule()
     if (hasLogic) {
-      const dir = '/usr/lib/ngspice',
-        scripts = '/usr/share/ngspice/scripts'
-      module.FS.mkdirTree(dir)
-      module.FS.mkdirTree(scripts)
+      const dir = '/usr/lib/ngspice'
       const paths = ['analog', 'digital'].map((name) => dir + '/' + name + '.cm')
-      module.FS.writeFile(scripts + '/spinit', paths.map((path) => 'codemodel ' + path + '\n').join(''))
+      const init = paths.map((path) => 'codemodel ' + path + '\n').join('')
+      for (const prefix of ['/usr', '/usr/local'])
+        module.FS.writeFile(prefix + '/share/ngspice/scripts/spinit', init)
       for (const path of paths)
         await module.loadDynamicLibrary(path, { global: true, nodelete: true, allowUndefined: true })
     }

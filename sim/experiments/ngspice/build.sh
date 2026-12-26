@@ -40,6 +40,7 @@ sed -e 's/^    python - /    python3 - /' \
 if [[ ${SIM_LAB_BUILD:-0} == 1 ]]; then
   # The lab loads only these models, exclusively from /usr/lib/ngspice.
   sed -i -e 's/for model in spice2poly analog digital xtradev xtraevt table tlines;/for model in analog digital;/' \
+         -e '/^  if .*spinit_path.*then$/a\    sed -i "/^[[:space:]]*codemodel /d" "$spinit_path"' \
          -e '\|embed_args+=.*@/usr/local/lib/ngspice/|d' wasm-build/linux.sh
 fi
 JOBS=8 bash wasm-build/linux.sh

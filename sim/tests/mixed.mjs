@@ -4,7 +4,12 @@ for (const type of [chromium, firefox]) {
   const b = await type.launch()
   try {
     const p = await b.newPage()
+    const externalModels = []
+    p.on('request', (req) => {
+      if (new URL(req.url()).pathname.endsWith('.cm')) externalModels.push(req.url())
+    })
     await p.goto(process.env.SIM_URL || 'http://127.0.0.1:18743')
+    await p.waitForSelector('#values strong')
     for (const mode of ['mixed', 'fine', 'logic', 'threshold', 'load', 'AND', 'OR', 'XOR', 'NOT']) {
       const res = await p.evaluate(async (mode) => {
         const { mixedExample } = await import('/circuit.js')
@@ -61,6 +66,7 @@ for (const type of [chromium, firefox]) {
       if (['mixed', 'fine', 'load', 'threshold'].includes(mode))
         assert(Math.abs(res.values[1] - (mode === 'load' ? 2.5 : 4.5)) < 1e-6)
     }
+    assert.deepEqual(externalModels, [])
   } finally {
     await b.close()
   }
