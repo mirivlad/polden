@@ -41,6 +41,7 @@ jobs:
           node tests/scenario.mjs
           node tests/editor.mjs
           node tests/analog.mjs
+          node tests/mixed.mjs
           node tests/cancel.mjs
           node tests/offline.mjs
           node tests/update.mjs

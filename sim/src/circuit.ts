@@ -1,3 +1,6 @@
+import {logic} from './catalog'
+import {generate,logicNets,mixedExample} from './mixed'
+export {mixedExample}
 import {blank, pinPositions,Problem, type Project} from './project'
 export function example(rc=true){
  const p=blank(rc?'Заряд конденсатора':'Делитель напряжения')
@@ -25,7 +28,8 @@ export function networks(p:Project){
 export function compile(p:Project){
  const nodes=networks(p)
  const ground=p.components.filter(c=>c.model==='G')
- if(!ground.length)throw new Problem('ground','Добавьте землю и соедините её с минусом источника.')
+ const hasLogic=p.components.some(c=>logic.includes(c.model)),pure=p.components.every(c=>logic.includes(c.model)&&!['ADC','DAC'].includes(c.model))
+ if(!ground.length&&!pure)throw new Problem('ground','Добавьте землю и соедините её с минусом источника.')
  const names=new Map(ground.map(c=>[nodes.get(c.id+'.g')!,'0']))
  const net=(key:string)=>{
  const root=nodes.get(key)!
@@ -34,6 +38,7 @@ export function compile(p:Project){
  }
  const lines=['Polden SIM v1','.options temp=27']
  const e=p.experiments[0]
+ const digitalNodes=logicNets(p,net)
  const connected=new Set(p.wires.flatMap(w=>[w.a,w.b]))
  const groups:string[][]=[]
  const branches=new Map<string,string>()
@@ -47,6 +52,10 @@ export function compile(p:Project){
  })
  groups.push(pins)
  const {model,params:a}=c,v=a.value,no=index+1
+ if(logic.includes(model)){
+ if(a.delay<=0)throw new Problem('delay','Задержка должна быть положительной',c.id)
+ lines.push(...generate(c,no,pins));continue
+ }
  if(pins[0]===pins[1])throw new Problem('short','Выводы '+c.id+' замкнуты',c.id)
  let name=model+no,body=''
  if(/^[VI]/.test(model)||model==='M'){
@@ -71,7 +80,7 @@ export function compile(p:Project){
  }else body=String(v)
  lines.push([name,...pins,body].join(' '))
  }
- const reached=new Set(['0'])
+ const reached=new Set(['0',...digitalNodes])
  for(let count=-1;count!==reached.size;){
  count=reached.size
  for(const pins of groups)if(pins.some(n=>reached.has(n)))pins.forEach(n=>reached.add(n))
@@ -81,17 +90,19 @@ export function compile(p:Project){
  const channels=p.probes.map(q=>{
  const [id,pin]=q.at.split('.')
  const key=q.quantity==='A'?branches.get(id):net(q.at)
+ if(key&&digitalNodes.has(key))return {id:q.id,key,ref:'0',unit:'лог.',sign:1}
  if(!key||q.quantity==='logic')throw new Problem('probe','Установите щуп тока на источник напряжения или датчик тока',id)
  return {id:q.id,key,ref:q.reference?net(q.reference):'0',unit:q.quantity==='A'?'А':'В',sign:q.quantity==='A'&&pin==='n'?-1:1}
  })
  lines.push(...definitions)
  const source=e.source?sources.get(e.source):[...sources.values()][0]
- if(!source)throw new Problem('source','Выберите независимый источник.')
+ if(hasLogic&&e.mode!=='tran')throw new Problem('mode','Для цифровых устройств выберите переходный процесс')
+ if(!source&&!hasLogic)throw new Problem('source','Выберите независимый источник.')
  const max=Math.min(120000,Math.floor(1e6/(p.components.length+1)))
  if(e.mode==='op')lines.push('.op')
  else if(e.mode==='tran' && e.stop/e.step<=max)lines.push('.tran '+e.step+' '+e.stop+' 0 '+e.step+' uic')
  else if(e.mode==='dc'&&e.stop>e.start&&(e.stop-e.start)/e.step<=max)lines.push('.dc '+source+' '+e.start+' '+e.stop+' '+e.step)
  else if(e.mode==='ac'&&e.start>0&&e.stop>e.start&&Number.isInteger(e.step)&&Math.log10(e.stop/e.start)*e.step<=max)lines.push('.ac dec '+e.step+' '+e.start+' '+e.stop)
  else throw new Problem('mode','Проверьте диапазон и шаг. Лимит точек '+max)
- return {deck:lines.join('\n')+'\n.end\n',channels,mode:e.mode}
+ return {deck:lines.join('\n')+'\n.end\n',channels,mode:e.mode,hasLogic}
 }

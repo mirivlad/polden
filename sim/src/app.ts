@@ -1,9 +1,9 @@
 import {terminals,split,connect,remove,duplicate,translate} from './editor'
 import {checkpoint,detach,drafts} from './drafts'
 let group=new Set<string>()
-import {catalog,display,number,params} from './catalog'
+import {catalog,display,number,params,logic} from './catalog'
 import {blank,build,check,open,serialize,next,pinPositions,Problem,maxBytes,type Project,type Point} from './project'
-import {example,compile} from './circuit'
+import {example,compile,mixedExample} from './circuit'
 const el=(id:string)=>document.getElementById(id)!
 const field=(id:string)=>el(id) as HTMLInputElement
 const sheet=document.querySelector<SVGSVGElement>('#sheet')!
@@ -125,11 +125,11 @@ function paint(source=project){
  const pins=terminals(source)
  const at=(key:string)=>pins.find(p=>p.key===key)!
  const parts=components.map(c=>{
- const part=catalog[c.model],vertical=c.turn%2,tx=vertical?32:0
+ const part=catalog[c.model],vertical=c.turn%2,tx=vertical?32:0,gate=logic.includes(c.model)
  return `<g data-id="${c.id}" class="component ${ids().has(c.id)?'selected':''}" transform="translate(${c.x} ${c.y})">
  <g transform="rotate(${90*c.turn})"><rect x="-40" y="-22" width="80" height="44" rx="5" fill="${ids().has(c.id)?'#d3eeea':'transparent'}"/>
  <path d="${part.symbol}" stroke="currentColor" fill="none" stroke-width="2.6"/></g>
- ${c.model==='G'?'':`<g text-anchor="${vertical?'start':'middle'}"><text class="name" x="${tx}" y="${vertical?-5:-23}">${c.id}</text><text x="${tx}" y="${vertical?16:31}">${c.params.value!=null?display(c.params.value,part.unit):c.model==="S"?(c.params.closed?"Вкл":"Выкл"):""}</text></g>`}</g>`
+ ${gate?`<text text-anchor="middle" y="5">${c.model==='IN'?c.params.level:c.model}</text><text text-anchor="middle" y="-35">${c.id}</text>`:c.model==='G'?'':`<g text-anchor="${vertical?'start':'middle'}"><text class="name" x="${tx}" y="${vertical?-5:-23}">${c.id}</text><text x="${tx}" y="${vertical?16:31}">${c.params.value!=null?display(c.params.value,part.unit):c.model==="S"?(c.params.closed?"Вкл":"Выкл"):""}</text></g>`}</g>`
  }).join('')
  sheet.innerHTML=`<defs><pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#c1d3df"/></pattern></defs><rect x="-20000" y="-20000" width="40000" height="40000" fill="url(#grid)"/>`+
  wires.map(w=>{
@@ -357,6 +357,8 @@ el('netlist').onclick=()=>{try{download(compile(project).deck,project.title+'.ci
 el('title').onchange=()=>edit(p=>p.title=field('title').value)
 el('run').onclick=run;el('download').onclick=el('save').onclick=save
 el('new').onclick=()=>replace(blank());el('rc').onclick=()=>replace(example());el('divider').onclick=()=>replace(example(false))
+el('logic').onclick=()=>replace(mixedExample(false))
+el('mixed').onclick=()=>replace(mixedExample(true))
 el('open').onclick=()=>field('file').click()
 let fileRequest=0
 field('file').onchange=async()=>{

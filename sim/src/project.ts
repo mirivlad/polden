@@ -70,7 +70,7 @@ export function next(items:{id:string}[],prefix:string){
 export function pinPositions(c:Component){
  const pins=catalog[c.model].pins
  return pins.map((pin,index)=>{
- let x=pins.length===1?0:index===pins.length-1?40:-40,y=pins.length===3&&index<2?index*40-20:0
+ let x=pins.length===1?(c.model==='G'?0:40):index===pins.length-1?40:-40,y=pins.length===3&&index<2?index*40-20:0
  for(let r=0;r<c.turn;r++)[x,y]=[-y,x]
  return {key:c.id+'.'+pin,x:c.x+x,y:c.y+y}
  })

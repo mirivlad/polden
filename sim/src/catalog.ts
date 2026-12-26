@@ -34,3 +34,21 @@ for(const key of ['V','I']){
 export const params:Record<string,[string,string]>={
  frequency:['Частота','Гц'],offset:['Смещение',''],duty:['Заполнение','%'],edge:['Фронт','с'],closed:['Замкнут (0/1)','']
 }
+const box='M-24 -25H24V25H-24ZM24 0H40'
+for(const [key,name] of Object.entries({IN:'Логический вход',CLK:'Тактовый генератор',OUT:'Индикатор',AND:'И',OR:'ИЛИ',XOR:'Исключающее ИЛИ',NOT:'НЕ',FF:'D-триггер',ADC:'Пороговый вход',DAC:'Цифровой выход'})){
+ const single=['IN','CLK','OUT'].includes(key)
+ const pair=['NOT','ADC','DAC'].includes(key)
+ const pins=single?['d']:key==='FF'?['d','clk','q']:pair?['a','b']:['a','b','y']
+ let defaults:Record<string,number>={delay:1e-6}
+ if(key==='IN')defaults={level:1}
+ if(key==='CLK')defaults={frequency:1000,start:0.0015}
+ if(key==='OUT')defaults={}
+ if(key==='ADC')defaults={low:2,high:3}
+ if(key==='DAC')defaults={value:5,resistance:100,edge:1e-6}
+ catalog[key]={name:key+' · '+name,pins,defaults,unit:'В',symbol:box+(single?'':pair?'M-40 0H-24':'M-40 -20H-24M-40 20H-24')}
+}
+Object.assign(params,{level:['Уровень (0/1)',''],delay:['Задержка','с'],start:['Первый фронт','с'],low:['Нижний порог','В'],high:['Верхний порог','В'],resistance:['Выходное сопротивление','Ом']})
+export const logic=['IN','CLK','OUT','AND','OR','XOR','NOT','FF','ADC','DAC']
+export function digital(model:string,pin:string){
+ return model==='ADC'?pin==='b':model==='DAC'?pin==='a':logic.includes(model)
+}
