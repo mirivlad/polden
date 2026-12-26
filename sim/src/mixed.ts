@@ -52,11 +52,11 @@ export function mixedExample(mixed:boolean){
  p.experiments[0]={mode:'tran',step:1e-6,start:0,stop:.003,source:null}
  if(mixed){
  add('V1','V',-300,0,1);add('R1','R',-240,-100);add('C1','C',-160,0,1)
- add('ADC1','ADC',-80,-100);add('FF1','FF',40,-80);add('CLK1','CLK',-60,40)
+ add('ADC1','ADC',-80,-100);add('FF1','FF',40,-80);add('CLK1','CLK',-20,40)
  add('DAC1','DAC',180,-80);add('R2','R',280,20,1,900);add('G1','G',40,120)
  wire('V1.p','R1.a',[-300,-100]);wire('R1.b','C1.a',[-160,-100])
  wire('C1.a','ADC1.a',[-160,-100]);wire('ADC1.b','FF1.d')
- wire('CLK1.d','FF1.clk',[-20,-60]);wire('FF1.q','DAC1.a');wire('DAC1.b','R2.a',[280,-80])
+ wire('CLK1.d','FF1.clk',[20,-20],[0,-20]);wire('FF1.q','DAC1.a');wire('DAC1.b','R2.a',[280,-80])
  wire('V1.n','G1.g',[-300,120]);wire('C1.b','G1.g',[-160,120]);wire('R2.b','G1.g',[280,120])
  p.probes.push({id:'A',at:'C1.a',reference:null,quantity:'V'},{id:'B',at:'R2.a',reference:null,quantity:'V'})
  }else{

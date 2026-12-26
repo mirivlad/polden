@@ -1,3 +1,5 @@
+import {initScope,scope} from './scope'
+import type {Data} from './measure'
 import {terminals,split,connect,remove,duplicate,translate} from './editor'
 import {checkpoint,detach,drafts} from './drafts'
 let group=new Set<string>()
@@ -10,7 +12,7 @@ const sheet=document.querySelector<SVGSVGElement>('#sheet')!
 let project=example(),tool='select',selected='',start='',revision=0,dirty=false
 let past:Project[]=[],future:Project[]=[]
 let worker:Worker|undefined
-let result:{x:Float64Array,lines:{id:string,unit:string,values:Float64Array}[]}|undefined
+let result:Data|undefined
 const colors:Record<string,string>={A:'#008981',B:'#c4670b'}
 const snap=(n:number)=>Math.round(n/20)*20
 function status(message:string,error=false){
@@ -71,49 +73,15 @@ function run(){
  clearTimeout(timer);stop()
  if(data.error)return fail(new Error(data.error))
  const {x,lines}=data
- result={x,lines}
+ result={x,lines,events:data.events??[]}
  status('Готово · '+x.length+' отсч.')
  draw()
  }
  job.postMessage({...spec,runId:revision})
  }catch(err){fail(err)}
 }
-function draw(){
- const canvas=document.querySelector('canvas')!,ctx=canvas.getContext('2d')!
- const w=canvas.clientWidth,h=canvas.clientHeight,scale=devicePixelRatio
- canvas.width=w*scale;canvas.height=h*scale;ctx.scale(scale,scale)
- ctx.font='12px system-ui';ctx.fillStyle='#bad0df'
- const values=el('values');values.replaceChildren()
- if(!result){ctx.fillText('Нажмите «Пуск», чтобы получить измерения',25,38)
- values.textContent=project.probes.map(q=>q.id+' · '+q.at).join('     ')||'Щупы не установлены';return}
- const {x,lines}=result
- const mode=project.experiments[0].mode
- const position=(v:number)=>mode==='ac'?Math.log10(v):v
- const left=position(x[0]),span=position(x.at(-1)!)-left||1
- let lo=0,hi=0.001
- for(const l of lines)for(const y of l.values){lo=Math.min(lo,y);hi=Math.max(hi,y)}
- const px=(i:number)=>55+i*(w-90),py=(y:number)=>18+(hi-y)/(hi-lo)*(h-48)
- ctx.strokeStyle='#2d485b'
- for(let i=0;i<=10;i++){
- const a=i/10
- ctx.beginPath();ctx.moveTo(px(a),18);ctx.lineTo(px(a),h-30);ctx.stroke()
- if(i%2===0&&x.length>1)ctx.fillText(display(+((mode==='ac'?10**(left+a*span):left+a*span).toPrecision(3)),mode==='ac'?'Гц':mode==='tran'?'с':'В'),px(a)-12,h-9)
- if(i%2===0){
- const y=lo+a*(hi-lo)
- ctx.beginPath();ctx.moveTo(55,py(y));ctx.lineTo(w-35,py(y));ctx.stroke()
- ctx.fillText(display(+y.toPrecision(3),'В'),5,py(y)+4)
- }
- }
- for(const l of lines){
- const div=document.createElement('div');div.className=l.id
- div.textContent=l.id+' · '+project.probes.find(p=>p.id===l.id)?.at
- const strong=document.createElement('strong');strong.textContent=display(l.values.at(-1)!,l.unit);div.append(strong);values.append(div)
- ctx.strokeStyle=l.id==='A'?'#43e4c4':'#ffb35a';ctx.lineWidth=2;ctx.setLineDash(l.id==='A'?[]:[7,4])
- ctx.beginPath();ctx.moveTo(px(0),py(l.values[0]))
- x.forEach((v,i)=>ctx.lineTo(px((position(v)-left)/span),py(l.values[i])))
- ctx.lineTo(px(1),py(l.values.at(-1)!));ctx.stroke()
- }
-}
+function draw(){scope(result,project)}
+initScope(draw,download)
 function point(e:MouseEvent){
  const r=sheet.getBoundingClientRect(),v=project.view
  return {x:snap((e.clientX-r.left-r.width/2)/v.zoom+v.x),y:snap((e.clientY-r.top-r.height/2)/v.zoom+v.y)}
@@ -160,6 +128,11 @@ function render(){
  const c=project.components.find(x=>x.id===selected)
  field('rotate').disabled=!c;field('delete').disabled=!selected;field('copy').disabled=!c
  el('properties').textContent=c?c.id+' · '+catalog[c.model].name:'Выберите элемент на схеме, чтобы изменить его параметры.'
+ if(c&&['M','V','Vsin','Vpulse'].includes(c.model)){
+ const b=document.createElement('button');b.textContent='Измерить ток · B'
+ b.onclick=()=>edit(p=>{p.probes=p.probes.filter(q=>q.id!=='B');p.probes.push({id:'B',quantity:'A',at:c.id+'.p',reference:null})})
+ el('properties').append(b)
+ }
  if(c)for(const key of Object.keys(c.params)){
  const [name,unit]=params[key]??['Номинал',catalog[c.model].unit]
  prop(name,c.params[key],key==='offset'?catalog[c.model].unit:unit,(p,n)=>p.components.find(x=>x.id===c.id)!.params[key]=n)
@@ -185,9 +158,15 @@ function render(){
  paint();draw()
 }
 function choose(nextTool:string){bends=[];start='';tool=nextTool;render()}
-function terminal(pin:string){
+function terminal(pin:string,negative=false){
  if(tool==='A'||tool==='B'){
- edit(p=>{p.probes=p.probes.filter(q=>q.id!==tool);p.probes.push({id:tool,at:pin,reference:null,quantity:'V'})})
+ edit(p=>{
+ const q=p.probes.find(probe=>probe.id===tool)
+ if(negative&&q){q.reference=pin;return}
+ const part=p.components.find(c=>c.id===pin.split('.')[0])
+ p.probes=p.probes.filter(q=>q.id!==tool)
+ p.probes.push({id:tool,at:pin,reference:null,quantity:part?.model==='M'?'A':'V'})
+ })
  choose('select')
  }else if(!start){start=pin;render()}
  else{
@@ -212,7 +191,7 @@ sheet.onpointerdown=e=>{
  const pan=e.button===1||space
  const at=point(e)
  if(!pan){
- if(hit?.pin&&!(e.altKey&&!hit.pin.includes('.')))return terminal(hit.pin)
+ if(hit?.pin&&!(e.altKey&&!hit.pin.includes('.')))return terminal(hit.pin,e.shiftKey)
  if(tool.startsWith('add:'))return place(at)
  if(start||tool==='wire'){
  if(hit?.id&&project.wires.some(w=>w.id===hit.id)){
@@ -289,7 +268,7 @@ sheet.ondrop=e=>{
  if(model&&Object.hasOwn(catalog,model)){tool='add:'+model;place(point(e))}
 }
 document.addEventListener('keydown',e=>{
- if(document.querySelector('dialog[open]'))return
+ if(e.defaultPrevented||document.querySelector('dialog[open]'))return
  const command=e.ctrlKey||e.metaKey
  if(command&&e.code==='KeyS'){e.preventDefault();(e.target as HTMLElement).blur();save();return}
  if((e.target as HTMLElement).matches('input,select,textarea'))return

@@ -1,5 +1,5 @@
 importScripts("ngspice.js")
-onmessage=async({data:{deck,runId,channels,mode,hasLogic}})=>{
+onmessage=async({data:{deck,runId,channels,mode,hasLogic,labels}})=>{
  try{
  const module=await createNgspiceModule()
  if(hasLogic){
@@ -43,6 +43,7 @@ onmessage=async({data:{deck,runId,channels,mode,hasLogic}})=>{
  if(!values.every(Number.isFinite))throw Error('Некорректный результат')
  return {id,unit,values}
  })
+ for(const event of raw.events??[])event.name=labels[event.name]??event.name
  postMessage({runId,x,lines,events:raw.events},[x.buffer,...lines.map(l=>l.values.buffer)])
  }catch(error){postMessage({runId,error:error.message})}
 }

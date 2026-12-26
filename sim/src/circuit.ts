@@ -39,6 +39,11 @@ export function compile(p:Project){
  const lines=['Polden SIM v1','.options temp=27']
  const e=p.experiments[0]
  const digitalNodes=logicNets(p,net)
+ const labels:Record<string,string>={}
+ for(const c of p.components)for(const pin of pinPositions(c)){
+ const n=net(pin.key)
+ if(digitalNodes.has(n))labels[n]??=pin.key
+ }
  const connected=new Set(p.wires.flatMap(w=>[w.a,w.b]))
  const groups:string[][]=[]
  const branches=new Map<string,string>()
@@ -104,5 +109,5 @@ export function compile(p:Project){
  else if(e.mode==='dc'&&e.stop>e.start&&(e.stop-e.start)/e.step<=max)lines.push('.dc '+source+' '+e.start+' '+e.stop+' '+e.step)
  else if(e.mode==='ac'&&e.start>0&&e.stop>e.start&&Number.isInteger(e.step)&&Math.log10(e.stop/e.start)*e.step<=max)lines.push('.ac dec '+e.step+' '+e.start+' '+e.stop)
  else throw new Problem('mode','Проверьте диапазон и шаг. Лимит точек '+max)
- return {deck:lines.join('\n')+'\n.end\n',channels,mode:e.mode,hasLogic}
+ return {deck:lines.join('\n')+'\n.end\n',channels,mode:e.mode,hasLogic,labels}
 }
