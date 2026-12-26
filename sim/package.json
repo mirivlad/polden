@@ -1,1 +1,19 @@
-{"name":"polden-sim","private":true,"type":"module","version":"0.1.0-dev","license":"GPL-3.0-or-later","scripts":{"build":"tsc --noEmit && node scripts/build.mjs","test":"npm run build && node --test tests/*.test.mjs"},"dependencies":{"zod":"4.4.3"},"devDependencies":{"esbuild":"0.28.2","playwright":"1.64.1","typescript":"5.9.3"}}
+{
+  "name": "polden-sim",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0-dev",
+  "license": "GPL-3.0-or-later",
+  "scripts": {
+    "build": "tsc --noEmit && node scripts/build.mjs",
+    "test": "npm run build && node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "zod": "4.4.3"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright": "1.64.1",
+    "typescript": "5.9.3"
+  }
+}

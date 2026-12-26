@@ -1,113 +1,171 @@
-import {logic} from './catalog'
-import {generate,logicNets,mixedExample} from './mixed'
-export {mixedExample}
-import {blank, pinPositions,Problem, type Project} from './project'
-export function example(rc=true){
- const p=blank(rc?'Заряд конденсатора':'Делитель напряжения')
- p.components=[
- {id:'V1',model:'V',turn:1,x:-160,y:0,params:{value:5}},
- {id:'R1',model:'R',turn:0,x:0,y:-100,params:{value:1000}},
- {id:rc?'C1':'R2',model:rc?'C':'R',turn:1,x:160,y:0,params:{value:rc?1e-6:1000}},
- {id:'G1',model:'G',turn:0,x:0,y:100,params:{}}]
- const right=p.components[2].id
- p.wires=[{id:'W1',a:'V1.p',b:'R1.a',bends:[{x:-160,y:-100}]},{id:'W2',a:'R1.b',b:right+'.a',bends:[{x:160,y:-100}]},{id:'W3',a:'V1.n',b:'G1.g',bends:[{x:-160,y:100}]},{id:'W4',a:right+'.b',b:'G1.g',bends:[{x:160,y:100}]}]
- p.probes=[{id:'A',at:right+'.a',reference:null,quantity:'V'},{id:'B',at:'V1.p',reference:null,quantity:'V'}]
- if(rc)p.experiments[0].mode='tran'
- return p
+import { logic } from './catalog'
+import { generate, logicNets, mixedExample } from './mixed'
+export { mixedExample }
+export { check } from './project'
+import { blank, pinPositions, Problem, type Project } from './project'
+export function example(rc = true) {
+  const p = blank(rc ? 'Заряд конденсатора' : 'Делитель напряжения')
+  p.components = [
+    { id: 'V1', model: 'V', turn: 1, x: -160, y: 0, params: { value: 5 } },
+    { id: 'R1', model: 'R', turn: 0, x: 0, y: -100, params: { value: 1000 } },
+    {
+      id: rc ? 'C1' : 'R2',
+      model: rc ? 'C' : 'R',
+      turn: 1,
+      x: 160,
+      y: 0,
+      params: { value: rc ? 1e-6 : 1000 },
+    },
+    { id: 'G1', model: 'G', turn: 0, x: 0, y: 100, params: {} },
+  ]
+  const right = p.components[2].id
+  p.wires = [
+    { id: 'W1', a: 'V1.p', b: 'R1.a', bends: [{ x: -160, y: -100 }] },
+    { id: 'W2', a: 'R1.b', b: right + '.a', bends: [{ x: 160, y: -100 }] },
+    { id: 'W3', a: 'V1.n', b: 'G1.g', bends: [{ x: -160, y: 100 }] },
+    { id: 'W4', a: right + '.b', b: 'G1.g', bends: [{ x: 160, y: 100 }] },
+  ]
+  p.probes = [
+    { id: 'A', at: right + '.a', reference: null, quantity: 'V' },
+    { id: 'B', at: 'V1.p', reference: null, quantity: 'V' },
+  ]
+  if (rc) p.experiments[0].mode = 'tran'
+  return p
 }
-export function networks(p:Project){
- const nodes=new Map<string,string>()
- for(const c of p.components)for(const pin of pinPositions(c))nodes.set(pin.key,pin.key)
- for(const j of p.junctions)nodes.set(j.id,j.id)
- for(const {a,b} of p.wires){
- const from=nodes.get(a)!,to=nodes.get(b)!
- if(from!==to)for(const [key,value] of nodes)if(value===from)nodes.set(key,to)
- }
- return nodes
+export function networks(p: Project) {
+  const nodes = new Map<string, string>()
+  for (const c of p.components) for (const pin of pinPositions(c)) nodes.set(pin.key, pin.key)
+  for (const j of p.junctions) nodes.set(j.id, j.id)
+  for (const { a, b } of p.wires) {
+    const from = nodes.get(a)!,
+      to = nodes.get(b)!
+    if (from !== to) for (const [key, value] of nodes) if (value === from) nodes.set(key, to)
+  }
+  return nodes
 }
-export function compile(p:Project){
- const nodes=networks(p)
- const ground=p.components.filter(c=>c.model==='G')
- const hasLogic=p.components.some(c=>logic.includes(c.model)),pure=p.components.every(c=>logic.includes(c.model)&&!['ADC','DAC'].includes(c.model))
- if(!ground.length&&!pure)throw new Problem('ground','Добавьте землю и соедините её с минусом источника.')
- const names=new Map(ground.map(c=>[nodes.get(c.id+'.g')!,'0']))
- const net=(key:string)=>{
- const root=nodes.get(key)!
- if(!names.has(root))names.set(root,'n'+names.size)
- return names.get(root)!
- }
- const lines=['Polden SIM v1','.options temp=27']
- const e=p.experiments[0]
- const digitalNodes=logicNets(p,net)
- const labels:Record<string,string>={}
- for(const c of p.components)for(const pin of pinPositions(c)){
- const n=net(pin.key)
- if(digitalNodes.has(n))labels[n]??=pin.key
- }
- const connected=new Set(p.wires.flatMap(w=>[w.a,w.b]))
- const groups:string[][]=[]
- const branches=new Map<string,string>()
- const sources=new Map<string,string>()
- const definitions=new Set<string>()
- for(const [index,c] of p.components.entries()){
- if(c.model==='G')continue
- const pins=pinPositions(c).map(pin=>{
- if(!connected.has(pin.key))throw new Problem('unwired','Подключите вывод '+pin.key,c.id)
- return net(pin.key)
- })
- groups.push(pins)
- const {model,params:a}=c,v=a.value,no=index+1
- if(logic.includes(model)){
- if(a.delay<=0)throw new Problem('delay','Задержка должна быть положительной',c.id)
- lines.push(...generate(c,no,pins));continue
- }
- if(pins[0]===pins[1])throw new Problem('short','Выводы '+c.id+' замкнуты',c.id)
- let name=model+no,body=''
- if(/^[VI]/.test(model)||model==='M'){
- name=(model==='M'?'V':model[0])+no
- if(name.startsWith('V'))branches.set(c.id,name.toLowerCase()+'#branch')
- if(model!=='M')sources.set(c.id,name)
- const ac=(e.source===c.id||(!e.source&&sources.size===1))&&model!=='M'?1:0
- body=model==='M'?'0':'DC '+(a.offset??v)+' AC '+ac
- if(model.endsWith('sin'))body+=' SIN('+[a.offset,v,a.frequency].join(' ')+')'
- if(model.endsWith('pulse')){
- const width=a.duty/100/a.frequency-a.edge
- if(width<=0||width+2*a.edge>=1/a.frequency)throw new Problem('parameter','Фронт слишком длинный',c.id)
- body+=' PULSE('+[a.offset,v,0,a.edge,a.edge,width,1/a.frequency].join(' ')+')'
- }
- }else if(model==='D'||model==='LED'){
- name='D'+no;body='model'+model
- definitions.add('.model '+body+' D(Is='+(model==='D'?'1e-14 N=1':'1e-20 N=2')+')')
- }else if(model==='Q'){
- body='npn1';definitions.add('.model npn1 NPN(Is=1e-14 Bf=100)')
- }else if(model==='S'){
- name='R'+no;body=a.closed?'0.001':'1e12'
- }else body=String(v)
- lines.push([name,...pins,body].join(' '))
- }
- const reached=new Set(['0',...digitalNodes])
- for(let count=-1;count!==reached.size;){
- count=reached.size
- for(const pins of groups)if(pins.some(n=>reached.has(n)))pins.forEach(n=>reached.add(n))
- }
- for(const c of p.components)if(pinPositions(c).some(pin=>!reached.has(net(pin.key))))throw new Problem('floating','Нет пути к земле у '+c.id,c.id)
- if(!p.probes.length)throw new Problem('probe','Выберите щуп A и нажмите на вывод схемы.')
- const channels=p.probes.map(q=>{
- const [id,pin]=q.at.split('.')
- const key=q.quantity==='A'?branches.get(id):net(q.at)
- if(key&&digitalNodes.has(key))return {id:q.id,key,ref:'0',unit:'лог.',sign:1}
- if(!key||q.quantity==='logic')throw new Problem('probe','Установите щуп тока на источник напряжения или датчик тока',id)
- return {id:q.id,key,ref:q.reference?net(q.reference):'0',unit:q.quantity==='A'?'А':'В',sign:q.quantity==='A'&&pin==='n'?-1:1}
- })
- lines.push(...definitions)
- const source=e.source?sources.get(e.source):[...sources.values()][0]
- if(hasLogic&&e.mode!=='tran')throw new Problem('mode','Для цифровых устройств выберите переходный процесс')
- if(!source&&!hasLogic)throw new Problem('source','Выберите независимый источник.')
- const max=Math.min(120000,Math.floor(1e6/(p.components.length+1)))
- if(e.mode==='op')lines.push('.op')
- else if(e.mode==='tran' && e.stop/e.step<=max)lines.push('.tran '+e.step+' '+e.stop+' 0 '+e.step+' uic')
- else if(e.mode==='dc'&&e.stop>e.start&&(e.stop-e.start)/e.step<=max)lines.push('.dc '+source+' '+e.start+' '+e.stop+' '+e.step)
- else if(e.mode==='ac'&&e.start>0&&e.stop>e.start&&Number.isInteger(e.step)&&Math.log10(e.stop/e.start)*e.step<=max)lines.push('.ac dec '+e.step+' '+e.start+' '+e.stop)
- else throw new Problem('mode','Проверьте диапазон и шаг. Лимит точек '+max)
- return {deck:lines.join('\n')+'\n.end\n',channels,mode:e.mode,hasLogic,labels}
+export function compile(p: Project) {
+  const nodes = networks(p)
+  const ground = p.components.filter((c) => c.model === 'G')
+  const hasLogic = p.components.some((c) => logic.includes(c.model)),
+    pure = p.components.every((c) => logic.includes(c.model) && !['ADC', 'DAC'].includes(c.model))
+  if (!ground.length && !pure)
+    throw new Problem('ground', 'Добавьте землю и соедините её с минусом источника.')
+  const names = new Map(ground.map((c) => [nodes.get(c.id + '.g')!, '0']))
+  const net = (key: string) => {
+    const root = nodes.get(key)!
+    if (!names.has(root)) names.set(root, 'n' + names.size)
+    return names.get(root)!
+  }
+  const lines = ['Polden SIM v1', '.options temp=27']
+  const e = p.experiments[0]
+  const digitalNodes = logicNets(p, net)
+  const labels: Record<string, string> = {}
+  for (const c of p.components)
+    for (const pin of pinPositions(c)) {
+      const n = net(pin.key)
+      if (digitalNodes.has(n)) labels[n] ??= pin.key
+    }
+  const connected = new Set(p.wires.flatMap((w) => [w.a, w.b]))
+  const groups: string[][] = []
+  const branches = new Map<string, string>()
+  const sources = new Map<string, string>()
+  const definitions = new Set<string>()
+  for (const [index, c] of p.components.entries()) {
+    if (c.model === 'G') continue
+    const pins = pinPositions(c).map((pin) => {
+      if (!connected.has(pin.key)) throw new Problem('unwired', 'Подключите вывод ' + pin.key, c.id)
+      return net(pin.key)
+    })
+    groups.push(pins)
+    const { model, params: a } = c,
+      v = a.value,
+      no = index + 1
+    if (logic.includes(model)) {
+      if (a.delay <= 0) throw new Problem('delay', 'Задержка должна быть положительной', c.id)
+      lines.push(...generate(c, no, pins))
+      continue
+    }
+    if (pins[0] === pins[1]) throw new Problem('short', 'Выводы ' + c.id + ' замкнуты', c.id)
+    let name = model + no,
+      body = ''
+    if (/^[VI]/.test(model) || model === 'M') {
+      name = (model === 'M' ? 'V' : model[0]) + no
+      if (name.startsWith('V')) branches.set(c.id, name.toLowerCase() + '#branch')
+      if (model !== 'M') sources.set(c.id, name)
+      const ac = (e.source === c.id || (!e.source && sources.size === 1)) && model !== 'M' ? 1 : 0
+      body = model === 'M' ? '0' : 'DC ' + (a.offset ?? v) + ' AC ' + ac
+      if (model.endsWith('sin')) body += ' SIN(' + [a.offset, v, a.frequency].join(' ') + ')'
+      if (model.endsWith('pulse')) {
+        const width = a.duty / 100 / a.frequency - a.edge
+        if (width <= 0 || width + 2 * a.edge >= 1 / a.frequency)
+          throw new Problem('parameter', 'Фронт слишком длинный', c.id)
+        body += ' PULSE(' + [a.offset, v, 0, a.edge, a.edge, width, 1 / a.frequency].join(' ') + ')'
+      }
+    } else if (model === 'D' || model === 'LED') {
+      name = 'D' + no
+      body = 'model' + model
+      definitions.add('.model ' + body + ' D(Is=' + (model === 'D' ? '1e-14 N=1' : '1e-20 N=2') + ')')
+    } else if (model === 'Q') {
+      body = 'npn1'
+      definitions.add('.model npn1 NPN(Is=1e-14 Bf=100)')
+    } else if (model === 'S') {
+      name = 'R' + no
+      body = a.closed ? '0.001' : '1e12'
+    } else body = String(v)
+    lines.push([name, ...pins, body].join(' '))
+  }
+  const reached = new Set(['0', ...digitalNodes])
+  for (let count = -1; count !== reached.size;) {
+    count = reached.size
+    for (const pins of groups) if (pins.some((n) => reached.has(n))) pins.forEach((n) => reached.add(n))
+  }
+  for (const c of p.components)
+    if (pinPositions(c).some((pin) => !reached.has(net(pin.key))))
+      throw new Problem('floating', 'Нет пути к земле у ' + c.id, c.id)
+  if (!p.probes.length) throw new Problem('probe', 'Выберите щуп A и нажмите на вывод схемы.')
+  const channels = p.probes.map((q) => {
+    const [id, pin] = q.at.split('.')
+    const key = q.quantity === 'A' ? branches.get(id) : net(q.at)
+    if (q.reference && (digitalNodes.has(net(q.reference)) || (key && digitalNodes.has(key))))
+      throw new Problem('probe', 'Оба вывода вольтметра должны быть аналоговыми', id)
+    if (key && digitalNodes.has(key)) return { id: q.id, key, ref: '0', unit: 'лог.', sign: 1 }
+    if (!key || q.quantity === 'logic')
+      throw new Problem('probe', 'Установите щуп тока на источник напряжения или датчик тока', id)
+    return {
+      id: q.id,
+      key,
+      ref: q.reference ? net(q.reference) : '0',
+      unit: q.quantity === 'A' ? 'А' : 'В',
+      sign: q.quantity === 'A' && pin === 'n' ? -1 : 1,
+    }
+  })
+  lines.push(...definitions)
+  const source = e.source ? sources.get(e.source) : [...sources.values()][0]
+  if (hasLogic && e.mode !== 'tran')
+    throw new Problem('mode', 'Для цифровых устройств выберите переходный процесс')
+  if (!source && !hasLogic) throw new Problem('source', 'Выберите независимый источник.')
+  const max = Math.min(
+    e.mode === 'tran' && !hasLogic ? 110000 : 90000,
+    Math.floor(1.5e6 / (p.components.length + 1)),
+  )
+  if (e.mode === 'tran') {
+    const cycles = p.components.reduce((sum, c) => sum + (c.params.frequency ?? 0) * e.stop, 0)
+    if (cycles > max / 8)
+      throw new Problem('limit', 'Слишком много периодов. Сократите интервал или уменьшите частоту.')
+  }
+  if (e.mode === 'op') lines.push('.op')
+  else if (e.mode === 'tran' && e.stop / e.step <= max)
+    lines.push('.tran ' + e.step + ' ' + e.stop + ' 0 ' + e.step + ' uic')
+  else if (e.mode === 'dc' && e.stop > e.start && (e.stop - e.start) / e.step <= max)
+    lines.push('.dc ' + source + ' ' + e.start + ' ' + e.stop + ' ' + e.step)
+  else if (
+    e.mode === 'ac' &&
+    e.start > 0 &&
+    e.stop > e.start &&
+    Number.isInteger(e.step) &&
+    Math.log10(e.stop / e.start) * e.step <= max
+  )
+    lines.push('.ac dec ' + e.step + ' ' + e.start + ' ' + e.stop)
+  else throw new Problem('mode', 'Проверьте диапазон и шаг. Лимит точек ' + max)
+  return { deck: lines.join('\n') + '\n.end\n', channels, mode: e.mode, hasLogic, labels }
 }
