@@ -17,3 +17,20 @@ export function number(text:string,unit:string){
  const match=/^([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)(.*)$/.exec(s)
  return match?Number(match[1])*(match[2]?prefix[match[2]]:1):NaN
 }
+Object.assign(catalog,{
+ L:{name:'Катушка',pins:['a','b'],defaults:{value:1e-3},unit:'Гн',symbol:'M-40 0H-24a8 10 0 0 1 16 0a8 10 0 0 1 16 0a8 10 0 0 1 16 0H40'},
+ I:{...catalog.V,name:'Источник тока',unit:'А',defaults:{value:.001},symbol:'M-40 0H-19M19 0H40 M0 -19A19 19 0 1 1 0 19A19 19 0 1 1 0 -19 M-12 0H12L4 -7M12 0L4 7'},
+ D:{name:'Диод',pins:['a','k'],defaults:{},unit:'',symbol:'M-40 0H40M-12 -14V14L12 0ZM12 -14V14'},
+ Q:{name:'Транзистор NPN',pins:['c','b','e'],defaults:{},unit:'',symbol:'M-40 -20H-22L0 0L22 0H40M-40 20H-4V-12M-4 12V-12M0 0L8 -6M0 0L8 6'},
+ S:{name:'Ключ',pins:['a','b'],defaults:{closed:0},unit:'',symbol:'M-40 0H-18L16 -16M18 0H40'},
+ M:{name:'Датчик тока',pins:['p','n'],defaults:{},unit:'',symbol:'M-40 0H-17A17 17 0 1 1 17 0H40M-17 0A17 17 0 1 0 17 0M-7 8L0 -9L7 8M-5 3H5'}
+})
+catalog.LED={...catalog.D,name:'Светодиод',symbol:catalog.D.symbol+'M14 -10l10 -10h-6M21 -4l10 -10h-6'}
+for(const key of ['V','I']){
+ const base=catalog[key]
+ catalog[key+'sin']={...base,name:'Синус · '+base.unit,defaults:{value:base.defaults.value,frequency:1000,offset:0}}
+ catalog[key+'pulse']={...base,name:'Импульсы · '+base.unit,defaults:{value:base.defaults.value,frequency:1000,offset:0,duty:50,edge:1e-6}}
+}
+export const params:Record<string,[string,string]>={
+ frequency:['Частота','Гц'],offset:['Смещение',''],duty:['Заполнение','%'],edge:['Фронт','с'],closed:['Замкнут (0/1)','']
+}

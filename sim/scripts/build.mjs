@@ -6,7 +6,7 @@ rmSync('dist',{recursive:true,force:true})
 cpSync('public','dist',{recursive:true})
 cpSync('.engine','dist',{recursive:true})
 const define={ENGINE:hash('.engine/ngspice.wasm'),MODELS:hash('src/catalog.ts')}
-for(const entry of ['project','app']){
+for(const entry of ['project','app','circuit','editor']){
  await build({entryPoints:['src/'+entry+'.ts'],bundle:true,format:'esm',outfile:'dist/'+entry+'.js',define})
 }
 const {schema}=await import('../dist/project.js')

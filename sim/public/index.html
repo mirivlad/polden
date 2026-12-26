@@ -7,6 +7,7 @@
 <button id="new">Новый проект</button><button id="open">Открыть файл…</button><button id="save">Скачать проект</button>
 <button id="drafts">Черновики…</button>
 <button id="offline">Сохранить для офлайн-работы</button>
+<button id="netlist">Скачать SPICE</button>
 </div></details><input type="file" id="file" accept=".psim,.json" hidden>
 <details id="examples"><summary>Примеры</summary><div><button id="divider">Делитель напряжения</button><button id="rc">Заряд конденсатора</button></div></details>
 <input id="title" maxlength="100" aria-label="Название проекта">
@@ -24,7 +25,7 @@
 </aside>
 <section id="board"><svg id="sheet" tabindex="0" aria-label="Рабочее поле"></svg><div id="hint"></div></section>
 <aside id="right"><h2>Свойства</h2><div id="properties"></div><hr><h2>Эксперимент</h2>
-<select id="mode" aria-label="Тип расчёта"><option value="op">Рабочая точка</option><option value="tran">Переходный процесс</option></select>
+<select id="mode" aria-label="Тип расчёта"><option value="op">Рабочая точка</option><option value="tran">Переходный процесс</option><option value="dc">Развёртка DC</option><option value="ac">Частотный AC</option></select>
 <div id="settings"></div></aside>
 <section id="instruments"><div id="readout"><h2>Измерения</h2><div id="values"></div></div><div id="plot"><canvas aria-label="График измерений"></canvas></div></section>
 </main>

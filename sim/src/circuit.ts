@@ -32,22 +32,66 @@ export function compile(p:Project){
  if(!names.has(root))names.set(root,'n'+names.size)
  return names.get(root)!
  }
- const lines=['Polden SIM v1']
+ const lines=['Polden SIM v1','.options temp=27']
  const e=p.experiments[0]
+ const connected=new Set(p.wires.flatMap(w=>[w.a,w.b]))
+ const groups:string[][]=[]
+ const branches=new Map<string,string>()
+ const sources=new Map<string,string>()
+ const definitions=new Set<string>()
  for(const [index,c] of p.components.entries()){
  if(c.model==='G')continue
  const pins=pinPositions(c).map(pin=>{
- if(!p.wires.some(w=>w.a===pin.key||w.b===pin.key))throw new Problem('unwired','Подключите вывод '+pin.key,c.id)
+ if(!connected.has(pin.key))throw new Problem('unwired','Подключите вывод '+pin.key,c.id)
  return net(pin.key)
  })
+ groups.push(pins)
+ const {model,params:a}=c,v=a.value,no=index+1
  if(pins[0]===pins[1])throw new Problem('short','Выводы '+c.id+' замкнуты',c.id)
- const v=c.params.value
- lines.push([c.model+(index+1),...pins,v].join(' '))
+ let name=model+no,body=''
+ if(/^[VI]/.test(model)||model==='M'){
+ name=(model==='M'?'V':model[0])+no
+ if(name.startsWith('V'))branches.set(c.id,name.toLowerCase()+'#branch')
+ if(model!=='M')sources.set(c.id,name)
+ const ac=(e.source===c.id||(!e.source&&sources.size===1))&&model!=='M'?1:0
+ body=model==='M'?'0':'DC '+(a.offset??v)+' AC '+ac
+ if(model.endsWith('sin'))body+=' SIN('+[a.offset,v,a.frequency].join(' ')+')'
+ if(model.endsWith('pulse')){
+ const width=a.duty/100/a.frequency-a.edge
+ if(width<=0||width+2*a.edge>=1/a.frequency)throw new Problem('parameter','Фронт слишком длинный',c.id)
+ body+=' PULSE('+[a.offset,v,0,a.edge,a.edge,width,1/a.frequency].join(' ')+')'
  }
+ }else if(model==='D'||model==='LED'){
+ name='D'+no;body='model'+model
+ definitions.add('.model '+body+' D(Is='+(model==='D'?'1e-14 N=1':'1e-20 N=2')+')')
+ }else if(model==='Q'){
+ body='npn1';definitions.add('.model npn1 NPN(Is=1e-14 Bf=100)')
+ }else if(model==='S'){
+ name='R'+no;body=a.closed?'0.001':'1e12'
+ }else body=String(v)
+ lines.push([name,...pins,body].join(' '))
+ }
+ const reached=new Set(['0'])
+ for(let count=-1;count!==reached.size;){
+ count=reached.size
+ for(const pins of groups)if(pins.some(n=>reached.has(n)))pins.forEach(n=>reached.add(n))
+ }
+ for(const c of p.components)if(pinPositions(c).some(pin=>!reached.has(net(pin.key))))throw new Problem('floating','Нет пути к земле у '+c.id,c.id)
  if(!p.probes.length)throw new Problem('probe','Выберите щуп A и нажмите на вывод схемы.')
- const channels=p.probes.map(q=>({id:q.id,key:net(q.at)}))
+ const channels=p.probes.map(q=>{
+ const [id,pin]=q.at.split('.')
+ const key=q.quantity==='A'?branches.get(id):net(q.at)
+ if(!key||q.quantity==='logic')throw new Problem('probe','Установите щуп тока на источник напряжения или датчик тока',id)
+ return {id:q.id,key,ref:q.reference?net(q.reference):'0',unit:q.quantity==='A'?'А':'В',sign:q.quantity==='A'&&pin==='n'?-1:1}
+ })
+ lines.push(...definitions)
+ const source=e.source?sources.get(e.source):[...sources.values()][0]
+ if(!source)throw new Problem('source','Выберите независимый источник.')
+ const max=Math.min(120000,Math.floor(1e6/(p.components.length+1)))
  if(e.mode==='op')lines.push('.op')
- else if(e.mode==='tran' && e.stop/e.step<=20000)lines.push('.tran '+e.step+' '+e.stop+' 0 '+e.step+' uic')
- else throw new Problem('mode','Недоступный режим или слишком много точек')
- return {deck:lines.join('\n')+'\n.end\n',channels}
+ else if(e.mode==='tran' && e.stop/e.step<=max)lines.push('.tran '+e.step+' '+e.stop+' 0 '+e.step+' uic')
+ else if(e.mode==='dc'&&e.stop>e.start&&(e.stop-e.start)/e.step<=max)lines.push('.dc '+source+' '+e.start+' '+e.stop+' '+e.step)
+ else if(e.mode==='ac'&&e.start>0&&e.stop>e.start&&Number.isInteger(e.step)&&Math.log10(e.stop/e.start)*e.step<=max)lines.push('.ac dec '+e.step+' '+e.start+' '+e.stop)
+ else throw new Problem('mode','Проверьте диапазон и шаг. Лимит точек '+max)
+ return {deck:lines.join('\n')+'\n.end\n',channels,mode:e.mode}
 }

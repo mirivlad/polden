@@ -1,7 +1,7 @@
 import {terminals,split,connect,remove,duplicate,translate} from './editor'
 import {checkpoint,detach,drafts} from './drafts'
 let group=new Set<string>()
-import {catalog,display,number} from './catalog'
+import {catalog,display,number,params} from './catalog'
 import {blank,build,check,open,serialize,next,pinPositions,Problem,maxBytes,type Project,type Point} from './project'
 import {example,compile} from './circuit'
 const el=(id:string)=>document.getElementById(id)!
@@ -10,7 +10,7 @@ const sheet=document.querySelector<SVGSVGElement>('#sheet')!
 let project=example(),tool='select',selected='',start='',revision=0,dirty=false
 let past:Project[]=[],future:Project[]=[]
 let worker:Worker|undefined
-let result:{x:number[],lines:{id:string,values:number[]}[]}|undefined
+let result:{x:Float64Array,lines:{id:string,unit:string,values:Float64Array}[]}|undefined
 const colors:Record<string,string>={A:'#008981',B:'#c4670b'}
 const snap=(n:number)=>Math.round(n/20)*20
 function status(message:string,error=false){
@@ -59,7 +59,7 @@ function save(){
 function run(){
  if(worker){stop();status('Расчёт остановлен');return}
  try{
- const {deck,channels}=compile(project)
+ const spec=compile(project)
  if(JSON.stringify(project.models)!==JSON.stringify(build)&&!confirm('Версии движка или моделей отличаются. Повторить расчёт с текущей сборкой?'))return
  const job=worker=new Worker('worker.js')
  el('run').textContent='■ Стоп'
@@ -70,13 +70,12 @@ function run(){
  if(job!==worker||data.runId!==revision)return
  clearTimeout(timer);stop()
  if(data.error)return fail(new Error(data.error))
- const vectors=data.vectors
- const x=vectors.time??[0]
- result={x,lines:channels.map(({id,key})=>({id,values:key==='0'?x.map(()=>0):vectors[key]}))}
+ const {x,lines}=data
+ result={x,lines}
  status('Готово · '+x.length+' отсч.')
  draw()
  }
- job.postMessage({deck,runId:revision})
+ job.postMessage({...spec,runId:revision})
  }catch(err){fail(err)}
 }
 function draw(){
@@ -88,6 +87,9 @@ function draw(){
  if(!result){ctx.fillText('Нажмите «Пуск», чтобы получить измерения',25,38)
  values.textContent=project.probes.map(q=>q.id+' · '+q.at).join('     ')||'Щупы не установлены';return}
  const {x,lines}=result
+ const mode=project.experiments[0].mode
+ const position=(v:number)=>mode==='ac'?Math.log10(v):v
+ const left=position(x[0]),span=position(x.at(-1)!)-left||1
  let lo=0,hi=0.001
  for(const l of lines)for(const y of l.values){lo=Math.min(lo,y);hi=Math.max(hi,y)}
  const px=(i:number)=>55+i*(w-90),py=(y:number)=>18+(hi-y)/(hi-lo)*(h-48)
@@ -95,7 +97,7 @@ function draw(){
  for(let i=0;i<=10;i++){
  const a=i/10
  ctx.beginPath();ctx.moveTo(px(a),18);ctx.lineTo(px(a),h-30);ctx.stroke()
- if(i%2===0&&x.length>1)ctx.fillText(display(a*x.at(-1)!,'с'),px(a)-12,h-9)
+ if(i%2===0&&x.length>1)ctx.fillText(display(+((mode==='ac'?10**(left+a*span):left+a*span).toPrecision(3)),mode==='ac'?'Гц':mode==='tran'?'с':'В'),px(a)-12,h-9)
  if(i%2===0){
  const y=lo+a*(hi-lo)
  ctx.beginPath();ctx.moveTo(55,py(y));ctx.lineTo(w-35,py(y));ctx.stroke()
@@ -105,10 +107,10 @@ function draw(){
  for(const l of lines){
  const div=document.createElement('div');div.className=l.id
  div.textContent=l.id+' · '+project.probes.find(p=>p.id===l.id)?.at
- const strong=document.createElement('strong');strong.textContent=display(l.values.at(-1)!,'В');div.append(strong);values.append(div)
+ const strong=document.createElement('strong');strong.textContent=display(l.values.at(-1)!,l.unit);div.append(strong);values.append(div)
  ctx.strokeStyle=l.id==='A'?'#43e4c4':'#ffb35a';ctx.lineWidth=2;ctx.setLineDash(l.id==='A'?[]:[7,4])
  ctx.beginPath();ctx.moveTo(px(0),py(l.values[0]))
- x.forEach((v,i)=>ctx.lineTo(px(v/(x.at(-1)||1)),py(l.values[i])))
+ x.forEach((v,i)=>ctx.lineTo(px((position(v)-left)/span),py(l.values[i])))
  ctx.lineTo(px(1),py(l.values.at(-1)!));ctx.stroke()
  }
 }
@@ -127,7 +129,7 @@ function paint(source=project){
  return `<g data-id="${c.id}" class="component ${ids().has(c.id)?'selected':''}" transform="translate(${c.x} ${c.y})">
  <g transform="rotate(${90*c.turn})"><rect x="-40" y="-22" width="80" height="44" rx="5" fill="${ids().has(c.id)?'#d3eeea':'transparent'}"/>
  <path d="${part.symbol}" stroke="currentColor" fill="none" stroke-width="2.6"/></g>
- ${c.model==='G'?'':`<g text-anchor="${vertical?'start':'middle'}"><text class="name" x="${tx}" y="${vertical?-5:-23}">${c.id}</text><text x="${tx}" y="${vertical?16:31}">${display(c.params.value,part.unit)}</text></g>`}</g>`
+ ${c.model==='G'?'':`<g text-anchor="${vertical?'start':'middle'}"><text class="name" x="${tx}" y="${vertical?-5:-23}">${c.id}</text><text x="${tx}" y="${vertical?16:31}">${c.params.value!=null?display(c.params.value,part.unit):c.model==="S"?(c.params.closed?"Вкл":"Выкл"):""}</text></g>`}</g>`
  }).join('')
  sheet.innerHTML=`<defs><pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#c1d3df"/></pattern></defs><rect x="-20000" y="-20000" width="40000" height="40000" fill="url(#grid)"/>`+
  wires.map(w=>{
@@ -158,11 +160,26 @@ function render(){
  const c=project.components.find(x=>x.id===selected)
  field('rotate').disabled=!c;field('delete').disabled=!selected;field('copy').disabled=!c
  el('properties').textContent=c?c.id+' · '+catalog[c.model].name:'Выберите элемент на схеме, чтобы изменить его параметры.'
- if(c&&'value' in c.params)prop('Номинал',c.params.value,catalog[c.model].unit,(p,n)=>p.components.find(x=>x.id===c.id)!.params.value=n)
+ if(c)for(const key of Object.keys(c.params)){
+ const [name,unit]=params[key]??['Номинал',catalog[c.model].unit]
+ prop(name,c.params[key],key==='offset'?catalog[c.model].unit:unit,(p,n)=>p.components.find(x=>x.id===c.id)!.params[key]=n)
+ }
  el('settings').replaceChildren()
- if(field('mode').value==='tran'){
- prop('Длительность',project.experiments[0].stop,'с',(p,n)=>p.experiments[0].stop=n,'settings')
- prop('Шаг',project.experiments[0].step,'с',(p,n)=>p.experiments[0].step=n,'settings')
+ const exp=project.experiments[0]
+ if(exp.mode!=='op'){
+ const ac=exp.mode==='ac',tran=exp.mode==='tran'
+ const sources=project.components.filter(c=>/^[VI]/.test(c.model))
+ const unit=tran?'с':ac?'Гц':catalog[sources.find(c=>c.id===exp.source)?.model??sources[0]?.model]?.unit??'В'
+ if(!tran){
+ const label=document.createElement('label'),list=document.createElement('select')
+ label.textContent='Источник'
+ for(const src of sources)list.add(new Option(src.id,src.id,false,exp.source===src.id))
+ list.onchange=()=>edit(p=>p.experiments[0].source=list.value)
+ label.append(list);el('settings').append(label)
+ prop('Начало',exp.start,unit,(p,n)=>p.experiments[0].start=n,'settings')
+ }
+ prop(tran?'Длительность':'Конец',exp.stop,unit,(p,n)=>p.experiments[0].stop=n,'settings')
+ prop(ac?'Точек на декаду':'Шаг',exp.step,ac?'':unit,(p,n)=>p.experiments[0].step=n,'settings')
  }
  el('hint').textContent=start?'Выберите второй вывод · Esc — отмена':tool.startsWith('add:')?'Щёлкните на листе для установки':tool==='select'?'Нажмите на вывод, чтобы начать провод':'Выберите вывод на схеме'
  paint();draw()
@@ -331,7 +348,12 @@ el('delete').onclick=()=>edit(p=>{remove(p,ids());group.clear();selected=''})
 el('undo').onclick=()=>{if(past.length){future.push(project);change(past.pop()!)}}
 el('redo').onclick=()=>{if(future.length){past.push(project);change(future.pop()!)}}
 for(const [key,factor] of [['plus',1.25],['minus',0.8],['fit',0]] as const)el(key).onclick=()=>{if(!factor)project.view={x:0,y:0,zoom:1};project.view.zoom=factor?Math.min(4,Math.max(.25,project.view.zoom*factor)):1;paint()}
-el('mode').onchange=()=>edit(p=>p.experiments[0].mode=field('mode').value as Project['experiments'][0]['mode'])
+el('mode').onchange=()=>edit(p=>{
+ const mode=field('mode').value as Project['experiments'][0]['mode']
+ const [start,stop,step]=mode==='dc'?[0,5,.05]:mode==='ac'?[1,100000,40]:[0,.005,1e-6]
+ p.experiments[0]={mode,start,stop,step,source:null}
+})
+el('netlist').onclick=()=>{try{download(compile(project).deck,project.title+'.cir')}catch(err){fail(err)}}
 el('title').onchange=()=>edit(p=>p.title=field('title').value)
 el('run').onclick=run;el('download').onclick=el('save').onclick=save
 el('new').onclick=()=>replace(blank());el('rc').onclick=()=>replace(example());el('divider').onclick=()=>replace(example(false))

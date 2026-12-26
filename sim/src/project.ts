@@ -40,6 +40,7 @@ export function check(data:unknown):Project {
  for(const c of p.components){
  if(!Object.hasOwn(catalog,c.model))throw new Problem('model','Неизвестная модель '+c.model,c.id)
  const part=catalog[c.model]
+ const a=c.params; if(a.frequency<=0||a.edge<=0||a.duty<=0||a.duty>=100||(a.closed!==undefined&&![0,1].includes(a.closed)))throw new Problem("parameter","Недопустимый параметр "+c.id,c.id)
  if(Object.keys(part.defaults).sort().join()!==Object.keys(c.params).sort().join() || (['R','L','C'].includes(c.model)&&c.params.value<=0))throw new Problem('parameter','Проверьте параметры '+c.id,c.id)
  for(const pin of part.pins)pins.add(c.id+'.'+pin)
  }
