@@ -222,3 +222,19 @@ field('file').onchange=async()=>{
 document.addEventListener('click',e=>document.querySelectorAll('details').forEach(d=>{if(!d.querySelector('summary')!.contains(e.target as Node))d.open=false}))
 new ResizeObserver(()=>{paint();draw()}).observe(el('board'))
 render();run()
+el('offline').onclick=async()=>{
+ try{
+ if(!navigator.serviceWorker)throw Error('Для офлайн-работы откройте СИМ на localhost или по HTTPS')
+ status('Сохраняем приложение на устройстве…')
+ const registration=await navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'})
+ const pending=registration.installing
+ if(pending)await new Promise<void>((resolve,reject)=>{
+ pending.onstatechange=()=>{
+ if(['installed','activated'].includes(pending.state))resolve()
+ if(pending.state==='redundant')reject(Error('Не удалось сохранить приложение'))
+ }
+ })
+ await navigator.serviceWorker.ready
+ status(registration.waiting?'Обновление готово. Закройте вкладки СИМ для установки.':'Офлайн-копия готова')
+ }catch(err){fail(err)}
+}

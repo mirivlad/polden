@@ -1,0 +1,43 @@
+name: Polden SIM
+on:
+  push:
+    branches: [main, "codex/sim-*"]
+    paths: ['sim/**', '.github/workflows/sim.yml']
+  pull_request:
+    paths: ['sim/**', '.github/workflows/sim.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  lab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: sim
+    env:
+      SIM_URL: http://127.0.0.1:18744
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/cache@v4
+        id: engine
+        with:
+          path: sim/.engine
+          key: sim-linux-46-${{ hashFiles('sim/scripts/engine.sh', 'sim/experiments/ngspice/build.sh') }}
+      - if: steps.engine.outputs.cache-hit != 'true'
+        run: bash scripts/engine.sh
+      - run: |
+          npm ci
+          npm test
+          docker build -t sim:test .
+          docker run -d -p 127.0.0.1:18744:8080 sim:test
+          curl --retry 10 --retry-all-errors -fsS "$SIM_URL/healthz"
+          npx playwright install --with-deps chromium firefox
+          node tests/scenario.mjs
+          node tests/offline.mjs
+          node tests/update.mjs
