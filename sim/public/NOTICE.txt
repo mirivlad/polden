@@ -1,8 +1,14 @@
-Полдень-СИМ. GPL-3.0-or-later. Исходники и сборка в https://github.com/mirivlad/polden/tree/main/sim
+Полдень-СИМ. GPL-3.0-or-later. Текст лицензии в LICENSE.txt.
+Репозиторий https://github.com/mirivlad/polden, каталог sim/.
+Инструкции по сборке и повторному связыванию в docs/BUILD.md исходного комплекта.
+
 ngspice 46 — NGSPICE-AUTHORS.txt, NGSPICE-COPYING.txt.
-Для воспроизведения см. sim/experiments/ngspice/build.sh и sim/scripts/engine.sh.
+Sparse — SPARSE-LICENSE.txt. Kenneth S. Kundert and the University of California.
+Встроенные модули XSPICE — analog.cm, digital.cm.
+Emscripten 5.0.7 — EMSCRIPTEN-LICENSE.txt.
+Zod — ZOD-LICENSE.txt.
+
 EasyEDA eext-simulation-with-ngspice commit 98802fafdd257a37061a84c67bb4fb80cb71c2ee
 https://github.com/easyeda/eext-simulation-with-ngspice
 Integration — Wrapper-LICENSE.txt. sharedspice-wrapper (C) 2026 EasyEDA & JLC Technology Group, GPL-3.0-or-later.
-Изменения сборки для Linux, лимитов памяти и HEAPU8 перечислены в build.sh.
-Zod — ZOD-LICENSE.txt.
+Изменения сборки для Linux, выбора модулей, лимитов памяти и HEAPU8 в experiments/ngspice/build.sh.

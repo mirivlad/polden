@@ -32,6 +32,8 @@ jobs:
       - if: steps.engine.outputs.cache-hit != 'true'
         run: bash scripts/engine.sh
       - run: |
+          node scripts/check-engine.cjs
+          test -s .engine/EMSCRIPTEN-LICENSE.txt
           npm ci
           npm test
           docker build -t sim:test .
