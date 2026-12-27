@@ -41,7 +41,7 @@ services:
 
 ```sh
 set -e
-for test in scenario editor access analog mixed scope cancel long failure offline update
+for test in scenario editor resources access analog mixed scope cancel long failure offline update
 do
   node "tests/$test.mjs"
 done

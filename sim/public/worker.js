@@ -36,7 +36,7 @@ onmessage = async ({ data: { protocol, type, runId, revision, snapshot, experime
     postMessage({ protocol, runId, revision, type, ...payload }, transfer)
   try {
     if (protocol !== 1 || type !== 'run' || experiment !== 0) throw Error('Неизвестная версия протокола')
-    const { deck, channels, mode, hasLogic, labels } = SimModel.compile(SimModel.check(snapshot))
+    const { deck, channels, mode, hasLogic, labels } = SimModel.compile(await SimModel.verified(snapshot))
     const limit = Math.min(120000, limits.points)
     const module = await createNgspiceModule()
     if (hasLogic) {

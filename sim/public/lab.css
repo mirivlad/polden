@@ -466,3 +466,64 @@ main:has(#instruments[hidden]) {
   text-align: left;
   overflow-wrap: anywhere;
 }
+#assets {
+  width: min(700px, 95vw);
+}
+#assets section > div {
+  padding: 14px 0;
+}
+#assets strong,
+#assets small {
+  display: block;
+}
+#assets small {
+  margin-top: 4px;
+  color: #546d82;
+}
+#attach {
+  border-top: 1px solid var(--line);
+}
+#attach .metadata {
+  display: grid;
+  grid-template-columns: 1fr 2fr 2fr;
+  gap: 12px;
+}
+#attach input::file-selector-button {
+  font: inherit;
+  color: var(--blue);
+  border: 0;
+  background: #e8f0f7;
+  border-radius: 4px;
+  padding: 6px 12px;
+  margin-right: 12px;
+  cursor: pointer;
+}
+#file-help {
+  font-size: 13px;
+  margin: 0;
+}
+.model-example {
+  font-size: 13px;
+  margin: 6px 0;
+}
+.model-example code {
+  color: var(--blue);
+  user-select: all;
+}
+#attach-submit,
+#attach-submit:hover {
+  background: var(--teal);
+  color: white;
+}
+#file-message {
+  display: block;
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+  color: var(--teal);
+}
+#file-message.error {
+  color: #b33622;
+}
+#properties select {
+  margin-top: 5px;
+}

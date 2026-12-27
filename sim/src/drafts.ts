@@ -1,5 +1,5 @@
 import { check, serialize, type Project } from './project'
-const prefix = 'polden-sim:1:'
+const prefix = 'polden-sim:2:'
 let key = ''
 export function detach() {
   key = ''
@@ -11,7 +11,7 @@ export function checkpoint(project: Project) {
 }
 export function drafts() {
   return Object.keys(localStorage)
-    .filter((k) => k.startsWith(prefix))
+    .filter((k) => k.startsWith(prefix) || k.startsWith('polden-sim:1:'))
     .map((key) => {
       try {
         const { text, time } = JSON.parse(localStorage.getItem(key)!)

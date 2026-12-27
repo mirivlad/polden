@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { resource, resourceLimit, readModel, decode, digest, model } from './resources'
 import { catalog } from './catalog'
 declare const ENGINE: string, MODELS: string
 export const build = { engine: 'ngspice-46', sha256: ENGINE, library: 'polden-1', modelsSha256: MODELS }
@@ -44,7 +45,14 @@ export const format = z.strictObject({
   view: z.strictObject({ ...point, zoom: z.number().min(0.25).max(4) }),
 })
 export const schema = z.toJSONSchema(format)
-export type Project = z.infer<typeof format>
+const formatV2 = format.extend({
+  schemaVersion: z.literal(2),
+  components: z.array(component.extend({ modelResource: id.optional() })).max(500),
+  resources: z.array(resource).max(64),
+})
+export const schemaV2 = z.toJSONSchema(formatV2)
+export const modelSchema = z.toJSONSchema(model)
+export type Project = z.infer<typeof formatV2>
 export type Component = Project['components'][number]
 export type Point = { x: number; y: number }
 export class Problem extends Error {
@@ -58,7 +66,8 @@ export class Problem extends Error {
 }
 export function blank(title = 'Без названия'): Project {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
+    resources: [],
     title,
     models: { ...build },
     components: [],
@@ -71,12 +80,49 @@ export function blank(title = 'Без названия'): Project {
   }
 }
 export function check(data: unknown): Project {
-  if (!data || typeof data !== 'object' || !('schemaVersion' in data) || data.schemaVersion !== 1)
+  if (
+    !data ||
+    typeof data !== 'object' ||
+    !('schemaVersion' in data) ||
+    (data.schemaVersion !== 1 && data.schemaVersion !== 2)
+  )
     throw new Problem('version', 'Версия проекта не поддерживается. Исходный файл сохранён без изменений.')
-  const parsed = format.safeParse(data)
-  if (!parsed.success)
-    throw new Problem('format', 'Некорректное поле ' + parsed.error.issues[0].path.join('.'))
-  const p = parsed.data
+  const parsed = data.schemaVersion === 1 ? format.safeParse(data) : formatV2.safeParse(data)
+  if (!parsed.success) {
+    const path = parsed.error.issues[0].path
+    if (path[0] === 'resources' && data.schemaVersion === 2) {
+      // A broken manifest can still identify the component that needs this file.
+      const fields = z
+        .object({
+          components: z.array(z.object({ id, modelResource: id.optional() })).max(500),
+          resources: z.array(z.object({ id, name: z.string().max(120) })).max(64),
+        })
+        .safeParse(data)
+      if (fields.success && typeof path[1] === 'number') {
+        const r = fields.data.resources[path[1]]
+        const owner = fields.data.components.find((c) => c.modelResource === r.id)
+        throw new Problem('resource', (owner ? owner.id + ' — ' : '') + 'проверьте вложение «' + r.name + '»')
+      }
+    }
+    throw new Problem('format', 'Некорректное поле ' + path.join('.'))
+  }
+  const p: Project =
+    parsed.data.schemaVersion === 1 ? { ...parsed.data, schemaVersion: 2, resources: [] } : parsed.data
+  const files = new Set<string>()
+  const hashes = new Set<string>()
+  let total = 0
+  for (const r of p.resources) {
+    total += r.size
+    if (total > resourceLimit) throw new Problem('size', 'Вложения занимают больше 1 МиБ')
+    if (files.has(r.id) || hashes.has(r.sha256))
+      throw new Problem('duplicate', 'Повторяется вложение «' + r.name + '»')
+    if (!r.name.toLowerCase().endsWith(r.type === 'model' ? '.json' : '.bin'))
+      throw new Problem('resource', 'Неверное расширение файла «' + r.name + '»')
+    files.add(r.id)
+    hashes.add(r.sha256)
+  }
+  const types = new Map<string, string>()
+  for (const r of p.resources) if (r.type === 'model') types.set(r.id, readModel(r).type)
   const ids = new Set<string>(),
     pins = new Set<string>()
   for (const obj of [...p.components, ...p.junctions, ...p.wires, ...p.labels, ...p.probes]) {
@@ -85,6 +131,13 @@ export function check(data: unknown): Project {
   }
   for (const c of p.components) {
     if (!Object.hasOwn(catalog, c.model)) throw new Problem('model', 'Неизвестная модель ' + c.model, c.id)
+    if (c.modelResource) {
+      const expected = c.model === 'Q' ? 'NPN' : ['D', 'LED'].includes(c.model) ? 'D' : null
+      if (!files.has(c.modelResource))
+        throw new Problem('resource', c.id + ' — нет модели ' + c.modelResource, c.id)
+      if (types.get(c.modelResource) !== expected)
+        throw new Problem('resource', c.id + ' — несовместимая модель ' + c.modelResource, c.id)
+    }
     const part = catalog[c.model]
     const a = c.params
     if (
@@ -131,7 +184,20 @@ export function check(data: unknown): Project {
   return p
 }
 export const maxBytes = 2 * 1024 * 1024
-export function open(bytes: ArrayBuffer) {
+// Verify untrusted files and Worker snapshots. Ordinary edits reuse already checked bytes.
+export async function verified(data: unknown) {
+  const p = check(data)
+  for (const r of p.resources) {
+    const owner = p.components.find((c) => c.modelResource === r.id)
+    if ((await digest(decode(r))) !== r.sha256)
+      throw new Problem(
+        'resource',
+        (owner ? owner.id + ' — ' : '') + 'не совпадает SHA-256 файла «' + r.name + '»',
+      )
+  }
+  return p
+}
+export async function open(bytes: ArrayBuffer) {
   if (bytes.byteLength > maxBytes) throw new Problem('size', 'Проект больше 2 МиБ')
   let data
   try {
@@ -139,10 +205,14 @@ export function open(bytes: ArrayBuffer) {
   } catch {
     throw new Problem('json', 'Ожидается файл проекта JSON в UTF-8')
   }
-  return check(data)
+  return verified(data)
 }
 export function serialize(project: Project) {
-  const text = JSON.stringify(check(project))
+  return serializeChecked(check(project))
+}
+export function serializeChecked({ resources, ...p }: Project) {
+  // Keep plain circuits readable by 1.0, including after undoing the first attachment.
+  const text = JSON.stringify(resources.length ? { ...p, resources } : { ...p, schemaVersion: 1 })
   if (new TextEncoder().encode(text).length > maxBytes) throw new Problem('size', 'Проект больше 2 МиБ')
   return text
 }

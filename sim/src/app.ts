@@ -1,3 +1,4 @@
+import { initFiles, modelPicker } from './files'
 import { simulate } from './run'
 import { initScope, scope } from './scope'
 import type { Data } from './measure'
@@ -10,6 +11,7 @@ import {
   check,
   open,
   serialize,
+  serializeChecked,
   next,
   pinPositions,
   Problem,
@@ -108,12 +110,17 @@ function change(p: Project, record = true) {
     }
   render()
 }
+// Resources are immutable. Avoid copying binary strings on every move and undo step.
+function cloneProject() {
+  const { resources, ...circuit } = project
+  return { ...structuredClone(circuit), resources: [...resources] }
+}
 function edit(action: (p: Project) => void) {
   try {
-    const copy = structuredClone(project)
+    const copy = cloneProject()
     action(copy)
     const p = check(copy)
-    if (JSON.stringify(p) === JSON.stringify(project)) return
+    if (serializeChecked(p) === serializeChecked(project)) return
     past.push(project)
     if (past.length > 64) past.shift()
     future = []
@@ -135,7 +142,7 @@ function replace(p: Project) {
   dirty = false
   status('Проект открыт')
 }
-function download(text: string, name: string) {
+function download(text: BlobPart, name: string) {
   const url = URL.createObjectURL(new Blob([text]))
   const a = document.createElement('a')
   a.href = url
@@ -188,6 +195,7 @@ function draw() {
   scope(result, project, highlight)
 }
 initScope(draw, download)
+initFiles(() => project, edit, download)
 function highlight(pin: string) {
   highlighted = highlighted === pin ? '' : pin
   paint()
@@ -275,7 +283,8 @@ function prop(
 function render() {
   field('title').value = project.title
   field('mode').value = project.experiments[0].mode
-  el('rev').textContent = 'Ред. ' + revision
+  el('rev').textContent = (project.resources.length ? '.psim v2 · ' : '') + 'Ред. ' + revision
+  el('files').textContent = 'Файлы проекта…' + (project.resources.length ? ' (' + project.resources.length + ')' : '')
   for (const key of ['select', 'wire', 'A', 'B']) el(key).classList.toggle('active', tool === key)
   el('parts')
     .querySelectorAll('button')
@@ -299,6 +308,7 @@ function render() {
       })
     el('properties').append(b)
   }
+  if (c && ['Q', 'D', 'LED'].includes(c.model)) el('properties').append(modelPicker(project, c, edit))
   if (c?.model === 'FF') el('properties').append(' · начальный выход Q = 0')
   if (c)
     for (const key of Object.keys(c.params)) {
@@ -490,7 +500,7 @@ sheet.onpointermove = (e) => {
     }
     paint()
   } else if (g.kind === 'move') {
-    const copy = structuredClone(project)
+    const copy = cloneProject()
     translate(copy, ids(), at.x - g.at.x, at.y - g.at.y)
     paint(copy)
   } else {
@@ -674,10 +684,16 @@ el('drafts').onclick = () => {
         const b = document.createElement('button')
         b.textContent = name
         b.disabled = name === 'Открыть' && !d.project
-        b.onclick = () => {
+        b.onclick = async () => {
           if (name === 'Открыть') {
-            dialog.close()
-            replace(d.project!)
+            try {
+              const restored = await open(new TextEncoder().encode(d.text).buffer)
+              if (!dialog.open || !row.isConnected) return
+              dialog.close()
+              replace(restored)
+            } catch (err) {
+              label.textContent = (err as Error).message
+            }
           }
           if (name === 'Скачать') download(d.text, 'draft.psim')
           if (name === 'Удалить' && confirm('Удалить этот черновик?')) {
@@ -809,11 +825,11 @@ field('file').onchange = async () => {
   if (!file) return
   try {
     if (file.size > maxBytes) throw new Error('Файл больше 2 МиБ')
-    const bytes = await file.arrayBuffer()
+    const loaded = await open(await file.arrayBuffer())
     if (request !== fileRequest || revision !== initial) return
-    replace(open(bytes))
+    replace(loaded)
   } catch (err) {
-    status((err as Error).message, true)
+    if (request === fileRequest && revision === initial) status((err as Error).message, true)
   }
 }
 document.addEventListener('click', (e) =>

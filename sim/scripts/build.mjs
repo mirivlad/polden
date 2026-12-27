@@ -9,7 +9,7 @@ const define = {
   ENGINE: hash('.engine/ngspice.wasm'),
   MODELS: JSON.stringify(
     createHash('sha256')
-      .update(['catalog', 'mixed', 'circuit'].map((key) => hash('src/' + key + '.ts')).join())
+      .update(['catalog', 'mixed', 'circuit', 'resources'].map((key) => hash('src/' + key + '.ts')).join())
       .digest('hex'),
   ),
 }
@@ -29,7 +29,7 @@ await build({
   outdir: 'dist',
   define,
 })
-const { schema, serialize } = await import('../dist/project.js')
+const { schema, schemaV2, modelSchema, serialize } = await import('../dist/project.js')
 const { example, mixedExample } = await import('../dist/circuit.js')
 for (const [name, project] of Object.entries({
   divider: example(false),
@@ -40,6 +40,8 @@ for (const [name, project] of Object.entries({
   writeFileSync('dist/' + name + '.psim', serialize(project))
 }
 writeFileSync('dist/project-v1.schema.json', JSON.stringify(schema, null, 2))
+writeFileSync('dist/project-v2.schema.json', JSON.stringify(schemaV2, null, 2))
+writeFileSync('dist/model-v1.schema.json', JSON.stringify(modelSchema, null, 2))
 cpSync('node_modules/zod/LICENSE', 'dist/ZOD-LICENSE.txt')
 const files = readdirSync('dist').sort()
 const version = JSON.parse(readFileSync('package.json')).version

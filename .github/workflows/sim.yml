@@ -51,6 +51,7 @@ jobs:
           npx playwright install --with-deps chromium firefox
           node tests/scenario.mjs
           node tests/editor.mjs
+          node tests/resources.mjs
           node tests/access.mjs
           node tests/analog.mjs
           node tests/mixed.mjs

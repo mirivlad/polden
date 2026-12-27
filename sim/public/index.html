@@ -16,6 +16,7 @@
         <div>
           <button id="new">Новый проект</button><button id="open">Открыть файл…</button
           ><button id="save">Скачать проект</button>
+          <button id="files">Файлы проекта…</button>
           <button id="drafts">Черновики…</button>
           <button id="offline">Сохранить для офлайн-работы</button>
           <button id="netlist">Скачать SPICE</button>
@@ -107,6 +108,27 @@
         <thead></thead>
         <tbody></tbody>
       </table>
+    </dialog>
+    <dialog id="assets" aria-labelledby="assets-title">
+      <form method="dialog"><button style="float: right">Закрыть</button></form>
+      <h2 id="assets-title">Файлы проекта</h2>
+      <p id="file-summary"></p>
+      <section aria-label="Вложения"></section>
+      <form id="attach">
+        <label>Модель JSON или двоичный образ BIN
+          <input type="file" id="attachment" required accept=".json,.bin" />
+        </label>
+        <p id="file-help">Модель можно назначить диоду, светодиоду или NPN в свойствах элемента.
+          Образы хранятся без исполнения.</p>
+        <p class="model-example">Пример модели диода <code>{"type":"D","Is":1e-12,"N":1.5}</code></p>
+        <div class="metadata">
+          <label>Версия<input id="file-version" required maxlength="160" value="1" /></label>
+          <label>Источник<input id="file-source" required maxlength="160" placeholder="Автор или организация" /></label>
+          <label>Условия распространения<input id="file-license" required maxlength="160" placeholder="Например, только для себя" /></label>
+        </div>
+        <button id="attach-submit">Добавить в проект</button>
+        <span id="file-message" role="status"></span>
+      </form>
     </dialog>
     <dialog id="recovery" aria-label="Локальные черновики">
       <form method="dialog"><button style="float: right">Закрыть</button></form>

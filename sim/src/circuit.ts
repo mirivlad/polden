@@ -1,7 +1,8 @@
 import { logic } from './catalog'
 import { generate, logicNets, mixedExample } from './mixed'
 export { mixedExample }
-export { check } from './project'
+import { readModel } from './resources'
+export { check, verified } from './project'
 import { blank, pinPositions, Problem, type Project } from './project'
 export function example(rc = true) {
   const p = blank(rc ? 'Заряд конденсатора' : 'Делитель напряжения')
@@ -110,6 +111,14 @@ export function compile(p: Project) {
           throw new Problem('parameter', 'Фронт слишком длинный', c.id)
         body += ' PULSE(' + [a.offset, v, 0, a.edge, a.edge, width, 1 / a.frequency].join(' ') + ')'
       }
+    } else if (c.modelResource) {
+      const file = p.resources.find((r) => r.id === c.modelResource)!
+      const m = readModel(file)
+      body = 'local' + no
+      if (m.type === 'D') {
+        name = 'D' + no
+        definitions.add('.model ' + body + ' D(Is=' + m.Is + ' N=' + m.N + ')')
+      } else definitions.add('.model ' + body + ' NPN(Is=' + m.Is + ' Bf=' + m.Bf + ')')
     } else if (model === 'D' || model === 'LED') {
       name = 'D' + no
       body = 'model' + model
