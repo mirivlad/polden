@@ -1,4 +1,4 @@
-import { display, number } from './catalog'
+import { independent, display, number } from './catalog'
 import { statistics, nearest, csv, edges, envelope, passband, type Data } from './measure'
 import type { Project } from './project'
 const canvas = document.querySelector('canvas')!,
@@ -210,7 +210,7 @@ export function scope(next: Data | undefined, p: Project, highlight: (pin: strin
   field('events').hidden = !events.length
   if (log) {
     const source = p.experiments[0].source
-    const input = p.components.find((c) => (source ? c.id === source : /^[VI](sin|pulse)?$/.test(c.model)))
+    const input = p.components.find((c) => (source ? c.id === source : independent(c.model)))
     if (input)
       text('band-source').textContent =
         'Сигнал AC · ' + input.id + ' · амплитуда 1 ' + (input.model.startsWith('I') ? 'А' : 'В')
@@ -229,8 +229,10 @@ export function scope(next: Data | undefined, p: Project, highlight: (pin: strin
   const left = transform(x[from]),
     span = transform(x[to]) - left || 1
   const px = (v: number) => 60 + ((transform(v) - left) / span) * (w - 90)
-  const digital = events.slice(0, 4)
-  const spacing = Math.max(14, Math.min(22, (h * 0.45) / Math.max(1, digital.length)))
+  const analog = lines.filter((l) => l.unit !== 'лог.')
+  const room = analog.length ? h * 0.45 : h - 29
+  const digital = events.slice(0, Math.max(1, Math.floor(room / 16)))
+  const spacing = Math.min(24, room / Math.max(1, digital.length))
   const bottom = h - 25 - digital.length * spacing
   ctx.strokeStyle = '#2d485b'
   for (let i = 0; i <= 10; i++) {
@@ -258,7 +260,6 @@ export function scope(next: Data | undefined, p: Project, highlight: (pin: strin
     div.append(strong)
     values.append(div)
   }
-  const analog = lines.filter((l) => l.unit !== 'лог.')
   const axes = [...new Set(analog.map((l) => l.unit))]
   for (const [index, u] of axes.entries()) {
     const traces = analog.filter((l) => l.unit === u)

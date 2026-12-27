@@ -41,7 +41,8 @@ services:
 
 ```sh
 set -e
-for test in scenario editor resources library access analog amplifier mixed scope cancel long failure offline update
+node experiments/ngspice/resume.cjs
+for test in scenario editor resources library access analog amplifier mixed live scope cancel long failure offline update
 do
   node "tests/$test.mjs"
 done

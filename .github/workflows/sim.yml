@@ -57,6 +57,8 @@ jobs:
           node tests/analog.mjs
           node tests/amplifier.mjs
           node tests/mixed.mjs
+          node experiments/ngspice/resume.cjs
+          node tests/live.mjs
           node tests/scope.mjs
           node tests/cancel.mjs
           node tests/long.mjs

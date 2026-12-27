@@ -1,6 +1,7 @@
+import { recording, accepts, control, intervals } from './controls'
 import { z } from 'zod'
 import { resource, resourceLimit, readModel, decode, digest, model, primitive, type Model } from './resources'
-import { catalog } from './catalog'
+import { independent, catalog } from './catalog'
 declare const ENGINE: string, MODELS: string
 export const build = { engine: 'ngspice-46', sha256: ENGINE, library: 'polden-1', modelsSha256: MODELS }
 const id = z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,47}$/)
@@ -63,9 +64,11 @@ const formatV4 = formatV3.extend({
 })
 export const schemaV4 = z.toJSONSchema(formatV4)
 export type Variant = z.infer<typeof variant>
+const formatV5 = formatV4.extend({ schemaVersion: z.literal(5), recording: recording.optional() })
+export const schemaV5 = z.toJSONSchema(formatV5)
 export const modelSchema = z.toJSONSchema(primitive)
 export const blockSchema = z.toJSONSchema(model)
-export type Project = z.infer<typeof formatV4>
+export type Project = z.infer<typeof formatV5>
 export type Component = Project['components'][number]
 export type Point = { x: number; y: number }
 export class Problem extends Error {
@@ -79,7 +82,7 @@ export class Problem extends Error {
 }
 export function blank(title = 'Без названия'): Project {
   return {
-    schemaVersion: 4,
+    schemaVersion: 5,
     resources: [],
     title,
     models: { ...build },
@@ -107,24 +110,18 @@ export function selectMode(p: Project, mode: Project['experiments'][number]['mod
   p.experiments.unshift({ mode, start, stop, step, source: null })
 }
 export function check(data: unknown): Project {
+  const formats = [format, formatV2, formatV3, formatV4, formatV5]
   if (
     !data ||
     typeof data !== 'object' ||
     !('schemaVersion' in data) ||
-    (data.schemaVersion !== 1 &&
-      data.schemaVersion !== 2 &&
-      data.schemaVersion !== 3 &&
-      data.schemaVersion !== 4)
+    typeof data.schemaVersion !== 'number' ||
+    !Number.isInteger(data.schemaVersion) ||
+    data.schemaVersion < 1 ||
+    data.schemaVersion > formats.length
   )
     throw new Problem('version', 'Версия проекта не поддерживается. Исходный файл сохранён без изменений.')
-  const parsed =
-    data.schemaVersion === 1
-      ? format.safeParse(data)
-      : data.schemaVersion === 2
-        ? formatV2.safeParse(data)
-        : data.schemaVersion === 3
-          ? formatV3.safeParse(data)
-          : formatV4.safeParse(data)
+  const parsed = formats[data.schemaVersion - 1].safeParse(data)
   if (!parsed.success) {
     const path = parsed.error.issues[0].path
     if (path[0] === 'resources' && data.schemaVersion !== 1) {
@@ -145,7 +142,7 @@ export function check(data: unknown): Project {
   }
   const p: Project = {
     ...parsed.data,
-    schemaVersion: 4,
+    schemaVersion: 5,
     resources: parsed.data.schemaVersion === 1 ? [] : parsed.data.resources,
   }
   const files = new Set<string>()
@@ -195,8 +192,13 @@ export function check(data: unknown): Project {
       if (models.get(c.modelResource)?.type !== expected)
         throw new Problem('resource', c.id + ' — несовместимая модель ' + c.modelResource, c.id)
     }
+    if (['BTN', 'POT', 'SENSOR'].includes(c.model) && data.schemaVersion < 5)
+      throw new Problem('version', 'Для новых органов управления нужен формат v5.')
     const part = catalog[c.model]
     const a = c.params
+    const input = control(c)
+    if ((input && !accepts(c, input.value)) || (c.model === 'POT' && a.value <= 0))
+      throw new Problem('parameter', 'Проверьте диапазон и значение ' + c.id, c.id)
     if (
       (a.level !== undefined && ![0, 1].includes(a.level)) ||
       a.delay <= 0 ||
@@ -218,6 +220,21 @@ export function check(data: unknown): Project {
     )
       throw new Problem('parameter', 'Проверьте параметры ' + c.id, c.id)
     for (const pin of part.pins) pins.add(c.id + '.' + pin)
+  }
+  if (p.recording) {
+    let last = 0
+    const { duration, actions } = p.recording
+    for (const a of actions) {
+      const c = p.components.find((c) => c.id === a.id)
+      if (
+        !c ||
+        !accepts(c, a.value) ||
+        a.tick <= last ||
+        Math.abs(a.time - (duration * a.tick) / intervals) > duration * 1e-8
+      )
+        throw new Problem('recording', 'Проверьте журнал действий для ' + a.id + '.')
+      last = a.tick
+    }
   }
   if (p.variants) {
     const names = new Set<string>()
@@ -250,7 +267,7 @@ export function check(data: unknown): Project {
     }
   }
   for (const e of p.experiments)
-    if (e.source && !p.components.some((c) => c.id === e.source && /^[VI](sin|pulse)?$/.test(c.model)))
+    if (e.source && !p.components.some((c) => c.id === e.source && independent(c.model)))
       throw new Problem('source', 'Нет источника ' + e.source)
   return p
 }
@@ -291,6 +308,7 @@ export function withVariant(p: Project, variant: Variant): Project {
   return check({ ...p, components })
 }
 export function fileVersion(p: Project) {
+  if (p.recording || p.components.some((c) => ['BTN', 'POT', 'SENSOR'].includes(c.model))) return 5
   if (p.variants?.length) return 4
   if (!p.resources.length) return 1
   return p.resources.some((r) => r.type === 'model' && readModel(r).type === 'SUBCKT') ? 3 : 2
@@ -302,7 +320,7 @@ export function serializeChecked(project: Project) {
     ...p,
     schemaVersion,
     resources: schemaVersion > 1 ? resources : undefined,
-    variants: schemaVersion === 4 ? variants : undefined,
+    variants: schemaVersion >= 4 ? variants : undefined,
   })
   if (new TextEncoder().encode(text).length > maxBytes) throw new Problem('size', 'Проект больше 2 МиБ')
   return text

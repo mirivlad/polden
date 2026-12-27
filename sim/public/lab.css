@@ -620,3 +620,77 @@ main:has(#instruments[hidden]) {
   overflow-wrap: anywhere;
   margin-bottom: 4px;
 }
+body:not(.operating) :is(#inputs, #journal, #session),
+.operating nav:not(#session),
+.operating main > aside:not(#inputs, #journal),
+.operating header :is(details, button) {
+  display: none;
+}
+.operating header input {
+  pointer-events: none;
+}
+#operate,
+#session #play {
+  color: #006f68;
+  background: #e0f3f1;
+  font-weight: 600;
+}
+#elapsed {
+  margin-left: 10px;
+  font-variant-numeric: tabular-nums;
+}
+#inputs button {
+  width: 100%;
+  margin-bottom: 10px;
+  border-color: var(--line);
+  padding: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#inputs button[aria-pressed=true] {
+  background: var(--teal);
+  color: white;
+}
+#inputs input[type=range] {
+  display: block;
+  padding: 0;
+  accent-color: var(--teal);
+}
+#inputs output {
+  display: block;
+  color: var(--blue);
+  font-weight: 600;
+}
+#journal {
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--line);
+}
+#live-note {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+#inputs[inert] {
+  background: #f6fafc;
+}
+#journal ol {
+  overflow-y: auto;
+  margin: 0;
+  padding-left: 24px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+#journal li {
+  padding: 5px 0;
+  overflow-wrap: anywhere;
+}
+#journal li:last-child {
+  color: var(--teal);
+  font-weight: 650;
+}
+.operating .component.high path {
+  fill: #b7eee0;
+}
+.operating .component.high [data-level] {
+  font-weight: 750;
+}

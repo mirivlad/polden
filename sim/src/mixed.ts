@@ -37,13 +37,14 @@ export function generate(c: Component, n: number, pins: string[]) {
   switch (m) {
     case 'OUT':
       return []
+    case 'BTN':
     case 'IN':
     case 'CLK': {
       if ((![0, 1].includes(a.level) && m === 'IN') || (m === 'CLK' && (a.start < 0 || a.frequency > 1e7)))
         throw new Problem('logic', 'Недопустимый сигнал', c.id)
       const v =
-        m === 'IN'
-          ? 5 * a.level
+        m !== 'CLK'
+          ? 5 * (a.level ?? 0)
           : 'PULSE(0 5 ' + a.start + ' 1n 1n ' + 0.5 / a.frequency + ' ' + 1 / a.frequency + ')'
       return [
         'Vlogic' + n + ' ' + out + ' 0 ' + v,

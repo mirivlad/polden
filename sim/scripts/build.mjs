@@ -10,7 +10,9 @@ const define = {
   MODELS: JSON.stringify(
     createHash('sha256')
       .update(
-        ['catalog', 'mixed', 'circuit', 'resources', 'spice'].map((key) => hash('src/' + key + '.ts')).join(),
+        ['catalog', 'mixed', 'circuit', 'resources', 'spice', 'controls']
+          .map((key) => hash('src/' + key + '.ts'))
+          .join(),
       )
       .digest('hex'),
   ),
@@ -24,7 +26,7 @@ await build({
   define,
 })
 await build({
-  entryPoints: ['run', 'project', 'app', 'circuit', 'editor', 'measure', 'resources', 'spice'].map(
+  entryPoints: ['run', 'project', 'app', 'circuit', 'editor', 'measure', 'scope', 'resources', 'spice'].map(
     (name) => 'src/' + name + '.ts',
   ),
   bundle: true,
@@ -40,6 +42,7 @@ const {
   schemaV2,
   schemaV3,
   schemaV4,
+  schemaV5,
   modelSchema,
   blockSchema,
   serialize,
@@ -63,6 +66,7 @@ writeFileSync('dist/project-v1.schema.json', JSON.stringify(schema, null, 2))
 writeFileSync('dist/project-v2.schema.json', JSON.stringify(schemaV2, null, 2))
 writeFileSync('dist/project-v3.schema.json', JSON.stringify(schemaV3, null, 2))
 writeFileSync('dist/project-v4.schema.json', JSON.stringify(schemaV4, null, 2))
+writeFileSync('dist/project-v5.schema.json', JSON.stringify(schemaV5, null, 2))
 writeFileSync('dist/model-v2.schema.json', JSON.stringify(blockSchema, null, 2))
 writeFileSync('dist/model-v1.schema.json', JSON.stringify(modelSchema, null, 2))
 cpSync('node_modules/zod/LICENSE', 'dist/ZOD-LICENSE.txt')

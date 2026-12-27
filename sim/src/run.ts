@@ -1,3 +1,4 @@
+import { intervals, type Action } from './controls'
 import { Problem, type Project } from './project'
 import type { Data, Trace } from './measure'
 
@@ -5,7 +6,8 @@ const limits = { points: 120000, timeout: 20000 }
 let sequence = 0
 
 // Each worker owns a single WASM heap. Release it even if the solver cannot yield.
-export function simulate(snapshot: Project, revision: number, signal: AbortSignal) {
+export type Boundary = (data: Data, tick: number, time: number) => Promise<Action | undefined>
+export function simulate(snapshot: Project, revision: number, signal: AbortSignal, boundary?: Boundary) {
   const runId = ++sequence
   return new Promise<Data>((resolve, reject) => {
     signal.throwIfAborted()
@@ -14,7 +16,9 @@ export function simulate(snapshot: Project, revision: number, signal: AbortSigna
     let offset = 0
     let finished = false
     const cancel = () => finish(new DOMException('Расчёт остановлен', 'AbortError'))
-    const timer = setTimeout(() => finish(new Error('Превышено время расчёта')), limits.timeout)
+    let tick = 0
+    const timeout = () => setTimeout(() => finish(new Error('Превышено время расчёта')), limits.timeout)
+    let timer = timeout()
     function finish(error?: Error) {
       if (finished) return
       finished = true
@@ -31,14 +35,34 @@ export function simulate(snapshot: Project, revision: number, signal: AbortSigna
     signal.addEventListener('abort', cancel, { once: true })
     job.onerror = (e) => finish(new Error(e.message || 'Ошибка загрузки движка'))
     job.onmessageerror = () => finish(new Error('Не удалось прочитать результат'))
-    job.onmessage = ({ data }) => {
+    job.onmessage = async ({ data }) => {
       if (data.runId !== runId || data.revision !== revision || data.protocol !== 1) return
       try {
         switch (data.type) {
           case 'failed':
             finish(new Problem(data.code, data.message, data.target))
             return
+          case 'boundary': {
+            if (
+              !boundary ||
+              !result ||
+              offset !== result.x.length ||
+              data.tick !== ++tick ||
+              data.tick >= intervals ||
+              data.time !== result.x.at(-1)
+            )
+              throw Error('Неверная граница расчёта')
+            clearTimeout(timer)
+            const action = await boundary(result, tick, data.time)
+            if (finished) return
+            result = undefined
+            offset = 0
+            timer = timeout()
+            job.postMessage({ protocol: 1, type: 'continue', runId, revision, tick, action })
+            return
+          }
           case 'done':
+            if (boundary && tick !== intervals - 1) throw Error('Пропущена граница расчёта')
             finish()
             return
           case 'events':
@@ -74,7 +98,15 @@ export function simulate(snapshot: Project, revision: number, signal: AbortSigna
       }
     }
     try {
-      job.postMessage({ protocol: 1, type: 'run', runId, revision, snapshot, experiment: 0, limits })
+      job.postMessage({
+        protocol: 1,
+        type: boundary ? 'live' : 'run',
+        runId,
+        revision,
+        snapshot,
+        experiment: 0,
+        limits,
+      })
     } catch (e) {
       finish(e as Error)
     }

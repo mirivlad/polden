@@ -1,3 +1,4 @@
+import { operate } from './live'
 import { initVariants } from './variants'
 import { initLibrary } from './library'
 import { readModel, type Resource } from './resources'
@@ -7,7 +8,7 @@ import { initScope, scope } from './scope'
 import type { Data } from './measure'
 import { terminals, split, connect, remove, duplicate, translate } from './editor'
 import { checkpoint, detach, drafts } from './drafts'
-import { catalog, display, number, params, logic } from './catalog'
+import { independent, catalog, display, number, params, logic } from './catalog'
 import {
   blank,
   blockOf,
@@ -206,7 +207,8 @@ async function run(variant?: Variant) {
 }
 function draw() {
   if (!result) el('variant-result').hidden = true
-  el('hint').hidden = !!result && tool === 'select' && !start
+  el('hint').hidden =
+    document.body.classList.contains('operating') || (!!result && tool === 'select' && !start)
   scope(result, project, highlight)
 }
 initScope(draw, download)
@@ -237,8 +239,27 @@ function point(e: MouseEvent) {
     y: snap((e.clientY - r.top - r.height / 2) / v.zoom + v.y),
   }
 }
+const applied = new Map<string, string>()
+function indicators() {
+  if (!document.body.classList.contains('operating') || !result) return
+  for (const [id, value] of applied) {
+    const label = sheet.querySelector('[data-id="' + id + '"] .nominal')
+    if (label) label.textContent = value
+  }
+  if (!result.events.length) return
+  const nets = networks(project)
+  const levels = new Map(result.events.map((e) => [nets.get(e.name), e.points.at(-1)?.value[0]]))
+  for (const label of sheet.querySelectorAll<SVGTextElement>('[data-level]')) {
+    const value = levels.get(nets.get(label.dataset.level!))
+    if (value) {
+      label.textContent = value
+      label.closest('.component')?.classList.toggle('high', value === '1')
+    }
+  }
+}
 function paint(source = project) {
-  const { components, wires, probes, view } = source
+  const { components, wires, probes } = source
+  const view = document.body.classList.contains('operating') ? fittedView() : source.view
   const width = sheet.clientWidth / view.zoom,
     height = sheet.clientHeight / view.zoom
   sheet.setAttribute('viewBox', [view.x - width / 2, view.y - height / 2, width, height].join(' '))
@@ -264,11 +285,12 @@ function paint(source = project) {
       const part = catalog[c.model],
         vertical = c.turn % 2,
         tx = vertical ? 32 : 0,
-        gate = logic.includes(c.model)
+        gate = logic.includes(c.model),
+        indicator = ['BTN', 'IN', 'OUT'].includes(c.model) ? 'data-level="' + c.id + '.d"' : ''
       return `<g data-id="${c.id}" class="component ${selection.has(c.id) ? 'selected' : ''}" transform="translate(${c.x} ${c.y})">
  <g transform="rotate(${90 * c.turn})"><rect x="-40" y="-22" width="80" height="44" rx="5" fill="${selection.has(c.id) ? '#d3eeea' : 'transparent'}"/>
  <path d="${part.symbol}" stroke="currentColor" fill="none" stroke-width="2.6"/></g>
- ${gate ? `<text text-anchor="middle" y="5">${c.model === 'IN' ? c.params.level : c.model}</text><text text-anchor="middle" y="-35">${c.id}</text>` : c.model === 'G' ? '' : `<g text-anchor="${vertical ? 'start' : 'middle'}"><text class="name" x="${tx}" y="${vertical ? -5 : c.model === 'Q' ? -32 : -23}">${c.id}</text><text x="${tx}" y="${vertical ? 16 : 31}">${c.params.value != null ? display(c.params.value, part.unit) : c.model === 'S' ? (c.params.closed ? 'Вкл' : 'Выкл') : ''}</text></g>`}</g>`
+ ${gate ? `<text ${indicator} text-anchor="middle" y="5">${c.model === 'IN' ? c.params.level : c.model}</text><text text-anchor="middle" y="-35">${c.id}</text>` : c.model === 'G' ? '' : `<g text-anchor="${vertical ? 'start' : 'middle'}"><text class="name" x="${tx}" y="${vertical ? -5 : c.model === 'Q' ? -32 : -23}">${c.id}</text><text class="nominal" x="${tx}" y="${vertical ? 16 : 31}">${c.params.value != null ? display(c.params.value, part.unit) : c.model === 'S' ? (c.params.closed ? 'Вкл' : 'Выкл') : ''}</text></g>`}</g>`
     })
     .join('')
   sheet.innerHTML =
@@ -298,6 +320,7 @@ function paint(source = project) {
     const label = sheet.querySelector('[data-id="' + c.id + '"] .name')!
     label.textContent = c.id + ' · ' + (name.length > 14 ? name.slice(0, 13) + '…' : name)
   }
+  indicators()
   el('fit').textContent = Math.round(100 * view.zoom) + '%'
 }
 function prop(
@@ -331,7 +354,8 @@ function render() {
   field('mode').value = project.experiments[0].mode
   const version = fileVersion(project)
   el('rev').textContent = (version > 1 ? '.psim v' + version + ' · ' : '') + 'Ред. ' + revision
-  el('variants').textContent = 'Варианты…' + (project.variants?.length ? ' (' + project.variants.length + ')' : '')
+  el('variants').textContent =
+    'Варианты…' + (project.variants?.length ? ' (' + project.variants.length + ')' : '')
   el('files').textContent =
     'Файлы проекта…' + (project.resources.length ? ' (' + project.resources.length + ')' : '')
   for (const key of ['select', 'wire', 'A', 'B']) el(key).classList.toggle('active', tool === key)
@@ -380,6 +404,7 @@ function render() {
     }
   el('settings').replaceChildren()
   const exp = project.experiments[0]
+  el('operate').hidden = exp.mode !== 'tran'
   const hasLogic = project.components.some((c) => logic.includes(c.model))
   for (const option of el('mode').querySelectorAll('option'))
     option.disabled = hasLogic && option.value !== 'tran'
@@ -387,7 +412,7 @@ function render() {
   if (exp.mode !== 'op') {
     const ac = exp.mode === 'ac',
       tran = exp.mode === 'tran'
-    const sources = project.components.filter((c) => /^[VI](sin|pulse)?$/.test(c.model))
+    const sources = project.components.filter((c) => independent(c.model))
     const unit = tran
       ? 'с'
       : ac
@@ -646,7 +671,12 @@ sheet.ondrop = (e) => {
   }
 }
 document.addEventListener('keydown', (e) => {
-  if (e.defaultPrevented || document.querySelector('dialog[open]')) return
+  if (
+    e.defaultPrevented ||
+    document.body.classList.contains('operating') ||
+    document.querySelector('dialog[open]')
+  )
+    return
   const command = e.ctrlKey || e.metaKey
   if (e.code === 'F5') {
     e.preventDefault()
@@ -831,6 +861,25 @@ el('redo').onclick = () => {
     change(future.pop()!)
   }
 }
+function fittedView() {
+  const pts = [...project.components, ...project.junctions, ...project.wires.flatMap((w) => w.bends)]
+  const xs = pts.map((q) => q.x),
+    ys = pts.map((q) => q.y)
+  const l = Math.min(...xs),
+    r = Math.max(...xs),
+    t = Math.min(...ys),
+    b = Math.max(...ys)
+  return pts.length
+    ? {
+        x: (l + r) / 2,
+        y: (t + b) / 2,
+        zoom: Math.max(
+          0.25,
+          Math.min(1, sheet.clientWidth / (r - l + 180), sheet.clientHeight / (b - t + 140)),
+        ),
+      }
+    : { x: 0, y: 0, zoom: 1 }
+}
 for (const [key, factor] of [
   ['plus', 1.25],
   ['minus', 0.8],
@@ -838,25 +887,7 @@ for (const [key, factor] of [
 ] as const)
   el(key).onclick = () => {
     if (factor) project.view.zoom = Math.min(4, Math.max(0.25, project.view.zoom * factor))
-    else {
-      const pts = [...project.components, ...project.junctions, ...project.wires.flatMap((w) => w.bends)]
-      const xs = pts.map((q) => q.x),
-        ys = pts.map((q) => q.y)
-      const l = Math.min(...xs),
-        r = Math.max(...xs),
-        t = Math.min(...ys),
-        b = Math.max(...ys)
-      project.view = pts.length
-        ? {
-            x: (l + r) / 2,
-            y: (t + b) / 2,
-            zoom: Math.max(
-              0.25,
-              Math.min(1, sheet.clientWidth / (r - l + 180), sheet.clientHeight / (b - t + 140)),
-            ),
-          }
-        : { x: 0, y: 0, zoom: 1 }
-    }
+    else project.view = fittedView()
     paint()
   }
 el('mode').onchange = () => {
@@ -873,6 +904,54 @@ el('netlist').onclick = () => {
 el('title').onchange = () => {
   edit((p) => (p.title = field('title').value))
   field('title').value = project.title
+}
+el('operate').onclick = () => {
+  const issues = wiringProblems(project)
+  showProblems(issues)
+  if (issues.length) return
+  const update = JSON.stringify(project.models) !== JSON.stringify(build)
+  if (update && !confirm('Версии движка или моделей отличаются. Начать управление с текущей сборкой?')) return
+  stop()
+  choose('select')
+  if (el('instruments').hidden) el('toggle').click()
+  document.body.classList.add('operating')
+  document.querySelector('header')!.inert = true
+  el('board').inert = true
+  el('hint').hidden = true
+  el('variant-result').hidden = true
+  operate(
+    project,
+    revision,
+    (data, action) => {
+      result = data
+      if (!data) applied.clear()
+      if (action) {
+        const c = project.components.find((c) => c.id === action.id)!
+        if (c.model === 'S') applied.set(c.id, action.value ? 'Вкл' : 'Выкл')
+        if (c.model === 'SENSOR') applied.set(c.id, display(action.value, 'В'))
+        if (c.model === 'POT') applied.set(c.id, display(action.value, '%'))
+      }
+      if (data) indicators()
+      else paint()
+      scope(data, project, highlight)
+    },
+    status,
+    (recording) => {
+      applied.clear()
+      document.body.classList.remove('operating')
+      document.querySelector('header')!.inert = false
+      el('board').inert = false
+      result = undefined
+      if (recording)
+        edit((copy) => {
+          copy.recording = recording
+          copy.models = { ...build }
+        })
+      else status('Редактирование схемы')
+      render()
+      el('operate').focus()
+    },
+  )
 }
 el('run').onclick = () => run()
 el('download').onclick = el('save').onclick = save

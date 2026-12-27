@@ -47,6 +47,7 @@ export function remove(p: Project, ids: Set<string>) {
   p.junctions = p.junctions.filter((j) => keep(j.id))
   p.wires = p.wires.filter((w) => keep(w.id) && keep(w.a) && keep(w.b))
   p.probes = p.probes.filter((q) => keep(q.at) && (!q.reference || keep(q.reference)))
+  if (p.recording?.actions.some((a) => ids.has(a.id))) delete p.recording
   if (p.variants) {
     for (const v of p.variants) for (const id of ids) delete v.values[id]
     p.variants = p.variants.filter((v) => Object.keys(v.values).length)

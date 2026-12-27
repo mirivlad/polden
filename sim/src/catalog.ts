@@ -121,6 +121,18 @@ Object.assign(catalog, {
     symbol: 'M-40 0H-17A17 17 0 1 1 17 0H40M-17 0A17 17 0 1 0 17 0M-7 8L0 -9L7 8M-5 3H5',
   },
 })
+catalog.POT = {
+  name: 'Потенциометр',
+  pins: ['a', 'b', 'w'],
+  defaults: { value: 10000, position: 50 },
+  unit: 'Ом',
+  symbol: 'M-40 -20H-15V-15M-40 20H-15V15M-21 -15H-9V15H-21ZM40 0H-6L2 -6M-6 0L2 6',
+}
+catalog.SENSOR = {
+  ...catalog.V,
+  name: 'Датчик напряжения',
+  defaults: { value: 0, low: 0, high: 5 },
+}
 catalog.LED = {
   ...catalog.D,
   name: 'Светодиод',
@@ -144,11 +156,13 @@ export const params: Record<string, [string, string]> = {
   offset: ['Смещение', ''],
   duty: ['Заполнение', '%'],
   edge: ['Фронт', 'с'],
+  position: ['Положение', '%'],
   closed: ['Замкнут (0/1)', ''],
 }
 const box = 'M-24 -25H24V25H-24ZM24 0H40'
 for (const [key, name] of Object.entries({
   IN: 'Логический вход',
+  BTN: 'Кнопка',
   CLK: 'Тактовый генератор',
   OUT: 'Индикатор',
   AND: 'И',
@@ -159,13 +173,13 @@ for (const [key, name] of Object.entries({
   ADC: 'Пороговый вход',
   DAC: 'Цифровой выход',
 })) {
-  const single = ['IN', 'CLK', 'OUT'].includes(key)
+  const single = ['IN', 'BTN', 'CLK', 'OUT'].includes(key)
   const pair = ['NOT', 'ADC', 'DAC'].includes(key)
   const pins = single ? ['d'] : key === 'FF' ? ['d', 'clk', 'q'] : pair ? ['a', 'b'] : ['a', 'b', 'y']
   let defaults: Record<string, number> = { delay: 1e-6 }
   if (key === 'IN') defaults = { level: 1 }
   if (key === 'CLK') defaults = { frequency: 1000, start: 0.0015 }
-  if (key === 'OUT') defaults = {}
+  if (key === 'OUT' || key === 'BTN') defaults = {}
   if (key === 'ADC') defaults = { low: 2, high: 3 }
   if (key === 'DAC') defaults = { value: 5, resistance: 100, edge: 1e-6 }
   catalog[key] = {
@@ -184,7 +198,9 @@ Object.assign(params, {
   high: ['Верхний порог', 'В'],
   resistance: ['Выходное сопротивление', 'Ом'],
 })
-export const logic = ['IN', 'CLK', 'OUT', 'AND', 'OR', 'XOR', 'NOT', 'FF', 'ADC', 'DAC']
+export const logic = ['BTN', 'IN', 'CLK', 'OUT', 'AND', 'OR', 'XOR', 'NOT', 'FF', 'ADC', 'DAC']
 export function digital(model: string, pin: string) {
   return model === 'ADC' ? pin === 'b' : model === 'DAC' ? pin === 'a' : logic.includes(model)
 }
+
+export const independent = (model: string) => model === 'SENSOR' || /^[VI](sin|pulse)?$/.test(model)

@@ -1,4 +1,6 @@
-import { logic } from './catalog'
+import { action, accepts, resistances, switchResistance } from './controls'
+export { intervals } from './controls'
+import { independent, logic } from './catalog'
 import { generate, logicNets, mixedExample } from './mixed'
 export { mixedExample }
 import { blockLines } from './spice'
@@ -109,11 +111,19 @@ export function compile(p: Project) {
       definitions.add(blockLines(block, name, a).join('\n'))
       continue
     }
+    if (model === 'POT') {
+      const [top, bottom] = resistances(v, a.position)
+      lines.push(
+        'Rtop' + no + ' ' + pins[0] + ' ' + pins[2] + ' ' + top,
+        'Rbottom' + no + ' ' + pins[2] + ' ' + pins[1] + ' ' + bottom,
+      )
+      continue
+    }
     if (pins[0] === pins[1]) throw new Problem('short', 'Выводы ' + c.id + ' замкнуты', c.id)
     let name = model + no,
       body = ''
-    if (/^[VI]/.test(model) || model === 'M') {
-      name = (model === 'M' ? 'V' : model[0]) + no
+    if (independent(model) || model === 'M') {
+      name = (model.startsWith('I') ? 'I' : 'V') + no
       if (name.startsWith('V')) branches.set(c.id, name.toLowerCase() + '#branch')
       if (model !== 'M') sources.set(c.id, name)
       const ac = (e.source === c.id || (!e.source && sources.size === 1)) && model !== 'M' ? 1 : 0
@@ -143,7 +153,7 @@ export function compile(p: Project) {
       definitions.add('.model npn1 NPN(Is=1e-14 Bf=100)')
     } else if (model === 'S') {
       name = 'R' + no
-      body = a.closed ? '0.001' : '1e12'
+      body = String(switchResistance(a.closed))
     } else body = String(v)
     lines.push([name, ...pins, body].join(' '))
   }
@@ -197,4 +207,30 @@ export function compile(p: Project) {
     lines.push('.ac dec ' + e.step + ' ' + e.start + ' ' + e.stop)
   else throw new Problem('mode', 'Проверьте диапазон и шаг. Лимит точек ' + max)
   return { deck: lines.join('\n') + '\n.end\n', channels, mode: e.mode, hasLogic, labels }
+}
+
+// Only generated element numbers and checked numeric values reach ngspice.
+export function alterations(p: Project, update: unknown, tick: number, time: number) {
+  const change = action.parse(update)
+  const index = p.components.findIndex((c) => c.id === change.id)
+  const part = p.components[index]
+  const value = change.value
+  if (!part || !accepts(part, value) || change.tick !== tick || change.time !== time)
+    throw new Problem('action', 'Некорректное действие в журнале.')
+  const set = (prefix: string, n: number) => 'alter ' + prefix + (index + 1) + '=' + n
+  switch (part.model) {
+    case 'S':
+      return [set('r', switchResistance(value))]
+    case 'POT': {
+      const [top, bottom] = resistances(part.params.value, value)
+      return [set('rtop', top), set('rbottom', bottom)]
+    }
+    case 'SENSOR':
+      return [set('v', value)]
+    case 'BTN':
+    case 'IN':
+      return [set('vlogic', 5 * value)]
+    default:
+      throw new Problem('action', 'Нет управления у ' + part.id)
+  }
 }
