@@ -33,7 +33,17 @@ await build({
   outdir: 'dist',
   define,
 })
-const { schema, schemaV2, schemaV3, modelSchema, blockSchema, serialize } = await import('../dist/project.js')
+const {
+  build: fingerprints,
+  verified,
+  schema,
+  schemaV2,
+  schemaV3,
+  schemaV4,
+  modelSchema,
+  blockSchema,
+  serialize,
+} = await import('../dist/project.js')
 const { example, mixedExample } = await import('../dist/circuit.js')
 for (const [name, project] of Object.entries({
   divider: example(false),
@@ -43,9 +53,16 @@ for (const [name, project] of Object.entries({
 })) {
   writeFileSync('dist/' + name + '.psim', serialize(project))
 }
+// Rebuild the fingerprints of bundled examples only. User files retain their original revision.
+for (const name of readdirSync('examples').filter((file) => file.endsWith('.psim'))) {
+  const project = await verified(JSON.parse(readFileSync('examples/' + name, 'utf8')))
+  project.models = fingerprints
+  writeFileSync('dist/' + name, serialize(project))
+}
 writeFileSync('dist/project-v1.schema.json', JSON.stringify(schema, null, 2))
 writeFileSync('dist/project-v2.schema.json', JSON.stringify(schemaV2, null, 2))
 writeFileSync('dist/project-v3.schema.json', JSON.stringify(schemaV3, null, 2))
+writeFileSync('dist/project-v4.schema.json', JSON.stringify(schemaV4, null, 2))
 writeFileSync('dist/model-v2.schema.json', JSON.stringify(blockSchema, null, 2))
 writeFileSync('dist/model-v1.schema.json', JSON.stringify(modelSchema, null, 2))
 cpSync('node_modules/zod/LICENSE', 'dist/ZOD-LICENSE.txt')

@@ -41,11 +41,13 @@ services:
 
 ```sh
 set -e
-for test in scenario editor resources library access analog mixed scope cancel long failure offline update
+for test in scenario editor resources library access analog amplifier mixed scope cancel long failure offline update
 do
   node "tests/$test.mjs"
 done
 ```
+
+Для независимой сверки усилителя с нативным ngspice 46 выполните `python3 tests/amplifier-reference.py`. [Условия и результаты](AMPLIFIER.md).
 
 Длительные проверки запускаются отдельно. Для измерения PSS нужен Linux и Python с psutil. Монитор читает только дочерние процессы тестового браузера. Примерно каждые 100 мс он измеряет PSS процессов содержимого, отдельно фиксирует пик крупнейшего процесса и пик суммы по всем этим процессам. В сумму могут попасть резервные процессы браузера. Графический процесс и основной процесс браузера в неё не входят.
 

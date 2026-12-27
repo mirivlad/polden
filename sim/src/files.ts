@@ -1,4 +1,4 @@
-import { blockOf, type Project, type Component, serialize } from './project'
+import { blockOf, fileVersion, type Project, type Component, serialize } from './project'
 import { decode, digest, encode, modelLimit, readModel, resourceLimit } from './resources'
 
 const el = (id: string) => document.getElementById(id)!
@@ -64,8 +64,8 @@ export function initFiles(
   function refresh() {
     const p = current()
     const size = p.resources.reduce((sum, r) => sum + r.size, 0)
-    const version = p.resources.some((r) => r.type === 'model' && readModel(r).type === 'SUBCKT') ? 3 : 2
-    el('file-summary').textContent = size
+    const version = fileVersion(p)
+    el('file-summary').textContent = version > 1
       ? 'Формат .psim v' +
         version +
         ' · ' +

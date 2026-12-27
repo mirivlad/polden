@@ -28,6 +28,7 @@
         <div>
           <button id="divider">Делитель напряжения</button><button id="rc">Заряд конденсатора</button
           ><button id="logic">Логика · XOR</button><button id="mixed">Порог и D-триггер</button>
+          <button data-example="amplifier.psim">Усилитель · 2N3904</button>
         </div>
       </details>
       <input id="title" maxlength="100" aria-label="Название проекта" />
@@ -63,13 +64,14 @@
         <h2>Свойства</h2>
         <div id="properties"></div>
         <hr />
-        <h2>Эксперимент</h2>
+        <h2>Расчёт</h2>
         <select id="mode" aria-label="Тип расчёта">
           <option value="op">Рабочая точка</option>
           <option value="tran">Переходный процесс</option>
           <option value="dc">Развёртка DC</option>
           <option value="ac">Частотный AC</option>
         </select>
+        <button id="variants">Варианты…</button>
         <div id="settings"></div>
       </aside>
       <section id="instruments">
@@ -79,10 +81,12 @@
             <option value="mean">Среднее</option>
             <option value="rms">Истинное RMS</option>
           </select>
+          <div id="variant-result" hidden></div>
           <div id="values"></div>
         </div>
         <div id="plot">
           <div id="controls">
+            <button id="response" hidden>АЧХ</button>
             <button id="trigger">↑ Фронт A</button><button id="zoom">Интервал</button
             ><button id="all">Весь сигнал</button><span id="delta"></span><span class="spacer"></span
             ><button id="table">Таблица</button><button id="events" hidden>События</button
@@ -97,6 +101,32 @@
         </div>
       </section>
     </main>
+    <dialog id="variant-dialog" aria-labelledby="variant-heading">
+      <form method="dialog"><button style="float:right">Закрыть</button></form>
+      <h2 id="variant-heading">Варианты расчёта</h2>
+      <p>Пуск здесь использует выбранные номиналы для одного расчёта. Пуск на панели возвращает исходную схему.</p>
+      <section id="variant-list"></section>
+      <form id="variant-form" hidden>
+        <label>Название<input id="variant-name" required maxlength="48" /></label>
+        <p>Заполните только изменяемые значения. Пустые поля берут номиналы со схемы. Сохранение варианта включает формат .psim v4.</p>
+        <div id="variant-values"></div>
+        <button class="active">Сохранить</button>
+        <button id="variant-cancel" type="button">Отмена</button>
+      </form>
+      <div id="variant-message" role="alert"></div>
+    </dialog>
+    <dialog id="bandwidth" aria-labelledby="band-title">
+      <form method="dialog"><button style="float:right">Закрыть</button></form>
+      <h2 id="band-title">Частотная характеристика</h2>
+      <label>Опорная частота<input id="frequency" /></label>
+      <p id="band-source"></p>
+      <p id="band-note" aria-live="polite"></p>
+      <table>
+        <thead><tr><th>Канал</th><th>Амплитуда</th><th>Нижняя</th><th>Верхняя</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p>Границы полосы на уровне −3 дБ от опорной амплитуды. Прочерк означает, что граница не найдена в диапазоне расчёта.</p>
+    </dialog>
     <dialog id="connections" aria-label="Выводы схемы">
       <form method="dialog">
         <label>Вывод или узел<select id="terminal"></select></label><button id="apply" type="button"></button

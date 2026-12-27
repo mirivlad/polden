@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { statistics, edges, nearest, csv, envelope } from '../dist/measure.js'
+import { statistics, edges, nearest, csv, envelope, passband } from '../dist/measure.js'
 test('time weighted mean and true RMS for a linear ramp', () => {
   const x = [0, 0.0001, 0.3, 1]
   const { mean, rms } = statistics(x, x, 0, 3)
@@ -21,4 +21,15 @@ test('subpixel maxima and minima survive display sampling in order', () => {
     envelope([0, 1, 2, 3, 4, 5], [0, 1, 5, 0, -1, 0], 0, 5, (t) => t / 10),
     [0, 2, 4, 5],
   )
+})
+test('half-power crossings stay within the selected band and never extrapolate', () => {
+  const x = [1, 10, 100, 1000, 10000]
+  const y = [2, 0, Math.SQRT2 * 2, 1, 0]
+  const { low, high } = passband(x, y, 2)
+  assert(Math.abs(Math.log10(low) - (1 + 1 / Math.SQRT2)) < 1e-10)
+  assert(high > 100 && high < 1000)
+  assert.deepEqual(passband(x, y, 1), { low: undefined, high: undefined })
+  assert.equal(passband(x, y, 0).low, undefined)
+  assert.deepEqual(passband(x, [1, 1, 1, 1, 1], 2), { low: undefined, high: undefined })
+  assert.equal(passband([1, 2], [Math.SQRT2, 1], 0).high, 2)
 })

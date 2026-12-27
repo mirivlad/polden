@@ -47,6 +47,11 @@ export function remove(p: Project, ids: Set<string>) {
   p.junctions = p.junctions.filter((j) => keep(j.id))
   p.wires = p.wires.filter((w) => keep(w.id) && keep(w.a) && keep(w.b))
   p.probes = p.probes.filter((q) => keep(q.at) && (!q.reference || keep(q.reference)))
+  if (p.variants) {
+    for (const v of p.variants) for (const id of ids) delete v.values[id]
+    p.variants = p.variants.filter((v) => Object.keys(v.values).length)
+    if (!p.variants.length) delete p.variants
+  }
   for (const e of p.experiments) if (e.source && !keep(e.source)) e.source = null
 }
 export function translate(p: Project, ids: Set<string>, dx: number, dy: number) {

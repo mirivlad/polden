@@ -1,3 +1,4 @@
+import { initVariants } from './variants'
 import { initLibrary } from './library'
 import { readModel, type Resource } from './resources'
 import { initFiles, modelPicker } from './files'
@@ -17,6 +18,10 @@ import {
   serializeChecked,
   next,
   pinPositions,
+  selectMode,
+  withVariant,
+  fileVersion,
+  type Variant,
   Problem,
   maxBytes,
   type Project,
@@ -91,6 +96,7 @@ function showProblems(issues: Problem[]) {
 function stop() {
   worker?.abort()
   worker = undefined
+  field('variants').disabled = false
   el('run').textContent = '▶ Пуск'
 }
 function change(p: Project, record = true) {
@@ -162,7 +168,7 @@ function save() {
     fail(e)
   }
 }
-async function run() {
+async function run(variant?: Variant) {
   if (worker) {
     stop()
     status('Расчёт остановлен')
@@ -177,14 +183,18 @@ async function run() {
   const job = (worker = new AbortController())
   result = undefined
   draw()
+  field('variants').disabled = true
   el('run').textContent = '■ Стоп'
   status('Выполняется расчёт…')
   try {
-    const data = await simulate(project, revision, job.signal)
+    const snapshot = variant ? withVariant(project, variant) : project
+    const data = await simulate(snapshot, revision, job.signal)
     if (job !== worker) return
     if (updateModels) {
       edit((p) => (p.models = { ...build }))
     }
+    el('variant-result').textContent = variant ? 'Вариант · ' + variant.name : ''
+    el('variant-result').hidden = !variant
     result = data
     status('Готово · ' + data.x.length + ' отсч.')
     draw()
@@ -195,9 +205,12 @@ async function run() {
   }
 }
 function draw() {
+  if (!result) el('variant-result').hidden = true
+  el('hint').hidden = !!result && tool === 'select' && !start
   scope(result, project, highlight)
 }
 initScope(draw, download)
+initVariants(() => project, edit, run)
 initFiles(() => project, edit, download)
 let pendingModel: Resource | undefined
 initLibrary(
@@ -255,7 +268,7 @@ function paint(source = project) {
       return `<g data-id="${c.id}" class="component ${selection.has(c.id) ? 'selected' : ''}" transform="translate(${c.x} ${c.y})">
  <g transform="rotate(${90 * c.turn})"><rect x="-40" y="-22" width="80" height="44" rx="5" fill="${selection.has(c.id) ? '#d3eeea' : 'transparent'}"/>
  <path d="${part.symbol}" stroke="currentColor" fill="none" stroke-width="2.6"/></g>
- ${gate ? `<text text-anchor="middle" y="5">${c.model === 'IN' ? c.params.level : c.model}</text><text text-anchor="middle" y="-35">${c.id}</text>` : c.model === 'G' ? '' : `<g text-anchor="${vertical ? 'start' : 'middle'}"><text class="name" x="${tx}" y="${vertical ? -5 : -23}">${c.id}</text><text x="${tx}" y="${vertical ? 16 : 31}">${c.params.value != null ? display(c.params.value, part.unit) : c.model === 'S' ? (c.params.closed ? 'Вкл' : 'Выкл') : ''}</text></g>`}</g>`
+ ${gate ? `<text text-anchor="middle" y="5">${c.model === 'IN' ? c.params.level : c.model}</text><text text-anchor="middle" y="-35">${c.id}</text>` : c.model === 'G' ? '' : `<g text-anchor="${vertical ? 'start' : 'middle'}"><text class="name" x="${tx}" y="${vertical ? -5 : c.model === 'Q' ? -32 : -23}">${c.id}</text><text x="${tx}" y="${vertical ? 16 : 31}">${c.params.value != null ? display(c.params.value, part.unit) : c.model === 'S' ? (c.params.closed ? 'Вкл' : 'Выкл') : ''}</text></g>`}</g>`
     })
     .join('')
   sheet.innerHTML =
@@ -316,9 +329,9 @@ function prop(
 function render() {
   field('title').value = project.title
   field('mode').value = project.experiments[0].mode
-  const blocks = project.resources.some((r) => r.type === 'model' && readModel(r).type === 'SUBCKT')
-  el('rev').textContent =
-    (blocks ? '.psim v3 · ' : project.resources.length ? '.psim v2 · ' : '') + 'Ред. ' + revision
+  const version = fileVersion(project)
+  el('rev').textContent = (version > 1 ? '.psim v' + version + ' · ' : '') + 'Ред. ' + revision
+  el('variants').textContent = 'Варианты…' + (project.variants?.length ? ' (' + project.variants.length + ')' : '')
   el('files').textContent =
     'Файлы проекта…' + (project.resources.length ? ' (' + project.resources.length + ')' : '')
   for (const key of ['select', 'wire', 'A', 'B']) el(key).classList.toggle('active', tool === key)
@@ -846,13 +859,10 @@ for (const [key, factor] of [
     }
     paint()
   }
-el('mode').onchange = () =>
-  edit((p) => {
-    const mode = field('mode').value as Project['experiments'][0]['mode']
-    const [start, stop, step] =
-      mode === 'dc' ? [0, 5, 0.05] : mode === 'ac' ? [1, 100000, 40] : [0, 0.005, 1e-6]
-    p.experiments[0] = { mode, start, stop, step, source: null }
-  })
+el('mode').onchange = () => {
+  edit((p) => selectMode(p, field('mode').value as Project['experiments'][0]['mode']))
+  field('mode').value = project.experiments[0].mode
+}
 el('netlist').onclick = () => {
   try {
     download(compile(project).deck, project.title + '.cir')
@@ -864,7 +874,7 @@ el('title').onchange = () => {
   edit((p) => (p.title = field('title').value))
   field('title').value = project.title
 }
-el('run').onclick = run
+el('run').onclick = () => run()
 el('download').onclick = el('save').onclick = save
 el('new').onclick = () => replace(blank())
 el('rc').onclick = () => replace(example())
@@ -873,13 +883,23 @@ el('logic').onclick = () => replace(mixedExample(false))
 el('mixed').onclick = () => replace(mixedExample(true))
 el('open').onclick = () => field('file').click()
 let fileRequest = 0
-field('file').onchange = async () => {
-  const request = ++fileRequest,
-    initial = revision
+for (const button of document.querySelectorAll<HTMLButtonElement>('[data-example]'))
+  button.onclick = () =>
+    loadProject(async () => {
+      const response = await fetch(button.dataset.example!)
+      if (!response.ok) throw Error('Не удалось открыть пример.')
+      return response.blob()
+    })
+field('file').onchange = () => {
   const file = field('file').files?.[0]
   field('file').value = ''
-  if (!file) return
+  if (file) loadProject(async () => file)
+}
+async function loadProject(read: () => Promise<Blob>) {
+  const request = ++fileRequest,
+    initial = revision
   try {
+    const file = await read()
     if (file.size > maxBytes) throw new Error('Файл больше 2 МиБ')
     const loaded = await open(await file.arrayBuffer())
     if (request !== fileRequest || revision !== initial) return

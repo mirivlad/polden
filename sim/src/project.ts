@@ -53,9 +53,19 @@ const formatV2 = format.extend({
 export const schemaV2 = z.toJSONSchema(formatV2)
 const formatV3 = formatV2.extend({ schemaVersion: z.literal(3) })
 export const schemaV3 = z.toJSONSchema(formatV3)
+const variant = z.strictObject({
+  name: z.string().trim().min(1).max(48),
+  values: z.record(id, z.number().min(-1e12).max(1e12)),
+})
+const formatV4 = formatV3.extend({
+  schemaVersion: z.literal(4),
+  variants: z.array(variant).max(32).optional(),
+})
+export const schemaV4 = z.toJSONSchema(formatV4)
+export type Variant = z.infer<typeof variant>
 export const modelSchema = z.toJSONSchema(primitive)
 export const blockSchema = z.toJSONSchema(model)
-export type Project = z.infer<typeof formatV3>
+export type Project = z.infer<typeof formatV4>
 export type Component = Project['components'][number]
 export type Point = { x: number; y: number }
 export class Problem extends Error {
@@ -69,7 +79,7 @@ export class Problem extends Error {
 }
 export function blank(title = 'Без названия'): Project {
   return {
-    schemaVersion: 3,
+    schemaVersion: 4,
     resources: [],
     title,
     models: { ...build },
@@ -82,12 +92,29 @@ export function blank(title = 'Без названия'): Project {
     view: { x: 0, y: 0, zoom: 1 },
   }
 }
+// The first entry is active, including in files saved by earlier versions.
+export function selectMode(p: Project, mode: Project['experiments'][number]['mode']) {
+  const index = p.experiments.findIndex((e) => e.mode === mode)
+  if (index >= 0) {
+    const [saved] = p.experiments.splice(index, 1)
+    p.experiments.unshift(saved)
+    return
+  }
+  if (p.experiments.length === 16)
+    throw new Problem('limit', 'В проекте уже 16 расчётов. Можно выбрать один из сохранённых режимов.')
+  const [start, stop, step] =
+    mode === 'dc' ? [0, 5, 0.05] : mode === 'ac' ? [1, 100000, 40] : [0, 0.005, 1e-6]
+  p.experiments.unshift({ mode, start, stop, step, source: null })
+}
 export function check(data: unknown): Project {
   if (
     !data ||
     typeof data !== 'object' ||
     !('schemaVersion' in data) ||
-    (data.schemaVersion !== 1 && data.schemaVersion !== 2 && data.schemaVersion !== 3)
+    (data.schemaVersion !== 1 &&
+      data.schemaVersion !== 2 &&
+      data.schemaVersion !== 3 &&
+      data.schemaVersion !== 4)
   )
     throw new Problem('version', 'Версия проекта не поддерживается. Исходный файл сохранён без изменений.')
   const parsed =
@@ -95,7 +122,9 @@ export function check(data: unknown): Project {
       ? format.safeParse(data)
       : data.schemaVersion === 2
         ? formatV2.safeParse(data)
-        : formatV3.safeParse(data)
+        : data.schemaVersion === 3
+          ? formatV3.safeParse(data)
+          : formatV4.safeParse(data)
   if (!parsed.success) {
     const path = parsed.error.issues[0].path
     if (path[0] === 'resources' && data.schemaVersion !== 1) {
@@ -116,7 +145,7 @@ export function check(data: unknown): Project {
   }
   const p: Project = {
     ...parsed.data,
-    schemaVersion: 3,
+    schemaVersion: 4,
     resources: parsed.data.schemaVersion === 1 ? [] : parsed.data.resources,
   }
   const files = new Set<string>()
@@ -136,7 +165,7 @@ export function check(data: unknown): Project {
   for (const r of p.resources)
     if (r.type === 'model') {
       const m = readModel(r)
-      if (m.type === 'SUBCKT' && data.schemaVersion !== 3)
+      if (m.type === 'SUBCKT' && data.schemaVersion < 3)
         throw new Problem('version', 'Для подсхем нужен формат v3.')
       models.set(r.id, m)
     }
@@ -190,6 +219,20 @@ export function check(data: unknown): Project {
       throw new Problem('parameter', 'Проверьте параметры ' + c.id, c.id)
     for (const pin of part.pins) pins.add(c.id + '.' + pin)
   }
+  if (p.variants) {
+    const names = new Set<string>()
+    const parts = new Map(p.components.map((c) => [c.id, c]))
+    for (const { name, values } of p.variants) {
+      if (names.has(name)) throw new Problem('variant', 'Повтор названия варианта «' + name + '».')
+      names.add(name)
+      if (!Object.keys(values).length) throw new Problem('variant', 'Укажите хотя бы один номинал.')
+      for (const [id, value] of Object.entries(values)) {
+        const part = parts.get(id)
+        if (!part || !canVary(part) || (['R', 'L', 'C'].includes(part.model) && value <= 0))
+          throw new Problem('variant', 'Проверьте ' + id + ' в варианте «' + name + '».')
+      }
+    }
+  }
   for (const j of p.junctions) pins.add(j.id)
   function exists(key: string) {
     if (!pins.has(key)) throw new Problem('terminal', 'Не найден вывод ' + key, key)
@@ -238,12 +281,29 @@ export async function open(bytes: ArrayBuffer) {
 export function serialize(project: Project) {
   return serializeChecked(check(project))
 }
-export function serializeChecked({ resources, ...p }: Project) {
-  // Keep plain circuits readable by 1.0, including after undoing the first attachment.
-  const blocks = resources.some((r) => r.type === 'model' && readModel(r).type === 'SUBCKT')
-  const text = JSON.stringify(
-    resources.length ? { ...p, schemaVersion: blocks ? 3 : 2, resources } : { ...p, schemaVersion: 1 },
+export function canVary(c: Component) {
+  return ['R', 'L', 'C', 'V', 'I', 'Vsin', 'Isin', 'Vpulse', 'Ipulse'].includes(c.model)
+}
+export function withVariant(p: Project, variant: Variant): Project {
+  const components = p.components.map((c) =>
+    Object.hasOwn(variant.values, c.id) ? { ...c, params: { ...c.params, value: variant.values[c.id] } } : c,
   )
+  return check({ ...p, components })
+}
+export function fileVersion(p: Project) {
+  if (p.variants?.length) return 4
+  if (!p.resources.length) return 1
+  return p.resources.some((r) => r.type === 'model' && readModel(r).type === 'SUBCKT') ? 3 : 2
+}
+export function serializeChecked(project: Project) {
+  const { resources, variants, ...p } = project
+  const schemaVersion = fileVersion(project)
+  const text = JSON.stringify({
+    ...p,
+    schemaVersion,
+    resources: schemaVersion > 1 ? resources : undefined,
+    variants: schemaVersion === 4 ? variants : undefined,
+  })
   if (new TextEncoder().encode(text).length > maxBytes) throw new Problem('size', 'Проект больше 2 МиБ')
   return text
 }

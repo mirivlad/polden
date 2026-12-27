@@ -32,6 +32,20 @@ export function nearest(x: Float64Array, value: number) {
   }
   return Math.abs(x[a] - value) < Math.abs(x[b] - value) ? a : b
 }
+// Find the contiguous passband containing the reference sample on a log frequency axis.
+export function passband(x: Float64Array, y: Float64Array, index: number) {
+  const level = y[index] / Math.SQRT2
+  function crossing(direction: number) {
+    if (!level) return
+    for (let i = index + direction; i >= 0 && i < x.length; i += direction) {
+      if (y[i] > level) continue
+      const prev = i - direction
+      const fraction = (level - y[prev]) / (y[i] - y[prev])
+      return x[prev] * (x[i] / x[prev]) ** fraction
+    }
+  }
+  return { low: crossing(-1), high: crossing(1) }
+}
 export function csv(data: Data, unit: string) {
   const header = ['X (' + unit + ')', ...data.lines.map((l) => l.id + ' (' + l.unit + ')')]
   const rows = [header.join(',')]

@@ -581,3 +581,42 @@ main:has(#instruments[hidden]) {
   padding: 8px 0;
   background: #f6fafc;
 }
+#bandwidth th,
+#bandwidth td {
+  text-align: right;
+  padding: 8px;
+}
+#bandwidth th:first-child,
+#bandwidth td:first-child {
+  text-align: left;
+}
+#bandwidth p {
+  color: #546d82;
+}
+#variants {
+  margin-top: 6px;
+  color: var(--blue);
+  background: #e8f0f7;
+  width: 100%;
+}
+#variant-values {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+#variant-values label {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+#variant-message {
+  color: #b33622;
+  margin-top: 10px;
+}
+#variant-result {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--teal);
+  overflow-wrap: anywhere;
+  margin-bottom: 4px;
+}

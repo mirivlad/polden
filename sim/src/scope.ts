@@ -1,5 +1,5 @@
-import { display } from './catalog'
-import { statistics, nearest, csv, edges, envelope, type Data } from './measure'
+import { display, number } from './catalog'
+import { statistics, nearest, csv, edges, envelope, passband, type Data } from './measure'
 import type { Project } from './project'
 const canvas = document.querySelector('canvas')!,
   ctx = canvas.getContext('2d')!
@@ -25,6 +25,39 @@ function sample(v: number, u: string) {
   return u === 'лог.' ? (v === 0.5 ? 'U' : String(v)) : display(+v.toPrecision(5), u)
 }
 export function initScope(refresh: () => void, download: (text: string, name: string) => void) {
+  const dialog = text('bandwidth') as HTMLDialogElement
+  const frequency = text('frequency') as HTMLInputElement
+  function response() {
+    const body = dialog.querySelector('tbody')!
+    body.replaceChildren()
+    if (!data) return
+    const { x, lines } = data
+    const hz = number(frequency.value, 'Гц')
+    const note = text('band-note')
+    const last = x[x.length - 1]
+    // DEC sweeps can finish a few ulps short of the requested endpoint.
+    if (!(hz >= x[0] * (1 - 1e-9) && hz <= last * (1 + 1e-9))) {
+      note.textContent = 'Задайте частоту от ' + sample(x[0], 'Гц') + ' до ' + sample(last, 'Гц')
+      return
+    }
+    const index = nearest(x, hz)
+    note.textContent = 'Ближайший отсчёт · ' + sample(x[index], 'Гц')
+    const boundary = (f?: number) => (f === undefined ? '—' : sample(f, 'Гц'))
+    for (const { id, values, unit } of lines) {
+      const { low, high } = passband(x, values, index)
+      const row = body.insertRow()
+      for (const value of [id, sample(values[index], unit), boundary(low), boundary(high)])
+        row.insertCell().textContent = value
+    }
+  }
+  frequency.oninput = response
+  text('response').onclick = () => {
+    if (!data) return
+    frequency.value = display(locationAt(0.5), 'Гц')
+    response()
+    dialog.showModal()
+    frequency.select()
+  }
   canvas.onpointerdown = (e) => {
     if (!data || from === to) return
     const i = nearest(data.x, locationAt((e.offsetX - 60) / (canvas.clientWidth - 90)))
@@ -148,7 +181,9 @@ export function scope(next: Data | undefined, p: Project, highlight: (pin: strin
   ctx.fillStyle = '#bad0df'
   const values = text('values')
   values.replaceChildren()
-  for (const key of ['zoom', 'all', 'trigger', 'table', 'csv', 'events', 'reading'])
+  field('trigger').hidden = log
+  field('response').hidden = !log
+  for (const key of ['zoom', 'all', 'trigger', 'response', 'table', 'csv', 'events', 'reading'])
     field(key).disabled = !data
   text('delta').textContent = ''
   canvas.tabIndex = data && from !== to ? 0 : -1
@@ -173,6 +208,13 @@ export function scope(next: Data | undefined, p: Project, highlight: (pin: strin
     ].join('. '),
   )
   field('events').hidden = !events.length
+  if (log) {
+    const source = p.experiments[0].source
+    const input = p.components.find((c) => (source ? c.id === source : /^[VI](sin|pulse)?$/.test(c.model)))
+    if (input)
+      text('band-source').textContent =
+        'Сигнал AC · ' + input.id + ' · амплитуда 1 ' + (input.model.startsWith('I') ? 'А' : 'В')
+  }
   field('trigger').disabled = mode !== 'tran'
   const a = Math.min(start, end),
     b = Math.max(start, end)

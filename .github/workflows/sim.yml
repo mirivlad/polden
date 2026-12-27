@@ -55,6 +55,7 @@ jobs:
           node tests/library.mjs
           node tests/access.mjs
           node tests/analog.mjs
+          node tests/amplifier.mjs
           node tests/mixed.mjs
           node tests/scope.mjs
           node tests/cancel.mjs
