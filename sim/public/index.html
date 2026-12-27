@@ -51,6 +51,7 @@
       <aside>
         <h2>Компоненты</h2>
         <input id="search" placeholder="Поиск по названию" aria-label="Поиск компонентов" />
+        <button id="library">Библиотека…</button>
         <div id="parts"></div>
       </aside>
       <section id="board">
@@ -108,6 +109,33 @@
         <thead></thead>
         <tbody></tbody>
       </table>
+    </dialog>
+    <dialog id="library-dialog" aria-labelledby="library-title">
+      <form method="dialog"><button style="float:right">Закрыть</button></form>
+      <h2 id="library-title">Библиотека моделей</h2>
+      <button id="from-sheet" class="active">Из выделения…</button>
+      <button id="import-spice">Импорт SPICE…</button>
+      <form id="library-form" hidden>
+        <div class="library-fields">
+          <label>Название<input id="library-name" required maxlength="80" placeholder="Например, Фильтр" /></label>
+          <label>Версия<input id="library-version" required maxlength="24" value="1" /></label>
+          <label>Источник<input id="library-source" required maxlength="160" placeholder="Автор модели" /></label>
+          <label>Условия распространения<input id="library-license" required maxlength="160" placeholder="Только для себя" /></label>
+        </div>
+        <div id="spice-fields">
+          <label>Одна .model (D, NPN) или .subckt (R, L, C) до 4 КиБ<input id="spice-file" type="file" /></label>
+        </div>
+        <div id="block-fields">
+          <p>Задайте 2–8 выводов строчными латинскими буквами и цифрами. Начните с буквы. У внутренних узлов очистите имя. Знаком • отмечены обязательные выводы.</p>
+          <div id="block-nodes"></div>
+        </div>
+        <div class="library-actions">
+          <button class="active">Сохранить в личную</button>
+          <button id="cancel-library" type="button">Отмена</button>
+        </div>
+      </form>
+      <p role="status" id="library-message"></p>
+      <section id="library-list" aria-label="Доступные модели"></section>
     </dialog>
     <dialog id="assets" aria-labelledby="assets-title">
       <form method="dialog"><button style="float: right">Закрыть</button></form>

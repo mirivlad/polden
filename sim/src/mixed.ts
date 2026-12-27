@@ -1,11 +1,11 @@
 import { catalog, digital } from './catalog'
-import { blank, Problem, type Project, type Component } from './project'
+import { pinsOf, blank, Problem, type Project, type Component } from './project'
 export function logicNets(p: Project, net: (key: string) => string) {
   const analog = new Set(['0']),
     digitalNodes = new Set<string>(),
     drivers = new Set<string>()
   for (const c of p.components) {
-    for (const pin of catalog[c.model].pins) {
+    for (const pin of pinsOf(p, c)) {
       const n = net(c.id + '.' + pin)
       if (digital(c.model, pin)) {
         digitalNodes.add(n)

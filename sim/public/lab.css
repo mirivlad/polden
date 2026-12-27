@@ -527,3 +527,57 @@ main:has(#instruments[hidden]) {
 #properties select {
   margin-top: 5px;
 }
+#library {
+  width: 100%;
+  margin-top: 8px;
+  color: var(--blue);
+  background: #e8f0f7;
+  white-space: normal;
+}
+#library-dialog {
+  width: min(810px, 94vw);
+  max-height: 92vh;
+}
+#library-list small,
+#library-list strong {
+  display: block;
+}
+#library-list small {
+  margin-top: 4px;
+  color: #546d82;
+}
+#library-list button {
+  color: var(--blue);
+}
+#library-message.error {
+  color: #b33622;
+}
+.library-fields,
+#block-nodes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 16px;
+  overflow-wrap: anywhere;
+}
+#library-form {
+  margin-top: 16px;
+  padding: 8px 16px 16px;
+  background: #f6fafc;
+  border-radius: 8px;
+}
+#library-form label {
+  margin: 6px 0;
+}
+#block-nodes {
+  margin-bottom: 12px;
+}
+
+.library-fields {
+  grid-template-columns: 1.2fr 0.6fr 1.2fr 1.4fr;
+}
+.library-actions {
+  position: sticky;
+  bottom: -22px;
+  padding: 8px 0;
+  background: #f6fafc;
+}

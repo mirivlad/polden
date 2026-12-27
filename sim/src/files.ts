@@ -1,4 +1,4 @@
-import { type Project, type Component, serialize } from './project'
+import { blockOf, type Project, type Component, serialize } from './project'
 import { decode, digest, encode, modelLimit, readModel, resourceLimit } from './resources'
 
 const el = (id: string) => document.getElementById(id)!
@@ -9,10 +9,17 @@ export function modelPicker(p: Project, c: Component, edit: Edit) {
   const label = document.createElement('label')
   label.textContent = 'Модель компонента'
   const select = document.createElement('select')
-  select.add(new Option('Встроенная', ''))
-  for (const r of p.resources)
-    if (r.type === 'model' && readModel(r).type === (c.model === 'Q' ? 'NPN' : 'D'))
+  if (c.model !== 'X') select.add(new Option('Встроенная', ''))
+  for (const r of p.resources) {
+    if (r.type !== 'model') continue
+    const m = readModel(r)
+    if (
+      m.type === 'SUBCKT'
+        ? c.model === 'X' && m.pins.join() === blockOf(p, c).pins.join()
+        : m.type === (c.model === 'Q' ? 'NPN' : c.model === 'X' ? null : 'D')
+    )
       select.add(new Option(r.name + ' · ' + r.version + ' · ' + r.sha256.slice(0, 8), r.id))
+  }
   select.add(new Option('Файлы проекта…', '+'))
   select.value = c.modelResource ?? ''
   select.onchange = () => {
@@ -21,10 +28,19 @@ export function modelPicker(p: Project, c: Component, edit: Edit) {
       el('files').click()
       return
     }
+    if (
+      c.model === 'X' &&
+      !confirm('Заменить подсхему и применить номиналы новой версии? Провода и щупы сохранятся.')
+    ) {
+      select.value = c.modelResource!
+      return
+    }
     edit((copy) => {
       const part = copy.components.find((part) => part.id === c.id)!
       if (select.value) part.modelResource = select.value
       else delete part.modelResource
+      if (part.model === 'X')
+        part.params = Object.fromEntries(blockOf(copy, part).parts.map((x) => [x.id, x.value]))
     })
   }
   label.append(select)
@@ -48,9 +64,14 @@ export function initFiles(
   function refresh() {
     const p = current()
     const size = p.resources.reduce((sum, r) => sum + r.size, 0)
+    const version = p.resources.some((r) => r.type === 'model' && readModel(r).type === 'SUBCKT') ? 3 : 2
     el('file-summary').textContent = size
-      ? 'Формат .psim v2 · ' + size.toLocaleString('ru') + ' байт из 1 МиБ. Скачайте проект вместе с файлами.'
-      : 'Пока нет вложений. С первым файлом проект перейдёт в .psim v2. Для открытия понадобится новая версия СИМ.'
+      ? 'Формат .psim v' +
+        version +
+        ' · ' +
+        size.toLocaleString('ru') +
+        ' байт из 1 МиБ. Скачайте проект вместе с файлами.'
+      : 'Пока нет вложений. С первым файлом проект перейдёт в .psim v2 или v3. Для открытия понадобится новая версия СИМ.'
     list.replaceChildren()
     for (const r of p.resources) {
       const row = document.createElement('div')
@@ -65,7 +86,11 @@ export function initFiles(
       usage.textContent =
         r.type === 'image'
           ? 'Двоичный образ'
-          : (readModel(r).type === 'D' ? 'Диод' : 'Транзистор NPN') +
+          : (readModel(r).type === 'D'
+              ? 'Диод'
+              : readModel(r).type === 'SUBCKT'
+                ? 'Подсхема'
+                : 'Транзистор NPN') +
             ' · ' +
             (owners.join(', ') || 'Не назначена')
       info.append(title, metadata, usage)

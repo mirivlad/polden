@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { resource, resourceLimit, readModel, decode, digest, model } from './resources'
+import { resource, resourceLimit, readModel, decode, digest, model, primitive, type Model } from './resources'
 import { catalog } from './catalog'
 declare const ENGINE: string, MODELS: string
 export const build = { engine: 'ngspice-46', sha256: ENGINE, library: 'polden-1', modelsSha256: MODELS }
@@ -51,8 +51,11 @@ const formatV2 = format.extend({
   resources: z.array(resource).max(64),
 })
 export const schemaV2 = z.toJSONSchema(formatV2)
-export const modelSchema = z.toJSONSchema(model)
-export type Project = z.infer<typeof formatV2>
+const formatV3 = formatV2.extend({ schemaVersion: z.literal(3) })
+export const schemaV3 = z.toJSONSchema(formatV3)
+export const modelSchema = z.toJSONSchema(primitive)
+export const blockSchema = z.toJSONSchema(model)
+export type Project = z.infer<typeof formatV3>
 export type Component = Project['components'][number]
 export type Point = { x: number; y: number }
 export class Problem extends Error {
@@ -66,7 +69,7 @@ export class Problem extends Error {
 }
 export function blank(title = 'Без названия'): Project {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     resources: [],
     title,
     models: { ...build },
@@ -84,13 +87,18 @@ export function check(data: unknown): Project {
     !data ||
     typeof data !== 'object' ||
     !('schemaVersion' in data) ||
-    (data.schemaVersion !== 1 && data.schemaVersion !== 2)
+    (data.schemaVersion !== 1 && data.schemaVersion !== 2 && data.schemaVersion !== 3)
   )
     throw new Problem('version', 'Версия проекта не поддерживается. Исходный файл сохранён без изменений.')
-  const parsed = data.schemaVersion === 1 ? format.safeParse(data) : formatV2.safeParse(data)
+  const parsed =
+    data.schemaVersion === 1
+      ? format.safeParse(data)
+      : data.schemaVersion === 2
+        ? formatV2.safeParse(data)
+        : formatV3.safeParse(data)
   if (!parsed.success) {
     const path = parsed.error.issues[0].path
-    if (path[0] === 'resources' && data.schemaVersion === 2) {
+    if (path[0] === 'resources' && data.schemaVersion !== 1) {
       // A broken manifest can still identify the component that needs this file.
       const fields = z
         .object({
@@ -106,8 +114,11 @@ export function check(data: unknown): Project {
     }
     throw new Problem('format', 'Некорректное поле ' + path.join('.'))
   }
-  const p: Project =
-    parsed.data.schemaVersion === 1 ? { ...parsed.data, schemaVersion: 2, resources: [] } : parsed.data
+  const p: Project = {
+    ...parsed.data,
+    schemaVersion: 3,
+    resources: parsed.data.schemaVersion === 1 ? [] : parsed.data.resources,
+  }
   const files = new Set<string>()
   const hashes = new Set<string>()
   let total = 0
@@ -121,8 +132,15 @@ export function check(data: unknown): Project {
     files.add(r.id)
     hashes.add(r.sha256)
   }
-  const types = new Map<string, string>()
-  for (const r of p.resources) if (r.type === 'model') types.set(r.id, readModel(r).type)
+  const models = new Map<string, Model>()
+  for (const r of p.resources)
+    if (r.type === 'model') {
+      const m = readModel(r)
+      if (m.type === 'SUBCKT' && data.schemaVersion !== 3)
+        throw new Problem('version', 'Для подсхем нужен формат v3.')
+      models.set(r.id, m)
+    }
+  let expanded = p.components.length
   const ids = new Set<string>(),
     pins = new Set<string>()
   for (const obj of [...p.components, ...p.junctions, ...p.wires, ...p.labels, ...p.probes]) {
@@ -130,12 +148,22 @@ export function check(data: unknown): Project {
     ids.add(obj.id)
   }
   for (const c of p.components) {
+    if (c.model === 'X') {
+      const m = c.modelResource && models.get(c.modelResource)
+      if (!m || m.type !== 'SUBCKT') throw new Problem('resource', c.id + ' — нет подсхемы', c.id)
+      expanded += m.parts.length - 1
+      if (expanded > 500) throw new Problem('size', 'После раскрытия подсхем больше 500 элементов.', c.id)
+      if (Object.keys(c.params).length !== m.parts.length || m.parts.some((part) => !(c.params[part.id] > 0)))
+        throw new Problem('parameter', 'Проверьте номиналы подсхемы ' + c.id, c.id)
+      for (const pin of m.pins) pins.add(c.id + '.' + pin)
+      continue
+    }
     if (!Object.hasOwn(catalog, c.model)) throw new Problem('model', 'Неизвестная модель ' + c.model, c.id)
     if (c.modelResource) {
       const expected = c.model === 'Q' ? 'NPN' : ['D', 'LED'].includes(c.model) ? 'D' : null
       if (!files.has(c.modelResource))
         throw new Problem('resource', c.id + ' — нет модели ' + c.modelResource, c.id)
-      if (types.get(c.modelResource) !== expected)
+      if (models.get(c.modelResource)?.type !== expected)
         throw new Problem('resource', c.id + ' — несовместимая модель ' + c.modelResource, c.id)
     }
     const part = catalog[c.model]
@@ -212,7 +240,10 @@ export function serialize(project: Project) {
 }
 export function serializeChecked({ resources, ...p }: Project) {
   // Keep plain circuits readable by 1.0, including after undoing the first attachment.
-  const text = JSON.stringify(resources.length ? { ...p, resources } : { ...p, schemaVersion: 1 })
+  const blocks = resources.some((r) => r.type === 'model' && readModel(r).type === 'SUBCKT')
+  const text = JSON.stringify(
+    resources.length ? { ...p, schemaVersion: blocks ? 3 : 2, resources } : { ...p, schemaVersion: 1 },
+  )
   if (new TextEncoder().encode(text).length > maxBytes) throw new Problem('size', 'Проект больше 2 МиБ')
   return text
 }
@@ -224,11 +255,26 @@ export function next(p: Project, prefix: string) {
   while (ids.has(prefix + i)) i++
   return prefix + i
 }
-export function pinPositions(c: Component) {
-  const pins = catalog[c.model].pins
+export function blockOf(p: Project, c: Component) {
+  const r = p.resources.find((r) => r.id === c.modelResource)
+  const m = r && readModel(r)
+  if (m?.type !== 'SUBCKT') throw new Problem('resource', 'Нет подсхемы ' + c.id, c.id)
+  return m
+}
+export function pinsOf(p: Project, c: Component) {
+  return c.model === 'X' ? blockOf(p, c).pins : catalog[c.model].pins
+}
+export function pinPositions(c: Component, p: Project) {
+  const pins = pinsOf(p, c)
   return pins.map((pin, index) => {
     let x = pins.length === 1 ? (c.model === 'G' ? 0 : 40) : index === pins.length - 1 ? 40 : -40,
       y = pins.length === 3 && index < 2 ? index * 40 - 20 : 0
+    if (c.model === 'X') {
+      const left = Math.ceil(pins.length / 2)
+      const side = index < left
+      x = side ? -60 : 60
+      y = ((side ? index : index - left) - ((side ? left : pins.length - left) - 1) / 2) * 40
+    }
     for (let r = 0; r < c.turn; r++) [x, y] = [-y, x]
     return { key: c.id + '.' + pin, x: c.x + x, y: c.y + y }
   })

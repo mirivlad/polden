@@ -1,9 +1,10 @@
 import { logic } from './catalog'
 import { generate, logicNets, mixedExample } from './mixed'
 export { mixedExample }
+import { blockLines } from './spice'
 import { readModel } from './resources'
 export { check, verified } from './project'
-import { blank, pinPositions, Problem, type Project } from './project'
+import { blank, blockOf, pinPositions, Problem, type Project } from './project'
 export function example(rc = true) {
   const p = blank(rc ? 'Заряд конденсатора' : 'Делитель напряжения')
   p.components = [
@@ -35,7 +36,7 @@ export function example(rc = true) {
 }
 export function networks(p: Project) {
   const nodes = new Map<string, string>()
-  for (const c of p.components) for (const pin of pinPositions(c)) nodes.set(pin.key, pin.key)
+  for (const c of p.components) for (const pin of pinPositions(c, p)) nodes.set(pin.key, pin.key)
   for (const j of p.junctions) nodes.set(j.id, j.id)
   for (const { a, b } of p.wires) {
     const from = nodes.get(a)!,
@@ -51,8 +52,12 @@ export function wiringProblems(p: Project) {
   if (analog && !p.components.some((c) => c.model === 'G'))
     problems.push(new Problem('ground', 'Добавьте землю и соедините её с минусом источника.'))
   for (const c of p.components) {
-    for (const pin of pinPositions(c)) {
-      if (!connected.has(pin.key)) problems.push(new Problem('unwired', 'Подключите вывод ' + pin.key, c.id))
+    for (const pin of pinPositions(c, p)) {
+      if (
+        !connected.has(pin.key) &&
+        !(c.model === 'X' && p.probes.some((q) => q.at === pin.key || q.reference === pin.key))
+      )
+        problems.push(new Problem('unwired', 'Подключите вывод ' + pin.key, c.id))
     }
   }
   if (!p.probes.length) problems.push(new Problem('probe', 'Выберите щуп A и нажмите на вывод схемы.'))
@@ -75,17 +80,18 @@ export function compile(p: Project) {
   const digitalNodes = logicNets(p, net)
   const labels: Record<string, string> = {}
   for (const c of p.components)
-    for (const pin of pinPositions(c)) {
+    for (const pin of pinPositions(c, p)) {
       const n = net(pin.key)
       if (digitalNodes.has(n)) labels[n] ??= pin.key
     }
   const groups: string[][] = []
+  let expanded = p.components.length
   const branches = new Map<string, string>()
   const sources = new Map<string, string>()
   const definitions = new Set<string>()
   for (const [index, c] of p.components.entries()) {
     if (c.model === 'G') continue
-    const pins = pinPositions(c).map((pin) => net(pin.key))
+    const pins = pinPositions(c, p).map((pin) => net(pin.key))
     groups.push(pins)
     const { model, params: a } = c,
       v = a.value,
@@ -93,6 +99,14 @@ export function compile(p: Project) {
     if (logic.includes(model)) {
       if (a.delay <= 0) throw new Problem('delay', 'Задержка должна быть положительной', c.id)
       lines.push(...generate(c, no, pins))
+      continue
+    }
+    if (model === 'X') {
+      const block = blockOf(p, c)
+      expanded += block.parts.length - 1
+      const name = 'block' + no
+      lines.push(['X' + no, ...pins, name].join(' '))
+      definitions.add(blockLines(block, name, a).join('\n'))
       continue
     }
     if (pins[0] === pins[1]) throw new Problem('short', 'Выводы ' + c.id + ' замкнуты', c.id)
@@ -114,6 +128,7 @@ export function compile(p: Project) {
     } else if (c.modelResource) {
       const file = p.resources.find((r) => r.id === c.modelResource)!
       const m = readModel(file)
+      if (m.type === 'SUBCKT') throw new Problem('model', 'Ожидается модель полупроводника', c.id)
       body = 'local' + no
       if (m.type === 'D') {
         name = 'D' + no
@@ -138,7 +153,7 @@ export function compile(p: Project) {
     for (const pins of groups) if (pins.some((n) => reached.has(n))) pins.forEach((n) => reached.add(n))
   }
   for (const c of p.components)
-    if (pinPositions(c).some((pin) => !reached.has(net(pin.key))))
+    if (pinPositions(c, p).some((pin) => !reached.has(net(pin.key))))
       throw new Problem('floating', 'Нет пути к земле у ' + c.id, c.id)
   const channels = p.probes.map((q) => {
     const [id, pin] = q.at.split('.')
@@ -161,10 +176,7 @@ export function compile(p: Project) {
   if (hasLogic && e.mode !== 'tran')
     throw new Problem('mode', 'Для цифровых устройств выберите переходный процесс')
   if (!source && !hasLogic) throw new Problem('source', 'Выберите независимый источник.')
-  const max = Math.min(
-    e.mode === 'tran' && !hasLogic ? 110000 : 90000,
-    Math.floor(1.5e6 / (p.components.length + 1)),
-  )
+  const max = Math.min(e.mode === 'tran' && !hasLogic ? 110000 : 90000, Math.floor(1.5e6 / (expanded + 1)))
   if (e.mode === 'tran') {
     const cycles = p.components.reduce((sum, c) => sum + (c.params.frequency ?? 0) * e.stop, 0)
     if (cycles > max / 8)

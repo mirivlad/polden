@@ -1,3 +1,5 @@
+import { initLibrary } from './library'
+import { readModel, type Resource } from './resources'
 import { initFiles, modelPicker } from './files'
 import { simulate } from './run'
 import { initScope, scope } from './scope'
@@ -7,6 +9,7 @@ import { checkpoint, detach, drafts } from './drafts'
 import { catalog, display, number, params, logic } from './catalog'
 import {
   blank,
+  blockOf,
   build,
   check,
   open,
@@ -196,6 +199,19 @@ function draw() {
 }
 initScope(draw, download)
 initFiles(() => project, edit, download)
+let pendingModel: Resource | undefined
+initLibrary(
+  () => project,
+  ids,
+  edit,
+  (r, keyboard) => {
+    pendingModel = r
+    choose('add:library')
+    if (keyboard) place({ x: snap(project.view.x), y: snap(project.view.y) })
+    sheet.focus()
+  },
+  download,
+)
 function highlight(pin: string) {
   highlighted = highlighted === pin ? '' : pin
   paint()
@@ -221,6 +237,17 @@ function paint(source = project) {
   const selection = ids()
   const parts = components
     .map((c) => {
+      if (c.model === 'X') {
+        const block = blockOf(source, c)
+        const height = Math.ceil(block.pins.length / 2) * 40
+        const legs = pinPositions({ ...c, turn: 0, x: 0, y: 0 }, source)
+          .map(({ x, y }, i) => {
+            const label = block.pins[i]
+            return `<path d="M${x} ${y}h${x < 0 ? 14 : -14}" stroke="currentColor"/><text x="${x < 0 ? -41 : 41}" y="${y + 4}" text-anchor="${x < 0 ? 'start' : 'end'}" ${label.length > 4 ? 'textLength="37" lengthAdjust="spacingAndGlyphs"' : ''}>${label}</text>`
+          })
+          .join('')
+        return `<g data-id="${c.id}" class="component ${selection.has(c.id) ? 'selected' : ''}" transform="translate(${c.x} ${c.y})"><g transform="rotate(${90 * c.turn})"><rect x="-46" y="${-height / 2}" width="92" height="${height}" rx="5" stroke="currentColor" fill="${selection.has(c.id) ? '#d3eeea' : 'white'}"/>${legs}</g><text class="name" text-anchor="middle" y="${c.turn % 2 ? -69 : -height / 2 - 9}">${c.id}</text></g>`
+      }
       const part = catalog[c.model],
         vertical = c.turn % 2,
         tx = vertical ? 32 : 0,
@@ -252,6 +279,12 @@ function paint(source = project) {
           `<g pointer-events="none" transform="translate(${at(q.at).x} ${at(q.at).y})"><path d="M0 0l16 -20" stroke="${colors.get(q.id) ?? '#268'}" stroke-width="2"/><circle cx="18" cy="-22" r="11" fill="${colors.get(q.id) ?? '#268'}"/><text x="18" y="-17" text-anchor="middle" style="fill:white">${q.id}</text></g>`,
       )
       .join('')
+  for (const c of components) {
+    if (!c.modelResource) continue
+    const name = source.resources.find((r) => r.id === c.modelResource)!.name.slice(0, -5)
+    const label = sheet.querySelector('[data-id="' + c.id + '"] .name')!
+    label.textContent = c.id + ' · ' + (name.length > 14 ? name.slice(0, 13) + '…' : name)
+  }
   el('fit').textContent = Math.round(100 * view.zoom) + '%'
 }
 function prop(
@@ -283,8 +316,11 @@ function prop(
 function render() {
   field('title').value = project.title
   field('mode').value = project.experiments[0].mode
-  el('rev').textContent = (project.resources.length ? '.psim v2 · ' : '') + 'Ред. ' + revision
-  el('files').textContent = 'Файлы проекта…' + (project.resources.length ? ' (' + project.resources.length + ')' : '')
+  const blocks = project.resources.some((r) => r.type === 'model' && readModel(r).type === 'SUBCKT')
+  el('rev').textContent =
+    (blocks ? '.psim v3 · ' : project.resources.length ? '.psim v2 · ' : '') + 'Ред. ' + revision
+  el('files').textContent =
+    'Файлы проекта…' + (project.resources.length ? ' (' + project.resources.length + ')' : '')
   for (const key of ['select', 'wire', 'A', 'B']) el(key).classList.toggle('active', tool === key)
   el('parts')
     .querySelectorAll('button')
@@ -296,7 +332,7 @@ function render() {
   field('delete').disabled = !selected
   field('copy').disabled = !c
   el('properties').textContent = c
-    ? c.id + ' · ' + catalog[c.model].name
+    ? c.id + ' · ' + (c.model === 'X' ? 'Подсхема' : catalog[c.model].name)
     : 'Выберите элемент на схеме, чтобы изменить его параметры.'
   if (c && ['M', 'V', 'Vsin', 'Vpulse'].includes(c.model)) {
     const b = document.createElement('button')
@@ -308,11 +344,20 @@ function render() {
       })
     el('properties').append(b)
   }
-  if (c && ['Q', 'D', 'LED'].includes(c.model)) el('properties').append(modelPicker(project, c, edit))
+  if (c && ['Q', 'D', 'LED', 'X'].includes(c.model)) {
+    el('properties').append(modelPicker(project, c, edit))
+    const r = project.resources.find((r) => r.id === c.modelResource)
+    if (r) {
+      const note = document.createElement('small')
+      note.textContent = r.source
+      el('properties').append(note)
+    }
+  }
   if (c?.model === 'FF') el('properties').append(' · начальный выход Q = 0')
   if (c)
     for (const key of Object.keys(c.params)) {
-      const [name, unit] = params[key] ?? ['Номинал', catalog[c.model].unit]
+      const [name, unit] =
+        c.model === 'X' ? [key, catalog[key[0]].unit] : (params[key] ?? ['Номинал', catalog[c.model].unit])
       prop(
         name,
         c.params[key],
@@ -400,6 +445,17 @@ function place(at: Point) {
   const model = tool.slice(4)
   group.clear()
   edit((p) => {
+    if (model === 'library' && pendingModel) {
+      const file = p.resources.find((r) => r.sha256 === pendingModel!.sha256) ?? pendingModel
+      if (!p.resources.includes(file)) p.resources.push(file)
+      const m = readModel(file)
+      const kind = m.type === 'D' ? 'D' : m.type === 'NPN' ? 'Q' : 'X'
+      selected = next(p, kind)
+      const params =
+        m.type === 'SUBCKT' ? Object.fromEntries(m.parts.map((part) => [part.id, part.value])) : {}
+      p.components.push({ id: selected, model: kind, modelResource: file.id, turn: 0, ...at, params })
+      return
+    }
     selected = next(p, model)
     p.components.push({ id: selected, model, turn: 0, ...at, params: { ...catalog[model].defaults } })
   })
@@ -533,7 +589,7 @@ sheet.onpointercancel = () => {
 }
 function editNominal(e: PointerEvent) {
   const input = el('properties').querySelector('input')
-  if (!input || !selected) return
+  if (!input || !selected || project.components.some((c) => c.id === selected && c.model === 'X')) return
   const inline = input.cloneNode() as HTMLInputElement
   const box = el('board').getBoundingClientRect()
   inline.id = 'inline'

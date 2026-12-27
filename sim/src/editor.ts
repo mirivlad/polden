@@ -1,6 +1,9 @@
 import { next, pinPositions, type Project, type Point } from './project'
 export function terminals(p: Project) {
-  return [...p.components.flatMap(pinPositions), ...p.junctions.map((j) => ({ ...j, key: j.id }))]
+  return [
+    ...p.components.flatMap((c) => pinPositions(c, p)),
+    ...p.junctions.map((j) => ({ ...j, key: j.id })),
+  ]
 }
 export function connect(p: Project, a: string, b: string, bends: Point[] = []) {
   if (a !== b) p.wires.push({ id: next(p, 'W'), a, b, bends })

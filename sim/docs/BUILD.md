@@ -41,7 +41,7 @@ services:
 
 ```sh
 set -e
-for test in scenario editor resources access analog mixed scope cancel long failure offline update
+for test in scenario editor resources library access analog mixed scope cancel long failure offline update
 do
   node "tests/$test.mjs"
 done
@@ -88,7 +88,7 @@ docker build -t polden-sim:local .
 
 ## Выпуск СИМ
 
-1. Согласуйте версию в package.json и package-lock.json. Дождитесь успешных проверок СИМ и САПР для коммита в main. Создайте на нём тег `sim-vX.Y.Z`. Теги `v*` и `latest` зарезервированы за САПР.
+1. Согласуйте версию в package.json, package-lock.json и compose.yaml. Дождитесь успешных проверок СИМ и САПР для коммита в main. Создайте на нём тег `sim-vX.Y.Z`. Теги `v*` и `latest` зарезервированы за САПР.
 2. Дождитесь завершения Polden SIM на теге. В артефакте `sim-release` находятся проверенный образ Linux amd64, сайт, IMAGE-ID и CLIENT.sha256. Задача publish-sim сверяет коммит с main, отправляет только версионный образ СИМ в GHCR и сверяет его ID после загрузки.
-3. Из той же ревизии подготовьте исходный комплект по инструкции выше. Добавьте руководство, описание формата, схему JSON, сведения о лицензиях и SHA256SUMS. Сверьте хеши, версию, ревизию образа и сайт. Проверьте запуск из архива в чистом профиле браузера.
+3. Из той же ревизии подготовьте исходный комплект по инструкции выше. Добавьте compose.yaml, руководство, описание формата, схемы JSON, сведения о лицензиях и SHA256SUMS. Сверьте хеши, версию, ревизию образа и сайт. Проверьте запуск из архива в чистом профиле браузера.
 4. Создайте GitHub Release для существующего тега с `--verify-tag --latest=false`. После публикации повторно скачайте и проверьте вложения. Убедитесь в сохранении GitHub Latest, Git-тега latest и digest образа `ghcr.io/mirivlad/polden:latest`.
