@@ -31,7 +31,7 @@ function transient(module, engine, limit) {
   return vectors
 }
 
-onmessage = async ({ data: { protocol, type, runId, revision, snapshot, experiment, limits } }) => {
+onmessage = async ({ data: { protocol, type, runId, revision, snapshot, state, experiment, limits } }) => {
   const send = (type, payload = {}, transfer = []) =>
     postMessage({ protocol, runId, revision, type, ...payload }, transfer)
   try {
@@ -39,7 +39,7 @@ onmessage = async ({ data: { protocol, type, runId, revision, snapshot, experime
     if (protocol !== 1 || (!live && type !== 'run') || experiment !== 0)
       throw Error('Неизвестная версия протокола')
     const project = await SimModel.verified(snapshot)
-    const compiled = SimModel.compile(project)
+    const compiled = SimModel.compile(project,state)
     const { deck, mode, hasLogic } = compiled
     const { stop, step } = project.experiments[0]
     if (live && (mode !== 'tran' || stop / step > 12000))
@@ -65,7 +65,7 @@ onmessage = async ({ data: { protocol, type, runId, revision, snapshot, experime
         throw Error('Не удалось установить границу расчёта.')
       const code = tick === 1 ? engine.run() : engine.command('resume')
       if (code) throw Error('Не удалось рассчитать схему. Проверьте подключения.')
-      const time = readings(module, engine, compiled, limit, target, live, send)
+      const time = readings(module, engine, compiled, limit, target, live, send, project.experiments[0].start)
       if (tick === count) break
       if (engine.command('delete all')) throw Error('Не удалось снять точку останова.')
       const next = new Promise((resolve) => {
@@ -100,7 +100,7 @@ onmessage = async ({ data: { protocol, type, runId, revision, snapshot, experime
   }
 }
 
-function readings(module, engine, { channels, mode, hasLogic, labels }, limit, target, live, send) {
+function readings(module, engine, { channels, mode, hasLogic, labels }, limit, target, live, send, start) {
   const raw = JSON.parse(engine.getRawResultJson())
   // The bridge queries XSPICE nodes even for analog decks. A subsequent poll
   // returns this diagnostic from the previous call to ngSpice_AllEvtNodes.
@@ -115,7 +115,7 @@ function readings(module, engine, { channels, mode, hasLogic, labels }, limit, t
   if (!binary && (raw.diagnostics.errors.length || !plot || plot.name === 'const'))
     throw Error(raw.diagnostics.errors[0] || 'Проверьте соединения и опорный узел')
   const vectors = binary ? transient(module, engine, limit) : new Map(plot.vectors.map((v) => [v.name, v]))
-  const x = Float64Array.from(
+  const sweep = Float64Array.from(
     mode === 'op'
       ? [0]
       : vectors.get(
@@ -126,6 +126,10 @@ function readings(module, engine, { channels, mode, hasLogic, labels }, limit, t
               : plot.vectors.find((v) => v.name.endsWith('-sweep')).name,
         ).real,
   )
+  // ngspice can prepend a zero-coordinate operating point before a positive DC sweep.
+  // Drop only that extra point, keeping probe samples aligned with the sweep.
+  const skip = mode === 'dc' && start > 0 && sweep[0] === 0 && sweep[1] === start ? 1 : 0
+  const x = sweep.subarray(skip)
   if (!x.length || x.length > limit || !x.every(Number.isFinite))
     throw Error('Превышен объём расчёта или нет данных')
   if (mode === 'tran' && Math.abs(x.at(-1) - target) > target * 1e-8)
@@ -149,7 +153,8 @@ function readings(module, engine, { channels, mode, hasLogic, labels }, limit, t
     const a = vector(key),
       b = vector(ref)
     if (a === undefined || b === undefined) throw Error('Нет данных для щупа ' + id)
-    const values = x.map((_, i) => {
+    const values = x.map((_, index) => {
+      const i = index + skip
       const re = ((a ? a.real[i] : 0) - (b ? b.real[i] : 0)) * sign
       const im = (a?.imag?.[i] ?? 0) - (b?.imag?.[i] ?? 0)
       return mode === 'ac' ? Math.hypot(re, im) : re

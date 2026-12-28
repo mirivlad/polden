@@ -1,10 +1,14 @@
 services:
   polden:
-    image: "${POLDEN_IMAGE:-ghcr.io/mirivlad/polden:latest}"
+    image: "${POLDEN_IMAGE:-ghcr.io/mirivlad/polden:v0.8.2}"
     restart: unless-stopped
+    healthcheck:
+      interval: 5s
     ports:
       - "${POLDEN_BIND:-127.0.0.1}:${POLDEN_PORT:-8086}:8080"
     environment:
+      SIM_PUBLIC_URL: "${SIM_PUBLIC_URL:-http://localhost:${SIM_PORT:-18744}}"
+      POLDEN_ASSETS_DIR: /tmp/site
       REGISTRATION_MODE: "${REGISTRATION_MODE:-}"
       REGISTRATION_APPROVAL: "${REGISTRATION_APPROVAL:-}"
       POLDEN_BIND: "${POLDEN_BIND:-127.0.0.1}"
@@ -16,8 +20,67 @@ services:
       SMTP_USER: "${SMTP_USER:-}"
       SMTP_PASSWORD: "${SMTP_PASSWORD:-}"
       SMTP_FROM: "${SMTP_FROM:-}"
+    # Released CAD 0.8.2 predates launcher.js. Adapt only a private copy of its assets.
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        mkdir -p /tmp/site
+        cp -R /usr/share/polden/. /tmp/site/
+        cd /tmp/site
+        case "$$SIM_PUBLIC_URL" in *[!a-zA-Z0-9.:/-]*) exit 1;; esac
+        echo "$$SIM_PUBLIC_URL" | grep -Eq '^https?://[a-zA-Z0-9.-]+(:[0-9]+)?/?$$'
+        printf '{"sim":"%s"}\n' "$$SIM_PUBLIC_URL" > tools.json
+        if ! grep -q 'id="launch-sim"' index.html; then
+          cat > /tmp/launcher.html <<'HTML'
+        <a id="launch-sim" hidden target="_blank" rel="noopener noreferrer"
+           style="margin-top:18px;padding:22px 6%;border-radius:18px;background:#e2f5f2;color:#155158;font-size:24px;font-weight:600;text-decoration:none">Полдень-СИМ ↗</a>
+        <script>
+        fetch("./tools.json?launcher",{cache:"no-store"}).then(r=>r.json()).then(({sim})=>{
+          const url=new URL(sim), link=document.getElementById("launch-sim");
+          if(url.hostname!==location.hostname && /^https?:$/.test(url.protocol)){
+            link.href=url.origin; link.hidden=false; link.style.display="block";
+          }
+        }).catch(()=>{});
+        </script>
+        HTML
+          sed -i '/id="launch-cad"/,/^  <\/button>/ {
+            /^  <\/button>/r /tmp/launcher.html
+          }' index.html
+        fi
+        sed -i 's|<header class="menubar">|&<a id="platform-home" href="/" target="_blank" rel="noopener noreferrer" style="color:inherit">← Полдень</a>|' index.html
+        sed -i "/^const VERSION=/s/;.*/ + '-platform-$$(cksum < index.html | cut -d' ' -f1)';/" sw.js
+        grep -q 'id="platform-home"' index.html
+        grep -q 'id="launch-sim"' index.html
+        cd /
+        exec polden "$$@"
+      - polden
     volumes:
       - polden-projects:/data
+
+  polden-sim:
+    image: "${SIM_IMAGE:-ghcr.io/mirivlad/polden-sim:v1.5.0}"
+    restart: unless-stopped
+    healthcheck:
+      interval: 5s
+    ports:
+      - "${SIM_BIND:-127.0.0.1}:${SIM_PORT:-18744}:8080"
+    environment:
+      PLATFORM_URL: "${PLATFORM_URL:-${POLDEN_PUBLIC_URL:-${POLDEN_OWNER_ORIGIN:-http://127.0.0.1:${POLDEN_PORT:-8086}}}}"
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        case "$$PLATFORM_URL" in *[!a-zA-Z0-9.:/-]*) exit 1;; esac
+        echo "$$PLATFORM_URL" | grep -Eq '^https?://[a-zA-Z0-9.-]+(:[0-9]+)?/?$$'
+        mkdir -p /tmp/site
+        cp -R /srv/sim/. /tmp/site/
+        cd /tmp/site
+        sed -i "s|<header>|&<a id='platform-home' target='_blank' rel='noopener noreferrer' style='color:inherit' href='$$PLATFORM_URL'>← Полдень</a>|" index.html
+        grep -q 'id=.platform-home' index.html
+        sed -i "s/polden-sim-\([0-9]\)/polden-sim-$$(cksum < index.html | cut -d' ' -f1)-\1/" sw.js
+        sed 's|root /srv/sim;|root /tmp/site;|' /etc/nginx/nginx.conf > /tmp/nginx.conf
+        exec nginx -c /tmp/nginx.conf -g 'daemon off;'
 
 volumes:
   polden-projects:

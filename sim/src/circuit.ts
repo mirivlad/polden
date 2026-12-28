@@ -1,3 +1,5 @@
+import { electricalRules } from './erc'
+import { poweredModel } from './catalog'
 import { action, accepts, resistances, switchResistance } from './controls'
 export { intervals } from './controls'
 import { independent, logic } from './catalog'
@@ -40,16 +42,42 @@ export function networks(p: Project) {
   const nodes = new Map<string, string>()
   for (const c of p.components) for (const pin of pinPositions(c, p)) nodes.set(pin.key, pin.key)
   for (const j of p.junctions) nodes.set(j.id, j.id)
-  for (const { a, b } of p.wires) {
+  const merge = (a: string, b: string) => {
     const from = nodes.get(a)!,
       to = nodes.get(b)!
     if (from !== to) for (const [key, value] of nodes) if (value === from) nodes.set(key, to)
   }
+  for (const { a, b } of p.wires) merge(a, b)
+  const names = new Map<string, string>()
+  const name = (key: string, text: string) => {
+    const previous = names.get(text)
+    if (previous) merge(previous, key)
+    names.set(text, key)
+  }
+  for (const c of p.components) {
+    if (c.model === 'PWR') name(c.id + '.p', 'VCC')
+    if (c.model === 'G') name(c.id + '.g', 'GND')
+  }
+  for (const label of p.labels) if (label.at) name(label.at, label.text)
   return nodes
+}
+export function erc(p: Project) {
+  const issues = electricalRules(p, networks(p))
+  if (!p.components.some((c) => poweredModel(c.model)))
+    issues.push(...wiringProblems(p).filter((i) => i.code !== 'probe'))
+  else if (!p.components.some((c) => c.part))
+    issues.push(
+      new Problem(
+        'limit',
+        'Ограничение модели · для модулей без паспорта электрические параметры не проверяются',
+      ),
+    )
+  return issues
 }
 export function wiringProblems(p: Project) {
   const problems: Problem[] = []
   const connected = new Set(p.wires.flatMap((w) => [w.a, w.b]))
+  for (const label of p.labels) if (label.at) connected.add(label.at)
   const analog = p.components.some((c) => !logic.includes(c.model) || ['ADC', 'DAC'].includes(c.model))
   if (analog && !p.components.some((c) => c.model === 'G'))
     problems.push(new Problem('ground', 'Добавьте землю и соедините её с минусом источника.'))
@@ -57,6 +85,7 @@ export function wiringProblems(p: Project) {
     for (const pin of pinPositions(c, p)) {
       if (
         !connected.has(pin.key) &&
+        !(c.model === 'NAND4' && pin.key.startsWith(c.id + '.y')) &&
         !(c.model === 'X' && p.probes.some((q) => q.at === pin.key || q.reference === pin.key))
       )
         problems.push(new Problem('unwired', 'Подключите вывод ' + pin.key, c.id))
@@ -65,10 +94,16 @@ export function wiringProblems(p: Project) {
   if (!p.probes.length) problems.push(new Problem('probe', 'Выберите щуп A и нажмите на вывод схемы.'))
   return problems
 }
-export function compile(p: Project) {
+export function compile(p: Project, state?: Record<string, number>) {
+  if (state && Object.values(state).some((value) => !Number.isFinite(value)))
+    throw Error('Неверное состояние устройства')
+  if (p.components.some((c) => poweredModel(c.model)))
+    throw new Problem('mode', 'Включите питание устройства.')
   const issues = wiringProblems(p)
   if (issues.length) throw issues[0]
   const nodes = networks(p)
+  const error = electricalRules(p, nodes).find((i) => i.code === 'error')
+  if (error) throw error
   const ground = p.components.filter((c) => c.model === 'G')
   const hasLogic = p.components.some((c) => logic.includes(c.model))
   const names = new Map(ground.map((c) => [nodes.get(c.id + '.g')!, '0']))
@@ -92,19 +127,22 @@ export function compile(p: Project) {
   const sources = new Map<string, string>()
   const definitions = new Set<string>()
   for (const [index, c] of p.components.entries()) {
-    if (c.model === 'G') continue
+    if (c.model === 'G' || c.model === 'PWR') continue
     const pins = pinPositions(c, p).map((pin) => net(pin.key))
     groups.push(pins)
     const { model, params: a } = c,
       v = a.value,
       no = index + 1
+    if (model === 'REF') throw new Problem('model', c.id + ' · для справочного УГО нет модели расчёта', c.id)
     if (logic.includes(model)) {
       if (a.delay <= 0) throw new Problem('delay', 'Задержка должна быть положительной', c.id)
-      lines.push(...generate(c, no, pins))
+      lines.push(...generate(c, no, pins, state))
       continue
     }
     if (model === 'X') {
       const block = blockOf(p, c)
+      if (state && block.parts.some((part) => !part.id.startsWith('R')))
+        throw Error('Для реактивных подсхем используйте конечный расчёт.')
       expanded += block.parts.length - 1
       const name = 'block' + no
       lines.push(['X' + no, ...pins, name].join(' '))
@@ -128,8 +166,13 @@ export function compile(p: Project) {
       if (model !== 'M') sources.set(c.id, name)
       const ac = (e.source === c.id || (!e.source && sources.size === 1)) && model !== 'M' ? 1 : 0
       body = model === 'M' ? '0' : 'DC ' + (a.offset ?? v) + ' AC ' + ac
-      if (model.endsWith('sin')) body += ' SIN(' + [a.offset, v, a.frequency].join(' ') + ')'
+      if (model.endsWith('sin'))
+        body +=
+          ' SIN(' +
+          [a.offset, v, a.frequency, ...(state ? [0, 0, (state[c.id] ?? 0) * 360] : [])].join(' ') +
+          ')'
       if (model.endsWith('pulse')) {
+        if (state) throw Error('Для импульсного источника используйте конечный расчёт.')
         const width = a.duty / 100 / a.frequency - a.edge
         if (width <= 0 || width + 2 * a.edge >= 1 / a.frequency)
           throw new Problem('parameter', 'Фронт слишком длинный', c.id)
@@ -144,10 +187,63 @@ export function compile(p: Project) {
         name = 'D' + no
         definitions.add('.model ' + body + ' D(Is=' + m.Is + ' N=' + m.N + ')')
       } else definitions.add('.model ' + body + ' NPN(Is=' + m.Is + ' Bf=' + m.Bf + ')')
+    } else if (model === 'SCR') {
+      if (state)
+        throw new Problem('mode', 'Для удержания тринистора используйте конечный переходный расчёт.', c.id)
+      // Regenerative PNP/NPN pair. Only validated numeric parameters reach the netlist.
+      const { Is, Bf, Rg, Rb } = c.part!.behavior.parameters!
+      const [anode, cathode, gate] = pins
+      const base = 'scrbase' + no
+      const params = '(Is=' + Is + ' Bf=' + Bf + ' Cje=10p Cjc=2p Tf=2n)'
+      definitions.add('.model scrp' + no + ' PNP' + params)
+      definitions.add('.model scrn' + no + ' NPN' + params)
+      lines.push(
+        ['Qp' + no, gate, base, anode, 'scrp' + no].join(' '),
+        ['Qn' + no, base, gate, cathode, 'scrn' + no].join(' '),
+        ['Rb' + no, base, anode, Rb].join(' '),
+        ['Rg' + no, gate, cathode, Rg].join(' '),
+      )
+      expanded += 3
+      continue
+    } else if (c.part?.behavior.parameters) {
+      const params = c.part.behavior.parameters
+      body = 'device' + no
+      if (model === 'D') definitions.add('.model ' + body + ' D(Is=' + params.Is + ' N=' + params.N + ')')
+      else if (model === 'Q' || model === 'PNP') {
+        name = 'Q' + no
+        definitions.add(
+          '.model ' +
+            body +
+            ' ' +
+            (model === 'Q' ? 'NPN' : 'PNP') +
+            '(Is=' +
+            params.Is +
+            ' Bf=' +
+            params.Bf +
+            ')',
+        )
+      } else {
+        name = 'M' + no
+        pins.push(pins[2])
+        definitions.add(
+          '.model ' + body + ' ' + model + '(LEVEL=1 VTO=' + params.Vto + ' KP=' + params.Kp + ')',
+        )
+      }
     } else if (model === 'D' || model === 'LED') {
       name = 'D' + no
       body = 'model' + model
       definitions.add('.model ' + body + ' D(Is=' + (model === 'D' ? '1e-14 N=1' : '1e-20 N=2') + ')')
+    } else if (model === 'PNP') {
+      name = 'Q' + no
+      body = 'pnp1'
+      definitions.add('.model pnp1 PNP(Is=1e-14 Bf=100)')
+    } else if (model === 'NMOS' || model === 'PMOS') {
+      name = 'M' + no
+      pins.push(pins[2])
+      body = 'fet' + no
+      definitions.add(
+        '.model ' + body + ' ' + model + '(LEVEL=1 VTO=' + (model === 'PMOS' ? -2 : 2) + ' KP=0.01)',
+      )
     } else if (model === 'Q') {
       body = 'npn1'
       definitions.add('.model npn1 NPN(Is=1e-14 Bf=100)')
@@ -155,6 +251,7 @@ export function compile(p: Project) {
       name = 'R' + no
       body = String(switchResistance(a.closed))
     } else body = String(v)
+    if (state && ['L', 'C'].includes(model)) body += ' IC=' + (state[c.id] ?? 0)
     lines.push([name, ...pins, body].join(' '))
   }
   const reached = new Set(['0', ...digitalNodes])
@@ -181,6 +278,20 @@ export function compile(p: Project) {
       sign: q.quantity === 'A' && pin === 'n' ? -1 : 1,
     }
   })
+  if (state)
+    for (const [i, c] of p.components.entries()) {
+      if (!['C', 'L', 'FF', 'LED'].includes(c.model)) continue
+      const pins = pinPositions(c, p).map((pin) => net(pin.key))
+      const coil = c.model === 'L',
+        ff = c.model === 'FF'
+      channels.push({
+        id: (c.model === 'LED' ? '@LED:' : '@state:') + c.id,
+        key: coil ? 'l' + (i + 1) + '#branch' : ff ? pins[2] : pins[0],
+        ref: coil || ff ? '0' : pins[1],
+        unit: ff ? 'лог.' : coil ? 'А' : 'В',
+        sign: 1,
+      })
+    }
   lines.push(...definitions)
   const source = e.source ? sources.get(e.source) : [...sources.values()][0]
   if (hasLogic && e.mode !== 'tran')
@@ -194,7 +305,15 @@ export function compile(p: Project) {
   }
   if (e.mode === 'op') lines.push('.op')
   else if (e.mode === 'tran' && e.stop / e.step <= max)
-    lines.push('.tran ' + e.step + ' ' + e.stop + ' 0 ' + e.step + ' uic')
+    lines.push(
+      '.tran ' +
+        e.step +
+        ' ' +
+        e.stop +
+        ' 0 ' +
+        e.step +
+        (state && hasLogic && !p.components.some((c) => ['C', 'L'].includes(c.model)) ? '' : ' uic'),
+    )
   else if (e.mode === 'dc' && e.stop > e.start && (e.stop - e.start) / e.step <= max)
     lines.push('.dc ' + source + ' ' + e.start + ' ' + e.stop + ' ' + e.step)
   else if (

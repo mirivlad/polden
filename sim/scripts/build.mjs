@@ -1,5 +1,5 @@
 import { build } from 'esbuild'
-import { readdirSync, cpSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdirSync, statSync, readdirSync, cpSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 const hash = (file) => JSON.stringify(createHash('sha256').update(readFileSync(file)).digest('hex'))
 rmSync('dist', { recursive: true, force: true })
@@ -9,8 +9,18 @@ const define = {
   ENGINE: hash('.engine/ngspice.wasm'),
   MODELS: JSON.stringify(
     createHash('sha256')
+      .update(hash('node_modules/avr8js/package.json'))
+      .update(hash('public/z80.wasm'))
+      .update(hash('src/z80.ts'))
+      .update(hash('../components/part.ts'))
+      .update(hash('src/parts.ts'))
+      .update(hash('src/erc.ts'))
+      .update(hash('src/pin-board.ts'))
+      .update(hash('src/bus-logic.ts'))
+      .update(hash('src/memory-bus.ts'))
+      .update(hash('../components/ttl.ts'))
       .update(
-        ['catalog', 'mixed', 'circuit', 'resources', 'spice', 'controls']
+        ['catalog', 'avr', 'thermal', 'lcd', 'power-block', 'mixed', 'circuit', 'resources', 'spice', 'controls']
           .map((key) => hash('src/' + key + '.ts'))
           .join(),
       )
@@ -19,6 +29,7 @@ const define = {
 }
 await build({
   entryPoints: ['src/circuit.ts'],
+  tsconfig: 'tsconfig.json',
   bundle: true,
   format: 'iife',
   globalName: 'SimModel',
@@ -26,9 +37,29 @@ await build({
   define,
 })
 await build({
-  entryPoints: ['run', 'project', 'app', 'circuit', 'editor', 'measure', 'scope', 'resources', 'spice'].map(
-    (name) => 'src/' + name + '.ts',
-  ),
+  entryPoints: [
+    'parts',
+    'pin-board',
+    'memory-bus',
+    'routes',
+    'power-block',
+    'z80',
+    'z80-worker',
+    'avr-worker',
+    'avr',
+    'lcd',
+    'firmware',
+    'run',
+    'project',
+    'app',
+    'circuit',
+    'editor',
+    'measure',
+    'scope',
+    'resources',
+    'spice',
+  ].map((name) => 'src/' + name + '.ts'),
+  tsconfig: 'tsconfig.json',
   bundle: true,
   format: 'esm',
   splitting: true,
@@ -43,34 +74,40 @@ const {
   schemaV3,
   schemaV4,
   schemaV5,
+  schemaV6,
+  schemaV7,
+  schemaV8,
+  schemaV9,schemaV10,
+  partSchema,
   modelSchema,
   blockSchema,
   serialize,
 } = await import('../dist/project.js')
-const { example, mixedExample } = await import('../dist/circuit.js')
-for (const [name, project] of Object.entries({
-  divider: example(false),
-  rc: example(),
-  logic: mixedExample(false),
-  mixed: mixedExample(true),
-})) {
-  writeFileSync('dist/' + name + '.psim', serialize(project))
-}
+mkdirSync('dist/Examples')
 // Rebuild the fingerprints of bundled examples only. User files retain their original revision.
-for (const name of readdirSync('examples').filter((file) => file.endsWith('.psim'))) {
-  const project = await verified(JSON.parse(readFileSync('examples/' + name, 'utf8')))
+for (const name of readdirSync('Examples').filter((file) => file.endsWith('.psim'))) {
+  const project = await verified(JSON.parse(readFileSync('Examples/' + name, 'utf8')))
   project.models = fingerprints
-  writeFileSync('dist/' + name, serialize(project))
+  writeFileSync('dist/Examples/' + name, serialize(project))
 }
 writeFileSync('dist/project-v1.schema.json', JSON.stringify(schema, null, 2))
 writeFileSync('dist/project-v2.schema.json', JSON.stringify(schemaV2, null, 2))
 writeFileSync('dist/project-v3.schema.json', JSON.stringify(schemaV3, null, 2))
 writeFileSync('dist/project-v4.schema.json', JSON.stringify(schemaV4, null, 2))
 writeFileSync('dist/project-v5.schema.json', JSON.stringify(schemaV5, null, 2))
+writeFileSync('dist/project-v6.schema.json', JSON.stringify(schemaV6, null, 2))
+writeFileSync('dist/project-v7.schema.json', JSON.stringify(schemaV7, null, 2))
+writeFileSync('dist/project-v8.schema.json', JSON.stringify(schemaV8, null, 2))
+writeFileSync('dist/project-v10.schema.json', JSON.stringify(schemaV10, null, 2))
+writeFileSync('dist/project-v9.schema.json', JSON.stringify(schemaV9, null, 2))
+writeFileSync('dist/part-v1.schema.json', JSON.stringify(partSchema, null, 2))
+cpSync('node_modules/avr8js/LICENSE', 'dist/AVR8JS-LICENSE.txt')
 writeFileSync('dist/model-v2.schema.json', JSON.stringify(blockSchema, null, 2))
 writeFileSync('dist/model-v1.schema.json', JSON.stringify(modelSchema, null, 2))
 cpSync('node_modules/zod/LICENSE', 'dist/ZOD-LICENSE.txt')
-const files = readdirSync('dist').sort()
+const files = readdirSync('dist', { recursive: true })
+  .filter((file) => statSync('dist/' + file).isFile())
+  .sort()
 const version = JSON.parse(readFileSync('package.json')).version
 const worker = readFileSync('scripts/offline.js', 'utf8')
 const fingerprint = createHash('sha256')

@@ -1,3 +1,4 @@
+import { openRC } from './start.mjs'
 import { chromium, firefox } from 'playwright'
 import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
@@ -10,9 +11,10 @@ for (const type of [chromium, firefox]) {
     if (!files.length) {
       const source = await b.newPage()
       await source.goto(url)
+      await openRC(source)
       await source.waitForSelector('#values strong')
       for (const id of examples) {
-        await source.click('#examples summary')
+        await source.click('#choose')
         await source.click('#' + id)
         await source.click('#run')
         await source.waitForSelector('#values strong')
@@ -31,11 +33,11 @@ for (const type of [chromium, firefox]) {
       if (new URL(req.url()).origin !== url) outside.push(req.url())
     })
     await page.goto(url)
-    await page.click('#filemenu summary')
     await page.click('#offline')
     await page.waitForFunction(() => navigator.serviceWorker.controller)
     await context.setOffline(true)
     await page.reload()
+    await openRC(page)
     await page.waitForSelector('#values strong')
     for (const { id, bytes, values } of files) {
       await page

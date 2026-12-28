@@ -8,9 +8,31 @@ const el = (id: string) => document.getElementById(id)!
 const button = (id: string) => el(id) as HTMLButtonElement
 type Input = Pick<Action, 'id' | 'value'>
 
-function controls(p: Project, enqueue: (change: Input) => void) {
+const buttons = new Map<string, (value: number) => void>()
+function buttonKey(e: KeyboardEvent, change: (value: number) => void) {
+  if (!['Space', 'Enter'].includes(e.code)) return
+  e.preventDefault()
+  change(e.type === 'keydown' ? 1 : 0)
+}
+export function wireButton(node: SVGGElement, id: string) {
+  node.setAttribute('role', 'button')
+  node.setAttribute('aria-label', id)
+  node.setAttribute('tabindex', '0')
+  const change = (value: number) => {
+    if (!el('inputs').inert) buttons.get(id)?.(value)
+  }
+  node.onpointerdown = (e) => {
+    if (e.button) return
+    node.setPointerCapture(e.pointerId)
+    change(1)
+  }
+  node.onlostpointercapture = node.onpointerup = node.onpointercancel = node.onblur = () => change(0)
+  node.onkeydown = node.onkeyup = (e) => buttonKey(e, change)
+}
+export function controls(p: Project, enqueue: (change: Input) => void) {
   const panel = el('inputs').querySelector('section')!
   panel.replaceChildren()
+  buttons.clear()
   const setters = new Map<string, (value: number) => void>()
   for (const c of p.components) {
     const range = control(c)
@@ -43,6 +65,8 @@ function controls(p: Project, enqueue: (change: Input) => void) {
       const show = (value: number) => {
         current = value
         b.setAttribute('aria-pressed', String(!!value))
+        if (momentary)
+          document.querySelector('[data-id="' + id + '"]')?.setAttribute('aria-pressed', String(!!value))
         b.textContent = id + ' · ' + (momentary ? (value ? 'Нажата' : 'Кнопка') : value ? 'Вкл' : 'Выкл')
       }
       function change(value: number) {
@@ -57,24 +81,21 @@ function controls(p: Project, enqueue: (change: Input) => void) {
           change(1)
         }
         b.onpointerup = b.onlostpointercapture = b.onpointercancel = b.onblur = () => change(0)
-        b.onkeydown = b.onkeyup = (e) => {
-          if (!['Space', 'Enter'].includes(e.code)) return
-          e.preventDefault()
-          change(e.type === 'keydown' ? 1 : 0)
-        }
+        b.onkeydown = b.onkeyup = (e) => buttonKey(e, change)
         b.onclick = (e) => {
           if (!e.detail) {
             change(1)
             change(0)
           }
         }
+        buttons.set(id, change)
       } else b.onclick = () => change(1 - current)
       panel.append(b)
       setters.set(id, show)
     }
     setters.get(id)!(range.value)
   }
-  if (!setters.size)
+  if (!setters.size && !p.components.some((c) => c.model === 'HEAT'))
     panel.textContent = 'Для ручного ввода добавьте кнопку, ключ, логический вход, потенциометр или датчик.'
   return setters
 }

@@ -1,3 +1,4 @@
+import { openRC } from './start.mjs'
 import { chromium, firefox } from 'playwright'
 import assert from 'node:assert/strict'
 for (const type of [chromium, firefox]) {
@@ -6,6 +7,7 @@ for (const type of [chromium, firefox]) {
     const p = await b.newPage()
     const url = process.env.SIM_URL || 'http://127.0.0.1:18743'
     await p.goto(url)
+    await openRC(p)
     await p.waitForSelector('#values strong')
     const codes = await p.evaluate(async () => {
       const { example } = await import('/circuit.js')

@@ -14,29 +14,72 @@
       <details id="filemenu">
         <summary>Файл</summary>
         <div>
-          <button id="new">Новый проект</button><button id="open">Открыть файл…</button
-          ><button id="save">Скачать проект</button>
-          <button id="files">Файлы проекта…</button>
-          <button id="drafts">Черновики…</button>
-          <button id="offline">Сохранить для офлайн-работы</button>
-          <button id="netlist">Скачать SPICE</button>
+          <button id="new">Новый проект</button>
+          <button id="open">Открыть…</button>
+          <button id="save">Сохранить</button>
+          <button id="save-as">Сохранить как…</button>
+          <hr>
+          <button id="import-hex">Импорт Intel HEX в МК…</button>
+          <button id="import">Импорт модели SPICE…</button>
+          <button id="netlist">Экспорт схемы SPICE</button>
+          <button id="export-values">Экспорт отсчётов CSV</button>
+          <button id="export-events">Экспорт событий JSON</button>
+          <button id="device-only">Экспорт устройства без стенда</button>
+          <hr>
+          <button id="info">Свойства проекта…</button>
+          <button id="close">Закрыть проект</button>
         </div>
       </details>
       <input type="file" id="file" accept=".psim,.json" hidden />
-      <details id="examples">
-        <summary>Примеры</summary>
-        <div>
-          <button id="divider">Делитель напряжения</button><button id="rc">Заряд конденсатора</button
-          ><button id="logic">Логика · XOR</button><button id="mixed">Порог и D-триггер</button>
+      <dialog id="projects" aria-label="Открыть проект">
+        <form method="dialog"><button aria-label="Закрыть выбор проекта">×</button></form>
+        <h2>Электронная мастерская</h2>
+        <section>
+          <button id="create">＋ Новый проект</button><button id="browse">Открыть файл…</button>
+          <button id="drafts">Черновики…</button>
+        </section>
+        <h3>Недавние проекты</h3>
+        <section id="recent"></section>
+        <h3>Examples</h3>
+        <section id="examples">
+          <button id="divider" data-example="divider.psim">Делитель напряжения</button>
+          <button id="rc" data-example="rc.psim">Заряд конденсатора</button>
+          <button id="logic" data-example="logic.psim">Логика · XOR</button>
+          <button id="mixed" data-example="mixed.psim">Порог и D-триггер</button>
+          <button data-example="z80.psim">Полдень-80 · монитор Z80</button>
+          <button data-example="z80-memory.psim">Полдень-80 · EEPROM и SRAM</button>
+          <button data-example="z80-chips.psim">Полдень-80 · Z84C0008 и 74HCT138</button>
+          <button data-example="z80-pages.psim">Z80 · 64 банка на двух AS6C4008</button>
+          <button data-example="thermostat.psim">Терморегулятор · AVR и нагреватель</button>
+          <button data-example="avr-lcd.psim">AVR · LCD 1602 и кнопка</button>
           <button data-example="amplifier.psim">Усилитель · 2N3904</button>
           <button data-example="counter.psim">Счётчик · 2 разряда</button>
           <button data-example="sensor.psim">Датчик и пороговый вход</button>
-        </div>
-      </details>
+        </section>
+        <p id="project-error" role="alert"></p>
+        <button id="offline">Сохранить для офлайн-работы</button>
+        <span id="offline-state" role="status"></span>
+      </dialog>
+      <dialog id="closing" aria-label="Закрытие проекта">
+        <h2>Сохранить изменения перед закрытием?</h2>
+        <button id="save-close">Сохранить</button>
+        <button id="discard">Не сохранять</button>
+        <button id="stay">Отмена</button>
+      </dialog>
+      <dialog id="about-project">
+        <form method="dialog"><button>Закрыть</button></form>
+        <h2>Свойства проекта</h2><p></p>
+        <details id="bom"><summary>Спецификация библиотечных деталей устройства</summary>
+          <table><thead><tr><th>Поз.</th><th>Маркировка</th><th>Корпус</th><th>Версия</th></tr></thead><tbody></tbody></table>
+        </details>
+        <form id="passport"><div></div><button>Применить</button></form>
+      </dialog>
+      <button id="choose" title="Открыть проект">Проекты</button>
       <input id="title" maxlength="100" aria-label="Название проекта" />
-      <button id="download" title="Скачать проект (Ctrl+S)">↓ Сохранить</button>
-      <button id="operate" hidden>Управление</button>
-      <button id="run">▶ Пуск</button>
+      <button id="download" title="Скачать копию проекта">↓ .psim</button>
+      <button id="operate" hidden>Опыт</button>
+      <button id="power">⏻ Питание</button>
+      <button id="run">▶ Расчёт</button>
     </header>
     <nav>
       <button id="undo" title="Отменить (Ctrl+Z)">↶</button
@@ -52,9 +95,11 @@
       ><button id="plus" aria-label="Увеличить">+</button>
     </nav>
     <nav id="session" aria-label="Управление устройством">
-      <button id="leave">← К схеме</button>
+      <strong id="on-air">● Питание включено</strong><button id="leave">← К схеме</button>
+      <button id="device-fit" title="Колесо — масштаб, средняя кнопка — перемещение">Вписать</button>
       <button id="play" class="active">▶ Пуск</button>
       <button id="advance">Шаг</button>
+      <button id="z-tick" hidden>Такт</button>
       <button id="reset">Сброс</button>
       <span id="elapsed"></span><span class="spacer"></span>
       <button id="replay">Повторить журнал</button>
@@ -63,9 +108,17 @@
     <main>
       <aside id="inputs"><h2>Управление</h2><section></section></aside>
       <aside>
+        <button id="files">Файлы проекта…</button>
+        <details id="lab">
+          <summary>Лаборатория</summary>
+          <div><button data-lab="V">Питание</button><button data-lab="Vsin">Генератор</button>
+          <button data-lab="R">Нагрузка</button><button data-lab="M">Датчик тока</button>
+          <button data-lab="ZGEN">CLK и сброс Z80</button><button data-lab="ZIO">Консоль Z80</button></div>
+        </details>
         <h2>Компоненты</h2>
         <input id="search" placeholder="Поиск по названию" aria-label="Поиск компонентов" />
-        <button id="library">Библиотека…</button>
+        <button id="part-open">Каталог деталей…</button>
+        <button id="library">Модели SPICE…</button>
         <div id="parts"></div>
       </aside>
       <section id="board">
@@ -73,11 +126,11 @@
         <div id="hint"></div>
       </section>
       <aside id="right">
-        <section id="issues" aria-label="Замечания к схеме" hidden></section>
+        <button id="erc">Проверить схему · ERC</button><section id="issues" aria-label="Замечания к схеме" hidden></section>
         <h2>Свойства</h2>
         <div id="properties"></div>
         <hr />
-        <h2>Расчёт</h2>
+        <h2 id="analysis-heading">Расчёт</h2>
         <select id="mode" aria-label="Тип расчёта">
           <option value="op">Рабочая точка</option>
           <option value="tran">Переходный процесс</option>
@@ -85,10 +138,33 @@
           <option value="ac">Частотный AC</option>
         </select>
         <button id="variants">Варианты…</button>
-        <div id="settings"></div>
+        <div id="settings"></div><div id="instructions" hidden></div>
       </aside>
       <aside id="journal">
-        <h2>Журнал действий</h2>
+        <h2 id="log-title">Журнал действий</h2>
+        <section id="z-debug" hidden>
+          <label>Останов по PC · HEX<input id="z-break" placeholder="Например, 0038" maxlength="4" pattern="[0-9a-fA-F]{1,4}"></label>
+          <pre id="z-reg"></pre>
+          <label>Память · HEX<input id="z-address" value="8000" maxlength="4" pattern="[0-9a-fA-F]{1,4}"></label>
+          <pre id="z-memory"></pre>
+          <p id="z-warning" role="alert"></p>
+          <label>Трасса шины<select id="z-filter">
+            <option value="">Все обращения</option>
+            <option value="IN,OUT,INT">Порты и прерывания</option>
+            <option value="WR,WR!">Запись в память</option>
+            <option value="M1">Выборка команды</option>
+          </select></label>
+          <pre>PC   Цикл Адр D  Устр.   Такт</pre>
+          <pre id="z-trace"></pre>
+        </section>
+        <section id="debug" hidden>
+          <label>Точка останова · байт<input id="breakpoint" type="number" min="0" max="32766" step="2"></label>
+          <pre id="registers"></pre>
+          <label>SRAM · адрес<input type="number" id="address" min="256" max="2303" value="256"></label>
+          <pre id="memory"></pre>
+          <h3>Переходы GPIO</h3><pre id="gpio"></pre>
+        </section>
+        <section id="meter" aria-label="Амплитуда и гармоники"></section>
         <p id="live-note"></p>
         <ol></ol>
       </aside>
@@ -147,8 +223,11 @@
     </dialog>
     <dialog id="connections" aria-label="Выводы схемы">
       <form method="dialog">
-        <label>Вывод или узел<select id="terminal"></select></label><button id="apply" type="button"></button
-        ><button id="pick" type="button">Выбрать элемент</button><button>Закрыть</button>
+        <label>Вывод или узел<select id="terminal"></select></label><button id="apply" type="button"></button>
+        <label id="parallel-label">Соседних пар, включая эту<input type="number" id="parallel" min="1" max="16" value="1"></label>
+        <output id="pair-list"></output>
+        <button id="name-net" type="button">Метка сети…</button>
+        <button id="pick" type="button">Выбрать элемент</button><button>Закрыть</button>
       </form>
     </dialog>
     <dialog id="samples" aria-label="Таблица отсчётов" aria-describedby="range-description">
@@ -157,6 +236,51 @@
         <thead></thead>
         <tbody></tbody>
       </table>
+    </dialog>
+    <dialog id="pin-labels" aria-labelledby="pin-labels-title">
+      <h2 id="pin-labels-title"></h2>
+      <p>Одинаковые имена соединяют цепи. Пустое поле снимает метку. Провода сохраняются.</p>
+      <datalist id="pin-names"></datalist>
+      <details id="pin-list"><summary>Ввести или скопировать список по номерам выводов</summary>
+        <p>Одна метка на вывод по порядку, через пробел. Знак «–» оставляет вывод без метки.</p>
+        <textarea id="pin-sequence" rows="3" aria-label="Метки по порядку"></textarea>
+        <button id="pin-apply" type="button">Заполнить поля</button>
+      </details>
+      <form><div></div><output role="alert"></output>
+        <button type="submit">Применить метки</button><button type="button">Отмена</button>
+      </form>
+    </dialog>
+    <dialog id="catalog" aria-labelledby="catalog-title">
+      <div class="part-row"><h2 id="catalog-title">Элементная база Полдня</h2>
+        <button id="part-new">Создать деталь</button><button id="part-import">Импорт JSON</button>
+        <input hidden type="file" id="part-json" accept=".json"><button id="part-close">Закрыть</button></div>
+      <div id="part-filters">
+        <label>Маркировка, назначение, корпус<input id="part-query" type="search" placeholder="КР1533ЛА3, EEPROM…"></label>
+        <label>Библиотека<select id="part-origin"><option value="">Все</option><option>Штатная</option><option>Личная</option><option>Проект</option></select></label>
+        <label>Питание, В<input type="number" step="any" id="part-v"></label>
+        <label>До, нс<input type="number" step="any" id="part-ns"></label>
+        <label>Входы<input type="number" id="part-in"></label>
+        <label>Выходы<input type="number" id="part-out"></label>
+      </div>
+      <div class="part-body"><div id="part-list"></div><div>
+        <div class="part-row"><button id="part-place">На схему</button><button id="part-compare">Сравнить с…</button>
+          <button id="part-replace" hidden>Заменить</button><button id="part-copy">Изменить копию</button><button id="part-export">JSON ↓</button></div>
+        <p id="part-note" role="status"></p><div id="part-detail"></div>
+      </div></div>
+    </dialog>
+    <dialog id="designer" aria-label="Конструктор компонентов">
+      <div class="part-row"><h2>Конструктор компонентов</h2><button id="part-save">В личную библиотеку</button><button id="part-cancel">Отмена</button></div>
+      <div id="part-error" role="alert"></div>
+      <div class="part-body"><div id="part-fields"></div><div>
+        <div class="part-row"><select id="part-unit" aria-label="Секция"></select><button id="unit-add">+ Секция</button>
+          <select id="part-tool" aria-label="Инструмент">
+            <option value="pin">Вывод</option><option value="line">Линия</option><option value="rect">Прямоугольник</option>
+            <option value="circle">Окружность</option><option value="text">Текст</option></select>
+          <button id="draw-undo">Отменить</button><button id="clear-graphics">Очистить графику</button></div>
+        <p id="draw-help"></p>
+        <svg id="part-canvas" viewBox="-320 -180 640 360" aria-label="УГО"></svg>
+        <div id="pin-grid"></div>
+      </div></div>
     </dialog>
     <dialog id="library-dialog" aria-labelledby="library-title">
       <form method="dialog"><button style="float:right">Закрыть</button></form>

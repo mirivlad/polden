@@ -1,3 +1,4 @@
+import { openRC } from './start.mjs'
 import { chromium, firefox } from 'playwright'
 import assert from 'node:assert/strict'
 
@@ -23,10 +24,10 @@ for (const type of [chromium, firefox]) {
     const child = context.waitForEvent('page')
     await link.click()
     const sim = await child
-    await sim.waitForSelector('#values strong')
+    await openRC(sim)
     assert.equal(sim.url(), new URL(SIM_URL).href)
     assert(await sim.evaluate(() => !window.opener && !document.referrer))
-    await sim.click('#filemenu summary')
+    await sim.click((await sim.locator('#choose').count()) ? '#choose' : '#filemenu summary')
     await sim.click('#offline')
     await sim.waitForFunction(() => navigator.serviceWorker.controller)
     const names = await sim.evaluate(() => caches.keys())

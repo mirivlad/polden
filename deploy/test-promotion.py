@@ -103,7 +103,7 @@ if url.endswith("/healthz"):
 elif url.endswith("/manifest.webmanifest"):
     print('{"short_name":"Полдень-САПР"}')
 else:
-    print('{"ok":true}')
+    print('Полдень-СИМ')
 '''
 
 
@@ -123,6 +123,8 @@ def setup_repo(tmp, versions):
     remote = tmp / "remote.git"
     git("init", "--bare", "--initial-branch=main", str(remote))
     git("remote", "add", "origin", str(remote), cwd=work)
+    shutil.copy(ROOT / "compose.yaml", work)
+    git("add", "compose.yaml", cwd=work)
     commits = {}
     for version in versions:
         (work / "version.txt").write_text(version + "\n")
@@ -130,6 +132,7 @@ def setup_repo(tmp, versions):
         git("commit", "-m", version, cwd=work)
         git("tag", "-a", version, "-m", version, cwd=work)
         commits[version] = git("rev-parse", "HEAD", cwd=work).stdout.strip()
+    git("tag", "sim-v1.3.0", commits[versions[0]], cwd=work)
     git("push", "origin", "main", "--tags", cwd=work)
     return work, remote, commits
 
@@ -172,6 +175,10 @@ def make_bin(tmp):
 
 def run_script(script, work, bin_dir, state_path, env_extra=None):
     shutil.copytree(ROOT / "deploy", work / "deploy", dirs_exist_ok=True)
+    (work / "deploy/test-compose.sh").write_text(
+        'set -eu\ngrep -F "$POLDEN_TEST_IMAGE}" compose.yaml\n'
+        'grep -F "$SIM_TEST_IMAGE}" compose.yaml\ntest ! -f fail-integration\n'
+    )
     env = os.environ.copy()
     env.update({
         "PATH": f"{bin_dir}:{env['PATH']}",
@@ -187,10 +194,23 @@ def run_script(script, work, bin_dir, state_path, env_extra=None):
 
 
 def promote(work, bin_dir, state_path, tag, commit):
+    state = read_state(state_path)
+    if f"{IMAGE}-sim:v1.3.0" not in state["remote"]:
+        add_image(state, f"{IMAGE}-sim:v1.3.0", git("rev-parse", "sim-v1.3.0", cwd=work).stdout.strip())
+        write_state(state_path, state)
     return run_script("promote-latest.sh", work, bin_dir, state_path, {
         "GITHUB_REF_NAME": tag,
         "GITHUB_SHA": commit,
     })
+
+
+def assert_bundle(remote, cad, sim="v1.3.0"):
+    sha = remote_latest(remote)
+    refs = (f"refs/tags/platform-{cad}-sim-{sim}", "refs/heads/platform-stable")
+    for ref in refs:
+        assert git("rev-parse", ref + "^{commit}", cwd=remote).stdout.strip() == sha
+    compose = git("show", sha + ":compose.yaml", cwd=remote).stdout
+    assert f"{IMAGE}:{cad}" in compose and f"{IMAGE}-sim:{sim}" in compose
 
 
 def calls_with(state, op, ref=None):
@@ -225,14 +245,14 @@ def test_partial_failure_retry_and_old_event_reconcile(tmp):
 
     proc = promote(work, bin_dir, state_path, "v0.8.2", commits["v0.8.2"])
     assert proc.returncode != 0, proc.stdout + proc.stderr
-    assert remote_latest(remote) == commits["v0.8.2"]
+    assert remote_latest(remote) == commits["v0.8.1"]
     state = read_state(state_path)
     assert state["remote"][f"{IMAGE}:latest"]["revision"] == commits["v0.8.1"]
 
     # Повторный запуск старого релиза восстанавливает обе ссылки на максимум, а не откатывает.
     proc = promote(work, bin_dir, state_path, "v0.8.1", commits["v0.8.1"])
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert remote_latest(remote) == commits["v0.8.2"]
+    assert_bundle(remote, "v0.8.2")
     state = read_state(state_path)
     assert state["remote"][f"{IMAGE}:latest"]["revision"] == commits["v0.8.2"]
     assert state["remote"][f"{IMAGE}:latest"]["id"] == image_id_for(commits["v0.8.2"])
@@ -259,7 +279,7 @@ def test_concurrent_versions_promote_highest(tmp):
     # Задача старого/промежуточного релиза видит уже опубликованный более новый образ.
     proc = promote(work, bin_dir, state_path, "v0.8.2", commits["v0.8.2"])
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert remote_latest(remote) == commits["v0.8.3"]
+    assert_bundle(remote, "v0.8.3")
     state = read_state(state_path)
     assert state["remote"][f"{IMAGE}:latest"]["revision"] == commits["v0.8.3"]
     assert state["remote"][f"{IMAGE}:latest"]["id"] == image_id_for(commits["v0.8.3"])
@@ -268,7 +288,7 @@ def test_concurrent_versions_promote_highest(tmp):
     proc = promote(work, bin_dir, state_path, "v0.8.1", commits["v0.8.1"])
     assert proc.returncode == 0, proc.stdout + proc.stderr
     state = read_state(state_path)
-    assert remote_latest(remote) == commits["v0.8.3"]
+    assert_bundle(remote, "v0.8.3")
     assert state["remote"][f"{IMAGE}:latest"]["revision"] == commits["v0.8.3"]
     assert len(calls_with(state, "push", f"{IMAGE}:latest")) == pushes_before
 
@@ -287,7 +307,7 @@ def test_missing_newer_version_image_is_skipped(tmp):
 
     proc = promote(work, bin_dir, state_path, "v0.8.2", commits["v0.8.2"])
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert remote_latest(remote) == commits["v0.8.2"]
+    assert_bundle(remote, "v0.8.2")
     state = read_state(state_path)
     assert state["remote"][f"{IMAGE}:latest"]["revision"] == commits["v0.8.2"]
 
@@ -394,8 +414,47 @@ def test_publish_keeps_existing_tag_and_refuses_on_pull_error(tmp):
             assert calls_with(state, "push", ref)
 
 
+def test_sim_release_failure_and_retry(tmp):
+    work, remote, commits = setup_repo(tmp, ["v0.8.2", "sim-v1.4.0"])
+    state_path = tmp / "state.json"
+    state = {"remote": {}}
+    add_image(state, f"{IMAGE}:v0.8.2", commits["v0.8.2"])
+    write_state(state_path, state)
+    bin_dir = make_bin(tmp)
+    proc = promote(work, bin_dir, state_path, "v0.8.2", commits["v0.8.2"])
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert_bundle(remote, "v0.8.2")
+    first = remote_latest(remote)
+    state = read_state(state_path)
+    add_image(state, f"{IMAGE}-sim:v1.4.0", commits["sim-v1.4.0"])
+    write_state(state_path, state)
+    (work / "fail-integration").touch()
+    proc = promote(work, bin_dir, state_path, "sim-v1.4.0", commits["sim-v1.4.0"])
+    assert proc.returncode != 0
+    assert_bundle(remote, "v0.8.2")
+    assert not git("tag", "-l", "platform-*-sim-v1.4.0", cwd=remote).stdout
+    assert read_state(state_path)["remote"][f"{IMAGE}-sim:latest"]["revision"] == state["remote"][f"{IMAGE}-sim:v1.3.0"]["revision"]
+    (work / "fail-integration").unlink()
+    git("restore", "--staged", "--worktree", "compose.yaml", cwd=work)
+    proc = promote(work, bin_dir, state_path, "sim-v1.4.0", commits["sim-v1.4.0"])
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert_bundle(remote, "v0.8.2", "v1.4.0")
+    git("merge-base", "--is-ancestor", first, remote_latest(remote), cwd=remote)
+    assert git("rev-parse", "platform-v0.8.2-sim-v1.3.0^{commit}", cwd=remote).stdout.strip() == first
+
+    # Losing both registry pointers must not roll back an already published bundle.
+    state = read_state(state_path)
+    for tag in ("v1.4.0", "latest"):
+        del state["remote"][f"{IMAGE}-sim:{tag}"]
+    write_state(state_path, state)
+    proc = promote(work, bin_dir, state_path, "v0.8.2", commits["v0.8.2"])
+    assert proc.returncode != 0 and "отказ откатить" in proc.stderr, proc.stdout + proc.stderr
+    assert_bundle(remote, "v0.8.2", "v1.4.0")
+
+
 def main():
     tests = [
+        test_sim_release_failure_and_retry,
         test_partial_failure_retry_and_old_event_reconcile,
         test_concurrent_versions_promote_highest,
         test_missing_newer_version_image_is_skipped,

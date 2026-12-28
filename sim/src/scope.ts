@@ -193,7 +193,7 @@ export function scope(next: Data | undefined, p: Project, highlight: (pin: strin
   canvas.setAttribute('aria-valuenow', String(end))
   if (!data) {
     canvas.removeAttribute('aria-valuetext')
-    ctx.fillText('Нажмите «Пуск», чтобы получить измерения', 25, 38)
+    ctx.fillText('Нажмите «Расчёт», чтобы получить измерения', 25, 38)
     values.textContent = p.probes.map((q) => q.id + ' · ' + q.at).join('     ') || 'Щупы не установлены'
     return
   }

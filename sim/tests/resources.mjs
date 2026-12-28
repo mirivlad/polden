@@ -1,3 +1,4 @@
+import { openRC } from './start.mjs'
 import { chromium, firefox } from 'playwright'
 import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
@@ -22,10 +23,11 @@ for (const type of [chromium, firefox]) {
       p.on('dialog', (d) => d.accept())
       p.on('pageerror', (e) => errors.push(e.message))
       await p.goto(url)
+      await openRC(p)
       await p.waitForSelector('#values strong')
     }
     const menu = async (id) => {
-      await p.click('#filemenu summary')
+      if (id !== 'files' && !(await p.isVisible('#projects'))) await p.click('#choose')
       await p.click('#' + id)
     }
     const download = async (loc) => {
@@ -88,8 +90,12 @@ for (const type of [chromium, firefox]) {
     await p.waitForFunction(() => navigator.serviceWorker.controller)
     await p.context().setOffline(true)
     await p.reload()
+    await openRC(p)
     await p.waitForSelector('#values strong')
-    assert.equal(await p.evaluate(() => localStorage.length), 0)
+    assert.equal(
+      await p.evaluate(() => Object.keys(localStorage).filter((k) => k !== 'polden-sim:recent').length),
+      0,
+    )
     await load(portable)
     assert.equal(await run(), expected)
     await menu('files')
@@ -103,7 +109,7 @@ for (const type of [chromium, firefox]) {
     for (const [change, match] of [
       [(doc) => (doc.resources[1].data = 'AAAAAAA='), 'SHA-256'],
       [(doc) => doc.resources.shift(), 'D1'],
-      [(doc) => (doc.schemaVersion = 6), 'Версия'],
+      [(doc) => (doc.schemaVersion = 11), 'Версия'],
     ]) {
       const doc = JSON.parse(portable)
       change(doc)

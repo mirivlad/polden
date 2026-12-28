@@ -1,0 +1,373 @@
+import { binary, driveLine, flip, multiplex, registerBits, Z } from '../../components/ttl'
+import { decode138 } from './bus-logic'
+import { decode } from './resources'
+import type { Project, Component } from './project'
+
+export const banked = (c: Component) => c.model === 'TTL' || c.part?.behavior.kind.endsWith('512x8')
+type Line = { v: number; key: string; driver: string }
+type Input = (key: string) => Line
+const bus = (n: Input, key: string, width: number) => Array.from({ length: width }, (_, i) => n(key + i))
+function read(lines: Line[], floating = false) {
+  let x = 0
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i]
+    if (l.v === Z && !floating) throw Error('Нет сигнала · ' + l.key + ' = Z')
+    x |= (l.v === Z ? 1 : l.v) << i
+  }
+  return x
+}
+const hex = (n: number, width = 4) => n.toString(16).padStart(width, '0').toUpperCase()
+
+// Compile the combinational cone once. Address/control paths, shared data lines
+// and edge-triggered storage are evaluated separately for each CPU transaction.
+export function memoryBus(p: Project, nets: Map<string, string>, cpu: Component, supply: Component) {
+  const lines = new Map<string, Line>()
+  const pin =
+    (c: Component): Input =>
+    (role) => {
+      const key = c.id + '.' + role
+      const root = nets.get(key)
+      if (!root) throw Error('Нет вывода ' + key)
+      if (!lines.has(root)) lines.set(root, { v: Z, key, driver: '' })
+      return lines.get(root)!
+    }
+  const n = pin(cpu)
+  const addr = bus(n, 'a', 16),
+    data = bus(n, 'd', 8)
+  const [rd, wr, io, req, m1, clk, reset] = ['rd', 'wr', 'iorq', 'mreq', 'm1', 'clk', 'reset'].map(n)
+  const plus = pin(supply)('p'),
+    minus = pin(supply)('n')
+  plus.v = 1
+  minus.v = 0
+  n('rfsh').v = 1
+  const gates = new Map<Line, { ins: Line[]; run: () => void }>()
+  const sources = new Set([plus, minus, ...addr, rd, wr, io, req, m1, clk, reset, n('rfsh')])
+  const shared = new Set(data)
+  const buffers: { from: Line; to: Line; oe: Line; name: string }[] = []
+  const registers: {
+    q: Line
+    nq?: Line
+    d: Line
+    clock: Line
+    clear?: Line
+    preset?: Line
+    oe?: Line
+    name: string
+    prev: number
+    value: number
+    next: number
+  }[] = []
+  const chips = p.components
+    .filter((c) => c.model === 'RAM' || c.model === 'ROM')
+    .map((c) => {
+      const at = pin(c),
+        width = c.part!.behavior.kind.endsWith('512x8') ? 19 : 15
+      const bytes = new Uint8Array(1 << width)
+      if (c.model === 'ROM') {
+        const image = p.resources.find((f) => f.id === c.firmware)
+        if (!image) throw Error(c.id + ' · загрузите ПЗУ')
+        bytes.fill(c.fill ?? 255)
+        bytes.set(decode(image), c.imageOffset ?? 0)
+      }
+      const d = bus(at, 'd', 8)
+      for (const l of d) shared.add(l)
+      return {
+        id: c.id,
+        ram: c.model === 'RAM',
+        bytes,
+        a: bus(at, 'a', width),
+        d,
+        cs: at('cs'),
+        oe: at('oe'),
+        we: c.model === 'RAM' ? at('we') : plus,
+        names: d.map((_, i) => c.id + '.D' + i),
+      }
+    })
+  const outputs = new Map<Line, string>()
+  function own(l: Line, key: string) {
+    if (sources.has(l) || shared.has(l) || outputs.has(l))
+      throw Error('Замыкание ' + key + ' и ' + (outputs.get(l) ?? l.key))
+    outputs.set(l, key)
+  }
+  for (const c of p.components) {
+    const at = pin(c),
+      kind = c.part?.behavior.kind
+    const name = (key: string) => c.id + '.' + key.toUpperCase()
+    function gate(
+      key: string,
+      inputs: string[],
+      fn: (a: number, b: number, c: number, d: number, e: number, f: number) => number,
+      mux = false,
+    ) {
+      const out = at(key),
+        ins = inputs.map(at)
+      own(out, name(key))
+      const [a, b, x, y, z, w] = ins
+      gates.set(out, {
+        ins,
+        run: () => {
+          out.v = !mux && ins.some((l) => l.v === Z) ? Z : fn(a.v, b?.v, x?.v, y?.v, z?.v, w?.v)
+        },
+      })
+    }
+    if (kind && Object.hasOwn(binary, kind)) {
+      for (let i = 1; i <= 4; i++) gate('y' + i, ['a' + i, 'b' + i], binary[kind as keyof typeof binary])
+    } else if (kind === 'inv6') {
+      for (let i = 1; i <= 6; i++) gate('y' + i, ['a' + i], (a) => 1 ^ a)
+    } else if (kind === 'decoder138') {
+      for (let i = 0; i < 8; i++)
+        gate('y' + i, ['a', 'b', 'c', 'g1', 'g2a', 'g2b'], (a, b, c, g, u, v) =>
+          Number(decode138(a, b, c, g, u, v) !== i),
+        )
+    } else if (kind === 'mux257') {
+      for (let i = 0; i < 4; i++) gate('y' + i, ['oe', 's', 'a' + i, 'b' + i], multiplex, true)
+    } else if (kind === 'buffer244') {
+      for (let i = 0; i < 8; i++) {
+        const from = at('a' + i),
+          to = at('y' + i)
+        shared.add(to)
+        buffers.push({ from, to, oe: at(i < 4 ? 'oe1' : 'oe2'), name: name('y' + i) })
+      }
+    } else if (kind && registerBits(kind)) {
+      for (let i = 0; i < registerBits(kind); i++) {
+        const dual = kind === 'dff74',
+          suffix = dual ? String(i) : ''
+        const q = at('q' + i),
+          nq = dual ? at('nq' + i) : undefined
+        const oe = kind === 'reg374' ? at('oe') : undefined
+        if (oe) shared.add(q)
+        else {
+          own(q, name('q' + i))
+          sources.add(q)
+        }
+        if (nq) {
+          own(nq, name('nq' + i))
+          sources.add(nq)
+        }
+        registers.push({
+          q,
+          nq,
+          oe,
+          d: at('d' + i),
+          clock: at('clk' + suffix),
+          clear: oe ? undefined : at('clr' + suffix),
+          preset: dual ? at('pre' + i) : undefined,
+          name: name('q' + i),
+          prev: Z,
+          value: 0,
+          next: 0,
+        })
+      }
+    } else if (c.model === 'IN') {
+      const l = at('d')
+      own(l, name('d'))
+      sources.add(l)
+      l.v = c.params.level
+    } else if (c.model === 'NOT') gate('b', ['a'], (a) => 1 ^ a)
+    else if (['AND', 'OR', 'XOR'].includes(c.model))
+      gate('y', ['a', 'b'], (a, b) => (c.model === 'AND' ? a & b : c.model === 'OR' ? a | b : a ^ b))
+  }
+  for (const l of shared)
+    if (sources.has(l) || outputs.has(l)) throw Error('Замыкание шины данных · ' + l.key)
+  const steps: (() => void)[] = [],
+    path = new Set<Line>()
+  function visit(l: Line) {
+    if (path.has(l)) throw Error('Комбинационный цикл · ' + l.key)
+    if (sources.has(l)) return
+    const g = gates.get(l)
+    if (!g) return
+    path.add(l)
+    g.ins.forEach(visit)
+    path.delete(l)
+    sources.add(l)
+    steps.push(g.run)
+  }
+  for (const chip of chips) [...chip.a, chip.cs, chip.oe, chip.we].forEach(visit)
+  for (const r of registers) for (const l of [r.clock, r.preset, r.clear, r.oe, r.d]) if (l) visit(l)
+  for (const b of buffers) {
+    visit(b.oe)
+    visit(b.from)
+  }
+  function settle() {
+    for (const r of registers) {
+      if (!r.oe) r.q.v = r.value
+      if (r.nq) r.nq.v = r.value === Z ? Z : 1 ^ r.value
+    }
+    for (const run of steps) run()
+  }
+  function capture() {
+    let changed = ''
+    for (const r of registers) {
+      const clock = r.clock.v
+      if (clock === Z || r.clear?.v === Z || r.preset?.v === Z)
+        throw Error(r.name + ' · плавает CLK, /PRE или /CLR')
+      r.next = flip(r.value, r.prev, clock, r.d.v, r.clear?.v, r.preset?.v)
+      if (clock === 1 && !r.prev && !r.oe) {
+        if (r.next === Z) throw Error(r.name + ' · D = Z при записи регистра')
+        changed = r.name.split('.')[0]
+      }
+      r.prev = clock
+    }
+    for (const r of registers) r.value = r.next
+    return changed
+  }
+  rd.v = wr.v = io.v = req.v = m1.v = clk.v = 1
+  for (const l of addr) l.v = 0
+  reset.v = 0
+  settle()
+  capture()
+  reset.v = 1
+  settle()
+  capture()
+  const cpuNames = data.map((_, i) => cpu.id + '.D' + i)
+  function drive(l: Line, v: number, key: string) {
+    if (v === Z) return
+    l.driver = driveLine(l.driver, key)
+    l.v = v
+  }
+  function driveByte(d: Line[], x: number, names: string[]) {
+    for (let i = 0; i < 8; i++) drive(d[i], (x >> i) & 1, names[i])
+  }
+  for (const { oe, name } of [...buffers, ...registers]) {
+    if (oe && !sources.has(oe)) throw Error(name + ' · нет источника /OE')
+  }
+  const buses = [...shared]
+  function clear() {
+    for (const l of buses) {
+      l.driver = ''
+      l.v = Z
+    }
+  }
+  function driveBuffers() {
+    for (const b of buffers) if (b.oe.v === 0) drive(b.to, b.from.v, b.name)
+  }
+  function output() {
+    for (const r of registers) if (r.oe?.v === 0) drive(r.q, r.value, r.name)
+  }
+  function setAddress(a: number) {
+    for (let i = 0; i < 16; i++) addr[i].v = (a >> i) & 1
+  }
+  const latchInputs = new Set(registers.filter((r) => r.oe && data.includes(r.q)).map((r) => r.d))
+  const cpuBus = new Set(data)
+  const writer = new Set(buffers.filter((b) => cpuBus.has(b.from)).map((b) => b.to))
+  const readers = new Set(buffers.filter((b) => cpuBus.has(b.to)).map((b) => b.from))
+  const memory = chips.map((c) => ({
+    ...c,
+    direct: c.d.some((l) => cpuBus.has(l)),
+    buffered: c.d.some((l) => readers.has(l)),
+    latched: c.d.some((l) => latchInputs.has(l)),
+    viaWrite: c.d.some((l) => writer.has(l)),
+  }))
+  let last = ''
+  function cycle(a: number, byte?: number, port = false, fetch = false) {
+    const writing = byte !== undefined
+    setAddress(a)
+    io.v = Number(!port)
+    req.v = Number(port)
+    m1.v = Number(!fetch)
+    rd.v = Number(writing)
+    wr.v = Number(!writing)
+    clk.v = 1
+    clear()
+    if (writing) driveByte(data, byte, cpuNames)
+    settle()
+    let selected: (typeof memory)[number] | undefined,
+      offset = 0
+    let pending: (typeof memory)[number] | undefined,
+      pendingOffset = 0
+    for (const chip of memory) {
+      if (chip.cs.v === Z) throw Error(chip.id + ' · /CE = Z')
+      if (chip.cs.v) continue
+      if (chip.we.v === Z || chip.oe.v === Z) throw Error(chip.id + ' · /WE или /OE = Z')
+      if (chip.we.v && chip.oe.v) continue
+      const location = read(chip.a)
+      if (!chip.we.v) {
+        if (port || !writing) throw Error(chip.id + ' · /WE активен вне записи в память')
+        if (pending) throw Error('Конфликт записи ' + pending.id + './WE и ' + chip.id + './WE')
+        pending = chip
+        pendingOffset = location
+        if (!chip.direct && !chip.viaWrite) throw Error(chip.id + ' · нет пути записи от процессора')
+      } else driveByte(chip.d, chip.bytes[location], chip.names)
+      if (
+        !chip.we.v ||
+        chip.direct ||
+        chip.buffered ||
+        (chip.latched && registers.some((r) => r.oe?.v === 0 && chip.d.includes(r.d)))
+      ) {
+        selected = chip
+        offset = location
+      }
+    }
+    driveBuffers()
+    let target = capture()
+    if (pending) {
+      output()
+      pending.bytes[pendingOffset] = read(pending.d)
+    }
+    // Trailing clock phase, while the read data is still present at the latch inputs.
+    clk.v = 0
+    settle()
+    target = capture() || target
+    if (!pending) output()
+    const floating = !writing && data.some((l) => l.v === Z)
+    const value = writing ? byte : read(data, true)
+    const id = port ? target : (selected?.id ?? '')
+    if (port && target) last = hex(a) + 'h ← ' + hex(value, 2) + 'h · ' + target
+    rd.v = wr.v = io.v = req.v = m1.v = clk.v = 1
+    settle()
+    capture()
+    clear()
+    return { id, offset, byte: value, floating, ram: selected?.ram }
+  }
+  function inspect(address: number) {
+    // Probes must not clock registers, acknowledge I/O or change the page latch.
+    const saved = registers.map((r) => [r.value, r.prev])
+    function peek(a: number) {
+      const r = cycle(a)
+      registers.forEach((s, i) => {
+        ;[s.value, s.prev] = saved[i]
+      })
+      return r
+    }
+    const map: string[] = [],
+      seen = new Map<string, string>()
+    if (last) map.push(last)
+    for (const a of [0, 0x4000, 0x8000, 0xc000]) {
+      const r = peek(a)
+      const key = r.id + ':' + hex(r.offset, 5)
+      // Determine the physical page from address pins, even if the offset bits
+      // are interleaved with bank bits (e.g. a bank selector on SRAM A7).
+      let varying = 0,
+        linear = !r.floating
+      const signature = [key]
+      for (let i = 0; linear && i < 14; i++) {
+        const bit = peek(a | (1 << i))
+        const delta = bit.offset ^ r.offset
+        if (bit.id !== r.id || bit.floating || !delta || delta & (delta - 1) || delta & varying)
+          linear = false
+        varying |= delta
+        signature.push(String(bit.offset))
+      }
+      let page = 0
+      for (let i = 18; i >= 0; i--) if (!(varying & (1 << i))) page = page * 2 + ((r.offset >> i) & 1)
+      const sig = signature.join('/')
+      const alias = seen.get(sig)
+      map.push(
+        hex(a) +
+          ' → ' +
+          (r.floating ? 'Z' : key + (linear ? ' · банк ' + page : '') + (alias ? ' · зеркало ' + alias : '')),
+      )
+      if (linear) seen.set(sig, hex(a))
+    }
+    const base = Number.isInteger(address) && address >= 0 && address <= 65535 ? address : 0
+    const block = new Uint8Array(Math.min(32, 65536 - base))
+    for (let i = 0; i < block.length; i++) {
+      const r = peek(base + i)
+      block[i] = r.byte
+      if (!i) map.push('Щуп ' + hex(base) + ' → ' + (r.floating ? 'Z' : r.id + ':' + hex(r.offset, 5)))
+    }
+    settle()
+    return { block, map }
+  }
+  return { cycle, inspect }
+}

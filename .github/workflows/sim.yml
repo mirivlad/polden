@@ -3,9 +3,9 @@ on:
   push:
     branches: [main, "codex/sim-*"]
     tags: ['sim-v*']
-    paths: ['sim/**', '.github/workflows/sim.yml']
+    paths: ['components/**', 'sim/**', '.github/workflows/sim.yml']
   pull_request:
-    paths: ['sim/**', '.github/workflows/sim.yml']
+    paths: ['components/**', 'sim/**', '.github/workflows/sim.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -65,6 +65,23 @@ jobs:
           node tests/failure.mjs
           node tests/offline.mjs
           node tests/update.mjs
+          node tests/workshop.mjs
+          node tests/parts.mjs
+          node tests/semiconductors.mjs
+          sudo apt-get update -qq
+          sudo apt-get install -y gcc-avr avr-libc libsimavr-dev z80asm libz80ex-dev clang lld
+          bash tests/avr/build.sh
+          gcc -I/usr/include/simavr tests/avr/reference.c -lsimavr -o /tmp/sim-reference
+          node tests/avr/check.mjs /tmp/sim-reference
+          node tests/device.mjs
+          node tests/thermal.mjs
+          bash scripts/build-z80.sh /tmp/z80.wasm
+          gcc tests/z80/reference.c -lz80ex -o /tmp/z80-reference
+          Z80_WASM=/tmp/z80.wasm Z80_REFERENCE=/tmp/z80-reference node --test tests/z80.test.mjs
+          z80asm -o /tmp/monitor.bin tests/z80/monitor.asm
+          Z80_MONITOR=/tmp/monitor.bin node tests/z80.mjs
+          Z80_MONITOR=/tmp/monitor.bin node tests/pin-board.mjs
+          node tests/pages.mjs
       - name: Save tested SIM image and site
         if: startsWith(github.ref, 'refs/tags/sim-v')
         run: |
@@ -77,7 +94,7 @@ jobs:
           docker save "ghcr.io/mirivlad/polden-sim:v$version" | gzip -n > release/polden-sim-linux-amd64.tar.gz
           docker image inspect -f '{{.Id}}' sim:test > release/IMAGE-ID
           tar -czf release/polden-sim-web.tar.gz -C dist .
-          (cd dist && sha256sum -- *) > release/CLIENT.sha256
+          (cd dist && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > release/CLIENT.sha256
       - uses: actions/upload-artifact@v4
         if: startsWith(github.ref, 'refs/tags/sim-v')
         with:
@@ -128,3 +145,10 @@ jobs:
           docker pull "$ref"
           test "$(docker image inspect -f '{{.Id}}' "$ref")" = "$(cat IMAGE-ID)"
           docker image inspect -f '{{index .RepoDigests 0}}' "$ref"
+
+  publish-platform:
+    needs: publish-sim
+    permissions:
+      contents: write
+      packages: write
+    uses: ./.github/workflows/platform.yml

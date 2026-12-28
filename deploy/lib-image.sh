@@ -40,6 +40,10 @@ check_image_runtime() {
     docker rm -f "$name" >/dev/null 2>&1 || true
     docker run -d --name "$name" -p 127.0.0.1:8086:8080 "$ref" >/dev/null
     test "$(curl --retry 20 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:8086/healthz)" = "ok"
-    curl -fsS http://127.0.0.1:8086/manifest.webmanifest | jq -e '.short_name == "Полдень-САПР"' >/dev/null
+    if [[ "${3:-}" == sim- ]]; then
+        curl -fsS http://127.0.0.1:8086/ | grep 'Полдень-СИМ' >/dev/null
+    else
+        curl -fsS http://127.0.0.1:8086/manifest.webmanifest | jq -e '.short_name == "Полдень-САПР"' >/dev/null
+    fi
     docker rm -f "$name" >/dev/null
 }

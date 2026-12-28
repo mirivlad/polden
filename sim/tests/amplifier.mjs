@@ -1,3 +1,4 @@
+import { openRC } from './start.mjs'
 import { chromium, firefox } from 'playwright'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -18,6 +19,7 @@ for (const browser of [chromium, firefox]) {
       p.on('dialog', (d) => d.accept())
       p.on('pageerror', (err) => errors.push(err.message))
       await p.goto(process.env.SIM_URL)
+      await openRC(p)
       await p.waitForSelector('#values strong')
     }
     const click = (id) => p.click('#' + id)
@@ -50,9 +52,14 @@ for (const browser of [chromium, firefox]) {
       await input.press('Enter')
     }
     await profile()
-    await click('examples summary')
+    await click('choose')
     await p.click('[data-example="amplifier.psim"]')
     await p.waitForSelector('[data-id=X1]')
+    for (const id of ['V1', 'Vsin1', 'R3']) {
+      await p.click('[data-id="' + id + '"] rect')
+      await click('owner')
+      await p.waitForSelector('[data-id="' + id + '"].lab')
+    }
     const bytes = await download('download')
     transferred ??= bytes
     assert.deepEqual(bytes, transferred)
@@ -83,13 +90,17 @@ for (const browser of [chromium, firefox]) {
 
     // Import the same bytes in both browsers, with empty personal libraries and network disabled.
     await profile()
-    await click('filemenu summary')
+    await click('choose')
     await click('offline')
     await p.waitForFunction(() => navigator.serviceWorker.controller)
     await p.context().setOffline(true)
     await p.reload()
+    await openRC(p)
     await p.waitForSelector('#values strong')
-    assert.equal(await p.evaluate(() => localStorage.length), 0)
+    assert.equal(
+      await p.evaluate(() => Object.keys(localStorage).filter((k) => k !== 'polden-sim:recent').length),
+      0,
+    )
     await p.setInputFiles('#file', { name: 'copy.psim', mimeType: 'application/json', buffer: transferred })
     await p.waitForSelector('[data-id=X1]')
     assert.deepEqual(await download('download'), transferred)
@@ -165,6 +176,51 @@ for (const browser of [chromium, firefox]) {
     await row.getByText('Удалить').click()
     await p.keyboard.press('Escape')
     assert.deepEqual(JSON.parse(await download('download')).variants, project.variants)
+    await click('B')
+    await click('terminals')
+    await p.selectOption('#terminal', 'Vsin1.p')
+    await click('apply')
+    const before = JSON.parse(await download('download'))
+    await click('power')
+    const elapsed = async (ms) =>
+      p.waitForFunction(
+        (ms) => {
+          const value = document.getElementById('elapsed').textContent
+          return value.includes('мс') && parseFloat(value.replace(',', '.')) >= ms
+        },
+        ms,
+        { timeout: 45000 },
+      )
+    await elapsed(120)
+    const meter = async () => p.locator('#meter p').allTextContents()
+    const readings = await meter()
+    console.log(browser.name(), 'live 1 kHz', readings)
+    assert.equal(readings.length, 2)
+    assert.match(readings[0], /A · 24[01].*мВ · Кг/)
+    assert.match(readings[1], /B · (99|100).*мВ/)
+    async function setSource(id, value) {
+      const target = p.locator('[data-source="' + id + '"]')
+      await target.fill(value)
+      await target.press('Tab')
+      await p.waitForFunction(
+        (value) => document.querySelector('#journal li:last-child')?.textContent.includes('→ ' + value),
+        value,
+      )
+    }
+    await setSource('Vsin1', '2000')
+    await setSource('R3', '1000')
+    await p.waitForFunction(() => /A · 7[3456].*мВ/.test(document.querySelector('#meter').textContent))
+    console.log(browser.name(), 'live 2 kHz, 1 kOhm', await meter())
+    assert.equal(await p.locator('#values strong').count(), 2)
+    await click('leave')
+    assert.deepEqual(JSON.parse(await download('download')), before)
+    await click('filemenu summary')
+    const device = JSON.parse(await download('device-only'))
+    assert.deepEqual(
+      device.components,
+      before.components.filter((c) => !c.lab),
+    )
+    assert.deepEqual(JSON.parse(await download('download')), before)
     assert.deepEqual(errors, [])
     console.log(browser.name(), { op, fault, base, report, variations, spans })
   } catch (e) {

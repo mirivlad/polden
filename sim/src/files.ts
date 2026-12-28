@@ -79,7 +79,9 @@ export function initFiles(
       const title = document.createElement('strong')
       const metadata = document.createElement('small')
       const usage = document.createElement('small')
-      const owners = p.components.filter((c) => c.modelResource === r.id).map((c) => c.id)
+      const owners = p.components
+        .filter((c) => c.modelResource === r.id || c.firmware === r.id)
+        .map((c) => c.id)
       title.textContent = r.name + ' · ' + r.version + ' · ' + r.sha256.slice(0, 8)
       title.title = 'SHA-256 ' + r.sha256
       metadata.textContent = [r.source, r.license, r.size.toLocaleString('ru') + ' байт'].join(' · ')

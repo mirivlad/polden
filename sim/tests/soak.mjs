@@ -1,3 +1,4 @@
+import { openRC } from './start.mjs'
 import { chromium, firefox } from 'playwright'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -17,6 +18,7 @@ for (const type of extended ? [chromium] : [chromium, firefox]) {
     const errors = []
     p.on('pageerror', (err) => errors.push(err.message))
     await p.goto(process.env.SIM_URL || 'http://127.0.0.1:18743')
+    await openRC(p)
     await p.waitForSelector('#values strong')
     await p.evaluate(() => {
       window.live = 0

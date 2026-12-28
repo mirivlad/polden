@@ -6,7 +6,7 @@ for (const browserType of [chromium, firefox]) {
   let version = 'old'
   const server = createServer((req, res) => {
     const file = req.url.slice(1) || 'index.html'
-    if (!/^[a-zA-Z0-9._-]+$/.test(file) || file === 'favicon.ico') return res.writeHead(404).end()
+    if (!/^(?:Examples\/)?[a-zA-Z0-9._-]+$/.test(file) || file === 'favicon.ico') return res.writeHead(404).end()
     const data = readFileSync('dist/' + file)
     res.setHeader(
       'content-type',
@@ -29,7 +29,6 @@ for (const browserType of [chromium, firefox]) {
     const c = await b.newContext(),
       p = await c.newPage()
     await p.goto(url)
-    await p.click('#filemenu summary')
     await p.click('#offline')
     await p.waitForFunction(() => !!navigator.serviceWorker.controller)
     version = 'new'

@@ -1,3 +1,4 @@
+import { memoryLines } from '../../components/part'
 // Named pins remain stable when an instance moves or rotates.
 export type Part = {
   name: string
@@ -5,6 +6,8 @@ export type Part = {
   defaults: Record<string, number>
   unit: string
   symbol: string
+  image?: { format: 'bin' | 'hex'; capacity: number }
+  requiresPart?: boolean
 }
 export const catalog: Record<string, Part> = {
   V: {
@@ -198,9 +201,160 @@ Object.assign(params, {
   high: ['Верхний порог', 'В'],
   resistance: ['Выходное сопротивление', 'Ом'],
 })
-export const logic = ['BTN', 'IN', 'CLK', 'OUT', 'AND', 'OR', 'XOR', 'NOT', 'FF', 'ADC', 'DAC']
+export const logic = ['BTN', 'IN', 'CLK', 'OUT', 'AND', 'OR', 'XOR', 'NOT', 'FF', 'ADC', 'DAC', 'NAND4']
 export function digital(model: string, pin: string) {
+  if (model === 'NAND4') return pin !== 'vcc' && pin !== 'gnd'
   return model === 'ADC' ? pin === 'b' : model === 'DAC' ? pin === 'a' : logic.includes(model)
 }
 
 export const independent = (model: string) => model === 'SENSOR' || /^[VI](sin|pulse)?$/.test(model)
+
+catalog.BTN.symbol = 'M-23 0A23 23 0 1 1 23 0A23 23 0 1 1 -23 0M23 0H40'
+catalog.AVR = {
+  image: { format: 'hex', capacity: 32768 },
+  name: 'ATmega328P',
+  pins: [
+    'vcc',
+    'gnd',
+    ...['d', 'c', 'b'].flatMap((port) =>
+      Array.from({ length: port === 'c' ? 6 : 8 }, (_, i) => 'p' + port + i),
+    ),
+  ],
+  defaults: { frequency: 16000000 },
+  unit: 'Гц',
+  symbol: 'M-24 -20H24V20H-24ZM-34 -12H-24M-34 0H-24M-34 12H-24M24 -12H34M24 0H34M24 12H34',
+}
+catalog.LCD = {
+  name: 'LCD 1602 · HD44780',
+  pins: ['vcc', 'gnd', 'rw', 'd4', 'd5', 'd6', 'd7', 'rs', 'e'],
+  defaults: {},
+  unit: '',
+  symbol: 'M-32 -19H32V19H-32ZM-23 -7H18M-23 6H2',
+}
+
+catalog.PWR = {
+  name: 'Шина питания VCC',
+  pins: ['p'],
+  defaults: {},
+  unit: '',
+  symbol: 'M0 0V-25M-12 -13L0 -25L12 -13',
+}
+
+catalog.HEAT = {
+  name: 'Нагреватель с датчиком',
+  pins: ['vcc', 'gnd', 'en', 'temp'],
+  defaults: { ambient: 20, capacity: 0.5, loss: 0.25, resistance: 5 },
+  unit: '',
+  symbol: 'M-39 0H-27L-20 -9L-10 9L0 -9L10 9L20 -9L27 0H39M-12 -14V-23M0 -14V-23M12 -14V-23',
+}
+Object.assign(params, {
+  ambient: ['Температура среды', '°C'],
+  capacity: ['Теплоёмкость', 'Дж/К'],
+  loss: ['Теплопотери', 'Вт/К'],
+})
+
+// A, D and CTRL are grouped connectors. Individual selects and INT remain explicit.
+export const pinBoard = ['ZCPU', 'DEC138', 'ZGEN', 'ZIO', 'TTL']
+export const retro = [...pinBoard, 'Z80', 'DEC', 'ROM', 'RAM', 'KEY', 'TTY', 'TAP']
+export const poweredModel = (model: string) => retro.includes(model) || ['AVR', 'LCD', 'HEAT'].includes(model)
+const chip = 'M-25 -19H25V19H-25ZM-40 -12H-25M-40 0H-25M-40 12H-25M25 -12H40M25 0H40M25 12H40'
+const bus = ['a', 'd', 'ctrl']
+catalog.Z80 = {
+  name: 'Процессор Z80',
+  pins: ['vcc', 'gnd', 'int', ...bus],
+  defaults: { frequency: 2000000 },
+  unit: 'Гц',
+  symbol: chip + 'M-9 -10H9L-9 10H9',
+}
+catalog.ZGEN = {
+  name: 'Генератор и сброс',
+  pins: ['clk', 'reset'],
+  defaults: { frequency: 2000000, resetCycles: 3 },
+  unit: 'Гц',
+  symbol: chip,
+}
+catalog.ZIO = {
+  name: 'Консоль Z80',
+  pins: [
+    ...memoryLines.filter((k) => !k.startsWith('a') || Number(k.slice(1)) < 8),
+    'iorq',
+    'm1',
+    'rd',
+    'wr',
+    'int',
+  ],
+  defaults: { port: 16, outputPort: 32 },
+  unit: '',
+  symbol: chip,
+}
+catalog.TAP = {
+  name: 'Разветвитель шин Z80',
+  pins: [...bus, ...memoryLines, 'rd', 'wr'],
+  defaults: {},
+  unit: '',
+  symbol: chip,
+}
+catalog.DEC = {
+  name: 'Дешифратор адреса',
+  pins: ['a', 'ctrl', 'y0', 'y1'],
+  defaults: { base0: 0, size0: 32768, base1: 32768, size1: 32768 },
+  unit: '',
+  symbol: chip + 'M-10 -10L10 0L-10 10Z',
+}
+catalog.ROM = {
+  image: { format: 'bin', capacity: 65536 },
+  name: 'ПЗУ · ROM',
+  pins: ['cs', ...bus],
+  defaults: {},
+  unit: '',
+  symbol: chip + 'M-12 -7H12V7H-12Z',
+}
+catalog.RAM = {
+  name: 'ОЗУ · RAM',
+  pins: ['cs', ...bus],
+  defaults: {},
+  unit: '',
+  symbol: chip + 'M-11 -8H11V8H-11ZM0 -8V8M-11 0H11',
+}
+catalog.KEY = {
+  name: 'Клавиатура ASCII',
+  pins: [...bus, 'int'],
+  defaults: { port: 16 },
+  unit: '',
+  symbol: 'M-36 -14H36V14H-36ZM-28 -5H-20M-12 -5H-4M4 -5H12M20 -5H28M-19 6H19',
+}
+catalog.TTY = {
+  name: 'Экран · 24 × 6',
+  pins: bus,
+  defaults: { port: 32 },
+  unit: '',
+  symbol: 'M-30 -21H30V14H-30ZM0 14V22M-15 22H15M-21 -12L-14 -6L-21 0M-8 0H6',
+}
+Object.assign(params, {
+  base0: ['Y0 · начало', ''],
+  base1: ['Y1 · начало', ''],
+  size0: ['Y0 · байт', ''],
+  size1: ['Y1 · байт', ''],
+  port: ['Порт (0–255)', ''],
+  outputPort: ['Порт вывода', ''],
+  resetCycles: ['Сброс, тактов', ''],
+})
+export function retroSize(model: string) {
+  if (model === 'ZIO') return [220, 220]
+  if (model === 'TAP') return [100, 262]
+  return model === 'TTY' ? [180, 110] : [100, model === 'ROM' || model === 'RAM' ? 82 : 64]
+}
+
+for (const [key, name] of Object.entries({
+  TTL: 'Логика шины',
+  REF: 'Справочная деталь',
+  ZCPU: 'Процессор Z80',
+  DEC138: 'Дешифратор 3 → 8',
+  NAND4: '4 × И-НЕ',
+  PNP: 'Транзистор PNP',
+  SCR: 'Тринистор',
+  NMOS: 'N-MOSFET',
+  PMOS: 'P-MOSFET',
+})) {
+  catalog[key] = { name, requiresPart: true, pins: [], defaults: {}, unit: '', symbol: '' }
+}

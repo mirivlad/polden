@@ -1,3 +1,4 @@
+import { openRC } from './start.mjs'
 import { chromium, firefox } from 'playwright'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -21,10 +22,11 @@ for (const browser of [chromium, firefox]) {
       p.on('dialog', (d) => d.accept())
       p.on('pageerror', (e) => errors.push(e.message))
       await p.goto(process.env.SIM_URL)
+      await openRC(p)
       await p.waitForSelector('#values strong')
     }
     const example = async (name) => {
-      await click('examples summary')
+      await click('choose')
       await p.click('[data-example="' + name + '.psim"]')
       await p.waitForSelector(name === 'counter' ? '[data-id=BTN1]' : '[data-id=POT1]')
       await click('operate')
@@ -77,11 +79,12 @@ for (const browser of [chromium, firefox]) {
     await click('leave')
     await p.context().close()
     await profile()
-    await click('filemenu summary')
+    await click('choose')
     await click('offline')
     await p.waitForFunction(() => navigator.serviceWorker.controller)
     await p.context().setOffline(true)
     await p.reload()
+    await openRC(p)
     await p.waitForSelector('#values strong')
     await p.setInputFiles('#file', { name: 'counter.psim', mimeType: 'application/json', buffer: saved })
     await p.waitForSelector('[data-id=BTN1]')
@@ -114,7 +117,7 @@ for (const browser of [chromium, firefox]) {
         }
         return model.recording.actions.find((action) => action.tick === tick)
       })
-      const rc = await (await fetch('/rc.psim')).json()
+      const rc = await (await fetch('/Examples/rc.psim')).json()
       const ctrl = new AbortController()
       const failure = async (p, signal, callback) => {
         try {

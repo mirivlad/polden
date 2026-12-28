@@ -9,7 +9,11 @@ export function logicNets(p: Project, net: (key: string) => string) {
       const n = net(c.id + '.' + pin)
       if (digital(c.model, pin)) {
         digitalNodes.add(n)
-        if (c.model !== 'OUT' && pin === catalog[c.model].pins.at(-1)) {
+        if (
+          c.model === 'NAND4'
+            ? pin.startsWith('y')
+            : c.model !== 'OUT' && pin === catalog[c.model].pins.at(-1)
+        ) {
           if (drivers.has(n)) throw new Problem('drivers', 'Два цифровых выхода в одной цепи', c.id)
           drivers.add(n)
         }
@@ -26,7 +30,7 @@ export function logicNets(p: Project, net: (key: string) => string) {
     if (!drivers.has(n)) throw new Problem('driver', 'Цифровая линия без источника')
   return digitalNodes
 }
-export function generate(c: Component, n: number, pins: string[]) {
+export function generate(c: Component, n: number, pins: string[], state?: Record<string, number>) {
   const a = c.params,
     m = c.model,
     [x, y, z] = pins
@@ -35,6 +39,15 @@ export function generate(c: Component, n: number, pins: string[]) {
     k = 'A' + n
   const delay = 'rise_delay=' + a.delay + ' fall_delay=' + a.delay
   switch (m) {
+    case 'NAND4': {
+      const r = c.part!.ratings
+      return [
+        '.model ' + model + ' d_nand(rise_delay=' + r.riseNs + 'n fall_delay=' + r.fallNs + 'n)',
+        ...[0, 3, 6, 9].map(
+          (i) => k + 'g' + i + ' [' + pins[i] + ' ' + pins[i + 1] + '] ' + pins[i + 2] + ' ' + model,
+        ),
+      ]
+    }
     case 'OUT':
       return []
     case 'BTN':
@@ -42,10 +55,19 @@ export function generate(c: Component, n: number, pins: string[]) {
     case 'CLK': {
       if ((![0, 1].includes(a.level) && m === 'IN') || (m === 'CLK' && (a.start < 0 || a.frequency > 1e7)))
         throw new Problem('logic', 'Недопустимый сигнал', c.id)
+      const before = state?.[c.id] ?? a.level ?? 0
+      const after = state?.['next:' + c.id] ?? before
+      const elapsed = state?.['@time'] ?? 0
+      const start =
+        elapsed <= a.start
+          ? a.start - elapsed
+          : (((a.start - elapsed) % (1 / a.frequency)) + 1 / a.frequency) % (1 / a.frequency)
       const v =
         m !== 'CLK'
-          ? 5 * (a.level ?? 0)
-          : 'PULSE(0 5 ' + a.start + ' 1n 1n ' + 0.5 / a.frequency + ' ' + 1 / a.frequency + ')'
+          ? before === after
+            ? 5 * after
+            : 'PWL(0 ' + before * 5 + ' 10u ' + before * 5 + ' 10.001u ' + after * 5 + ')'
+          : 'PULSE(0 5 ' + start + ' 1n 1n ' + 0.5 / a.frequency + ' ' + 1 / a.frequency + ')'
       return [
         'Vlogic' + n + ' ' + out + ' 0 ' + v,
         k + ' [' + out + '] [' + x + '] ' + model,
@@ -76,7 +98,7 @@ export function generate(c: Component, n: number, pins: string[]) {
     case 'FF':
       return [
         k + ' ' + x + ' ' + y + ' NULL NULL ' + z + ' NULL ' + model,
-        '.model ' + model + ' d_dff(ic=0 clk_delay=' + a.delay + ' ' + delay + ')',
+        '.model ' + model + ' d_dff(ic=' + (state?.[c.id] ?? 0) + ' clk_delay=' + a.delay + ' ' + delay + ')',
       ]
     case 'NOT':
       return [k + ' ' + x + ' ' + y + ' ' + model, '.model ' + model + ' d_inverter(' + delay + ')']

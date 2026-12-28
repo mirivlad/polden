@@ -1,3 +1,4 @@
+import { openRC } from './start.mjs'
 import { chromium, firefox } from 'playwright'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -14,6 +15,7 @@ for (const type of [chromium, firefox]) {
   try {
     const p = await b.newPage()
     await p.goto(process.env.SIM_URL || 'http://127.0.0.1:18743')
+    await openRC(p)
     await p.waitForSelector('#values strong')
     const document = await p.evaluate(async () => {
       const { example } = await import('/circuit.js')

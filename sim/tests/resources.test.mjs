@@ -63,7 +63,7 @@ test('reject missing, mismatched and corrupt resources before use', async () => 
   await assert.rejects(read({ ...p, resources: [image] }), /R2.*model/)
   await assert.rejects(read({ ...p, resources: [model, model] }), { code: 'duplicate' })
   await assert.rejects(read({ ...p, schemaVersion: 1 }), { code: 'format' })
-  await assert.rejects(read({ ...p, schemaVersion: 6 }), { code: 'version' })
+  await assert.rejects(read({ ...p, schemaVersion: 11 }), { code: 'version' })
   for (const patch of [
     { name: '../x.bin' },
     { name: 'https://example.org/a.bin' },
@@ -95,4 +95,18 @@ test('resource limits apply to single files and totals before decoding', async (
   p.resources.push({ ...image, id: 'image2' })
   await assert.rejects(read(p), { code: 'size' })
   await assert.rejects(read({ ...p, resources: [{ ...model, size: 4097 }] }), /размер/)
+})
+test('large inspection sheets use v9 only above the historical label limit', async () => {
+  const p = example()
+  p.labels = Array.from({ length: 4096 }, (_, i) => ({ id: 'L' + i, text: 'N' + i, x: 0, y: i }))
+  const large = serialize(p)
+  assert.equal(JSON.parse(large).schemaVersion, 9)
+  assert.equal(serialize(await open(Buffer.from(large))), large)
+  await assert.rejects(read({ ...p, schemaVersion: 8 }), { code: 'format' })
+  p.labels.push({ id: 'Last', text: 'Extra', x: 0, y: 0 })
+  await assert.rejects(read(p), { code: 'format' })
+  p.labels.length = 201
+  assert.equal(JSON.parse(serialize(p)).schemaVersion, 9)
+  p.labels.pop()
+  assert(JSON.parse(serialize(p)).schemaVersion < 9)
 })

@@ -1,133 +1,117 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$root"
-# shellcheck source=deploy/lib-image.sh
-source "$root/deploy/lib-image.sh"
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+source deploy/lib-image.sh
 
-: "${IMAGE:?}"
-: "${GITHUB_REF_NAME:?}"
-: "${GITHUB_SHA:?}"
-: "${GH_TOKEN:?}"
-: "${GITHUB_ACTOR:?}"
-stable_re='^v[0-9]+\.[0-9]+\.[0-9]+$'
-
-printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin >/dev/null
-
+: "${IMAGE:?}" "${GITHUB_REF_NAME:?}" "${GITHUB_SHA:?}" "${GH_TOKEN:?}" "${GITHUB_ACTOR:?}"
 fail() { echo "Ошибка продвижения latest: $*" >&2; exit 1; }
-version_from_commit() {
-    git tag --points-at "$1" --list 'v*' | grep -E "$stable_re" | sort -V | tail -n 1 || true
-}
-version_gte() {
-    [[ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" == "$1" ]]
-}
-
+semver='v[0-9]+\.[0-9]+\.[0-9]+'
 git fetch --force --tags origin
 git fetch --force origin main:refs/remotes/origin/main
-[[ "$GITHUB_REF_NAME" =~ $stable_re ]] || fail "событие не является стабильным тегом: $GITHUB_REF_NAME"
-event_commit="$(git rev-parse "$GITHUB_REF_NAME^{commit}")"
-[[ "$event_commit" == "$GITHUB_SHA" ]] || fail "GITHUB_SHA не совпадает с тегом $GITHUB_REF_NAME"
-git merge-base --is-ancestor "$event_commit" origin/main || fail "тег $GITHUB_REF_NAME не входит в main"
+if [[ "$GITHUB_REF_NAME" != main ]]; then
+    [[ "$GITHUB_REF_NAME" =~ ^(sim-)?${semver}$ ]] || fail "нестабильный тег"
+    [[ "$(git rev-parse "refs/tags/$GITHUB_REF_NAME^{commit}")" == "$GITHUB_SHA" ]] || fail "тег изменён"
+fi
+git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin >/dev/null
 
-current_git_version=""
-if git rev-parse -q --verify 'refs/tags/latest^{commit}' >/dev/null; then
-    latest_sha="$(git rev-parse 'refs/tags/latest^{commit}')"
-    current_git_version="$(version_from_commit "$latest_sha")"
-    [[ -n "$current_git_version" ]] || fail "Git latest указывает на коммит без стабильного тега: $latest_sha"
-    echo "Git latest: $current_git_version ($latest_sha)"
-else
-    echo "Git latest: отсутствует"
+# Reconcile both packages even when an older event replaces a pending workflow.
+select_version() {
+    local image=$1 prefix=$2 previous=$3 ref tag commit revision current="" version=""
+    local pattern="^${prefix}${semver}$"
+    if pull_image "$image:latest"; then
+        revision=$(image_revision "$image:latest")
+        current=$(git tag --points-at "$revision" | grep -E "$pattern" | sort -V | tail -1) ||
+            fail "нет тега для $image:latest ($revision)"
+    elif [[ $? != 1 ]]; then
+        fail "не удалось проверить $image:latest"
+    fi
+    while read -r tag; do
+        commit=$(git rev-parse "refs/tags/$tag^{commit}")
+        git merge-base --is-ancestor "$commit" origin/main || continue
+        ref="$image:${tag#"$prefix"}"
+        if pull_image "$ref"; then
+            [[ "$(image_revision "$ref")" == "$commit" ]] || fail "неверная ревизия $ref"
+            version=${tag#"$prefix"}
+            break
+        elif [[ $? != 1 ]]; then
+            fail "ошибка доступа к $ref"
+        fi
+    done < <(git tag --list "${prefix}v*" | grep -E "$pattern" | sort -Vr)
+    [[ -n "$version" ]] || fail "нет опубликованной версии $image"
+    for floor in "${current#"$prefix"}" "$previous"; do
+        [[ "$(printf '%s\n' "$floor" "$version" | sort -V | tail -1)" == "$version" ]] ||
+            fail "отказ откатить $image с $floor на $version"
+    done
+    check_image_runtime "$ref" polden-latest-check "$prefix"
+    promoted=$version
+}
+
+publish_alias() {
+    local image=$1 version=$2 ref="$1:$2" id
+    id=$(image_id "$ref")
+    if [[ "$(image_id "$image:latest" 2>/dev/null || true)" != "$id" ]]; then
+        docker tag "$ref" "$image:latest"
+        docker push "$image:latest"
+        docker pull "$image:latest"
+        test "$(image_id "$image:latest")" = "$id"
+    fi
+    echo "$image:latest -> $version ($id)"
+}
+
+latest=refs/tags/latest
+before=$(git rev-parse -q --verify "$latest" || true)
+cad_floor="" sim_floor=""
+if [[ -n "$before" ]]; then
+    old=$(git tag --points-at "$latest^{commit}" --list 'platform-*' | head -1)
+    if [[ "$old" =~ ^platform-(${semver})-sim-(${semver})$ ]]; then
+        cad_floor=${BASH_REMATCH[1]}
+        sim_floor=${BASH_REMATCH[2]}
+    else
+        # First transition from a CAD-only tag.
+        cad_floor=$(git tag --points-at "$latest^{commit}" | grep -E "^${semver}$" | sort -V | tail -1) ||
+            fail "неизвестный Git latest"
+    fi
+fi
+select_version "$IMAGE" "" "$cad_floor"
+cad=$promoted
+select_version "$IMAGE-sim" sim- "$sim_floor"
+sim=$promoted
+bundle="platform-$cad-sim-$sim"
+if git rev-parse -q --verify "refs/tags/$bundle" >/dev/null; then
+    [[ "$(git rev-parse "$bundle^{commit}")" == "$(git rev-parse "$latest^{commit}")" ]] ||
+        fail "комплект уже существует, перезапись запрещена"
+    published=1
 fi
 
-current_ghcr_version=""
-current_ghcr_id=""
-set +e
-pull_image "$IMAGE:latest"
-latest_pull_status=$?
-set -e
-if (( latest_pull_status == 0 )); then
-    latest_revision="$(image_revision "$IMAGE:latest")"
-    current_ghcr_id="$(image_id "$IMAGE:latest")"
-    current_ghcr_version="$(version_from_commit "$latest_revision")"
-    [[ -n "$current_ghcr_version" ]] || fail "GHCR latest указывает на ревизию без стабильного тега: $latest_revision"
-    echo "GHCR latest: $current_ghcr_version ($latest_revision)"
-elif (( latest_pull_status == 1 )); then
-    echo "GHCR latest: отсутствует"
-else
-    fail "не удалось проверить GHCR latest (сеть или авторизация)"
+# Use an isolated checkout of main. Only the pinned Compose file changes in the distribution commit.
+git diff --quiet HEAD -- compose.yaml
+trap 'git restore --source=HEAD --staged --worktree -- compose.yaml' EXIT
+sed -Ei "s|(ghcr.io/mirivlad/polden:)$semver|\\1$cad|; s|(ghcr.io/mirivlad/polden-sim:)$semver|\\1$sim|" compose.yaml
+POLDEN_TEST_IMAGE="$IMAGE:$cad" SIM_TEST_IMAGE="$IMAGE-sim:$sim" PLATFORM_BROWSER=1 bash deploy/test-compose.sh
+
+publish_alias "$IMAGE" "$cad"
+publish_alias "$IMAGE-sim" "$sim"
+if [[ ${published:-0} == 1 ]]; then
+    echo "Уже опубликован $bundle"
+    exit 0
 fi
 
-target_version=""
-target_commit=""
-target_image_id=""
-mapfile -t candidates < <(git tag --list 'v*' | grep -E "$stable_re" | sort -Vr)
-for tag in "${candidates[@]}"; do
-    commit="$(git rev-parse "$tag^{commit}")"
-    if ! git merge-base --is-ancestor "$commit" origin/main; then
-        continue
-    fi
-    set +e
-    pull_image "$IMAGE:$tag"
-    status=$?
-    set -e
-    if (( status == 1 )); then
-        echo "Образ $tag ещё не опубликован; проверяю предыдущий релиз."
-        continue
-    elif (( status == 2 )); then
-        fail "ошибка сети или авторизации при проверке $IMAGE:$tag"
-    fi
-    revision="$(image_revision "$IMAGE:$tag")"
-    [[ "$revision" == "$commit" ]] || fail "ревизия $IMAGE:$tag ($revision) не совпадает с тегом ($commit)"
-    target_version="$tag"
-    target_commit="$commit"
-    target_image_id="$(image_id "$IMAGE:$tag")"
-    break
+git config user.name "github-actions[bot]"
+git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+parents=(-p HEAD)
+if [[ -n "$sim_floor" ]]; then parents+=(-p "$latest^{commit}"); fi
+git add compose.yaml
+commit=$(git commit-tree "$(git write-tree)" "${parents[@]}" -m "$bundle")
+git tag -a "$bundle" -m "$bundle" "$commit"
+git tag -f -a latest -m "$bundle" "$commit"
+push_opts=()
+if [[ "$(git remote get-url origin)" == https://* ]]; then
+    push_opts=(-c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)")
+fi
+git "${push_opts[@]}" push --atomic "--force-with-lease=$latest:$before" origin \
+    "refs/tags/$bundle" "$latest" "$commit:refs/heads/platform-stable"
+for ref in "$latest^{}" "refs/tags/$bundle^{}" refs/heads/platform-stable; do
+    test "$(git ls-remote origin "$ref" | cut -f1)" = "$commit"
 done
-[[ -n "$target_version" ]] || fail "не найден опубликованный проверенный стабильный релиз"
-echo "Максимальный проверенный релиз: $target_version ($target_commit)"
-
-for pointer in "$current_git_version" "$current_ghcr_version"; do
-    if [[ -n "$pointer" ]] && ! version_gte "$target_version" "$pointer"; then
-        fail "отказ откатить latest с $pointer на $target_version"
-    fi
-done
-
-check_image_runtime "$IMAGE:$target_version" polden-latest-check
-
-if [[ "$current_git_version" != "$target_version" ]]; then
-    git -c user.name="github-actions[bot]" \
-        -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-        tag -f -a latest -m "Latest stable Polden release: $target_version" "$target_commit"
-    push_opts=()
-    origin_url="$(git remote get-url origin)"
-    case "$origin_url" in
-        http://*|https://*)
-            push_opts=(-c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)")
-            ;;
-    esac
-    git "${push_opts[@]}" push --force origin refs/tags/latest
-    remote_sha="$(git ls-remote --tags origin 'refs/tags/latest^{}' | cut -f1)"
-    [[ "$remote_sha" == "$target_commit" ]] || fail "Git refs/tags/latest не указывает на $target_version"
-    current_git_version="$target_version"
-else
-    echo "Git refs/tags/latest уже указывает на $target_version"
-fi
-
-if [[ "$current_ghcr_version" != "$target_version" || "$current_ghcr_id" != "$target_image_id" ]]; then
-    docker tag "$IMAGE:$target_version" "$IMAGE:latest"
-    docker push "$IMAGE:latest"
-    docker image rm "$IMAGE:latest" "$IMAGE:$target_version" >/dev/null 2>&1 || true
-    docker pull "$IMAGE:latest"
-    test "$(image_id "$IMAGE:latest")" = "$target_image_id"
-    test "$(image_revision "$IMAGE:latest")" = "$target_commit"
-    current_ghcr_version="$target_version"
-    current_ghcr_id="$target_image_id"
-else
-    echo "GHCR latest уже указывает на $target_version"
-fi
-
-test "$(image_id "$IMAGE:latest")" = "$target_image_id"
-test "$(image_revision "$IMAGE:latest")" = "$target_commit"
-remote_sha="$(git ls-remote --tags origin 'refs/tags/latest^{}' | cut -f1)"
-test "$remote_sha" = "$target_commit"
-echo "Git refs/tags/latest и GHCR latest -> $target_version ($target_commit, $target_image_id)"
+echo "$bundle -> $commit"

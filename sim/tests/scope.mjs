@@ -1,3 +1,4 @@
+import { openRC } from './start.mjs'
 import { chromium, firefox } from 'playwright'
 import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
@@ -10,6 +11,7 @@ for (const type of [chromium, firefox]) {
     p.on('pageerror', (err) => errors.push(err.message))
     p.on('dialog', (d) => d.accept())
     await p.goto(process.env.SIM_URL || 'http://127.0.0.1:18743')
+    await openRC(p)
     await p.waitForSelector('#values strong')
     const graph = p.getByRole('slider', { name: /График/ })
     await graph.press('Home')
@@ -34,14 +36,14 @@ for (const type of [chromium, firefox]) {
     assert.equal(await p.getByRole('columnheader', { name: 'Время' }).count(), 1)
     assert.match(await p.locator('tbody td').first().innerText(), /с$/)
     await p.click('#samples button')
-    await p.click('#examples summary')
+    await p.click('#choose')
     await p.click('#divider')
     await p.click('[data-id=V1]')
     await p.click('#properties button')
     await p.click('#run')
     await p.waitForSelector('#values strong')
     assert.equal(await p.locator('#values .B strong').innerText(), '-2,5 мА')
-    await p.click('#examples summary')
+    await p.click('#choose')
     await p.click('#mixed')
     await p.click('#run')
     await p.waitForSelector('#values strong')
@@ -53,7 +55,7 @@ for (const type of [chromium, firefox]) {
       await p.click('#' + id)
       assert(await (await wait).path())
     }
-    await p.click('#examples summary')
+    await p.click('#choose')
     await p.click('#logic')
     const save = p.waitForEvent('download')
     await p.click('#download')

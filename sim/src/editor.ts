@@ -1,3 +1,6 @@
+import { memoryLines } from '../../components/part'
+import { retro } from './catalog'
+import { endpoints, nearestSegment, pathOf, route, orthogonal, type Wire } from './routes'
 import { next, pinPositions, type Project, type Point } from './project'
 export function terminals(p: Project) {
   return [
@@ -6,46 +9,56 @@ export function terminals(p: Project) {
   ]
 }
 export function connect(p: Project, a: string, b: string, bends: Point[] = []) {
-  if (a !== b) p.wires.push({ id: next(p, 'W'), a, b, bends })
+  if (a === b) return
+  const w: Wire = { id: next(p, 'W'), a, b, bends: [] }
+  w.bends = route(p, w, bends)
+  if (bends.length) w.manual = true
+  p.wires.push(w)
 }
 export function split(p: Project, id: string, at: Point) {
   const wire = p.wires.find((w) => w.id === id)!
-  const pins = terminals(p)
-  const path = [
-    pins.find((pin) => pin.key === wire.a)!,
-    ...wire.bends,
-    pins.find((pin) => pin.key === wire.b)!,
-  ]
-  let best = Infinity,
-    index = 0,
-    pos = at
-  for (let i = 1; i < path.length; i++) {
-    const a = path[i - 1],
-      b = path[i],
-      dx = b.x - a.x,
-      dy = b.y - a.y
-    const u = Math.min(1, Math.max(0, ((at.x - a.x) * dx + (at.y - a.y) * dy) / (dx * dx + dy * dy || 1)))
-    const x = a.x + u * dx,
-      y = a.y + u * dy,
-      d = Math.hypot(x - at.x, y - at.y)
-    if (d < best) {
-      best = d
-      index = i - 1
-      pos = { x, y }
-    }
-  }
+  const path = pathOf(wire, endpoints(p))
+  const { index, pos } = nearestSegment(path, at)
+  if (pos.x === path[0].x && pos.y === path[0].y) return wire.a
+  if (pos.x === path.at(-1)!.x && pos.y === path.at(-1)!.y) return wire.b
   const idJ = next(p, 'J')
   p.junctions.push({ id: idJ, ...pos })
-  connect(p, idJ, wire.b, wire.bends.slice(index))
+  const tail = orthogonal([pos, ...path.slice(index + 1)])
+  p.wires.push({ id: next(p, 'W'), a: idJ, b: wire.b, bends: tail.slice(1, -1), manual: true })
   wire.b = idJ
-  wire.bends = wire.bends.slice(0, index)
+  wire.bends = orthogonal([...path.slice(0, index + 1), pos]).slice(1, -1)
+  wire.manual = true
   return idJ
+}
+export function reroute(p: Project, ids: Set<string>, dx = 0, dy = 0) {
+  const pins = endpoints(p)
+  const affected = (key: string) => ids.has(key) || ids.has(key.split('.')[0])
+  for (const w of p.wires) {
+    const first = affected(w.a),
+      last = affected(w.b)
+    if (!first && !last) continue
+    if (first && last && (dx || dy)) {
+      for (const pt of w.bends) {
+        pt.x += dx
+        pt.y += dy
+      }
+    } else if (w.manual && w.bends.length) {
+      w.bends = pathOf(w, pins).slice(1, -1)
+    } else w.bends = route(p, w)
+  }
+  for (const label of p.labels)
+    if (label.at && affected(label.at)) {
+      const pt = pins.get(label.at)!
+      label.x = pt.x
+      label.y = pt.y
+    }
 }
 export function remove(p: Project, ids: Set<string>) {
   const keep = (key: string) => !ids.has(key.split('.')[0])
   p.components = p.components.filter((c) => keep(c.id))
   p.junctions = p.junctions.filter((j) => keep(j.id))
   p.wires = p.wires.filter((w) => keep(w.id) && keep(w.a) && keep(w.b))
+  p.labels = p.labels.filter((l) => keep(l.id) && (!l.at || keep(l.at)))
   p.probes = p.probes.filter((q) => keep(q.at) && (!q.reference || keep(q.reference)))
   if (p.recording?.actions.some((a) => ids.has(a.id))) delete p.recording
   if (p.variants) {
@@ -61,12 +74,7 @@ export function translate(p: Project, ids: Set<string>, dx: number, dy: number) 
       obj.x += dx
       obj.y += dy
     }
-  for (const w of p.wires)
-    if (ids.has(w.a.split('.')[0]) && ids.has(w.b.split('.')[0]))
-      for (const pt of w.bends) {
-        pt.x += dx
-        pt.y += dy
-      }
+  if (dx || dy) reroute(p, ids, dx, dy)
 }
 export function duplicate(p: Project, ids: Set<string>) {
   const map = new Map<string, string>()
@@ -90,12 +98,32 @@ export function duplicate(p: Project, ids: Set<string>) {
     const a = remap(w.a),
       b = remap(w.b)
     if (a && b)
-      connect(
-        p,
+      p.wires.push({
+        ...w,
+        id: next(p, 'W'),
         a,
         b,
-        w.bends.map((pt) => ({ x: pt.x + 60, y: pt.y + 60 })),
-      )
+        bends: w.bends.map((pt) => ({ x: pt.x + 60, y: pt.y + 60 })),
+      })
   }
   return new Set(map.values())
+}
+
+// Only an explicit editor action adds the labels. Runtime always follows networks().
+export function labelBuses(p: Project) {
+  const physical = p.components.some((c) => c.model === 'ZCPU')
+  const busNames = new Set(
+    physical ? ['A15', 'MREQ', 'IORQ', 'M1', 'CLK', 'RESET', 'INT'] : ['A', 'D', 'CTRL'],
+  )
+  for (const key of ['rd', 'wr', ...memoryLines]) busNames.add(key.toUpperCase())
+  for (const c of p.components.filter((c) => retro.includes(c.model))) {
+    if (c.model === 'DEC138' || c.model === 'TTL' || c.part?.behavior.kind.endsWith('512x8')) continue
+    for (const { key, x, y } of pinPositions(c, p)) {
+      const pin = key.split('.')[1]
+      const text =
+        c.part && pin === 'oe' ? 'RD' : c.part && c.model === 'RAM' && pin === 'we' ? 'WR' : pin.toUpperCase()
+      if (!busNames.has(text) || p.labels.some((l) => l.at === key)) continue
+      p.labels.push({ id: next(p, 'NET'), at: key, text, x, y })
+    }
+  }
 }

@@ -7,7 +7,13 @@ let sequence = 0
 
 // Each worker owns a single WASM heap. Release it even if the solver cannot yield.
 export type Boundary = (data: Data, tick: number, time: number) => Promise<Action | undefined>
-export function simulate(snapshot: Project, revision: number, signal: AbortSignal, boundary?: Boundary) {
+export function simulate(
+  snapshot: Project,
+  revision: number,
+  signal: AbortSignal,
+  boundary?: Boundary,
+  state?: Record<string, number>,
+) {
   const runId = ++sequence
   return new Promise<Data>((resolve, reject) => {
     signal.throwIfAborted()
@@ -104,6 +110,7 @@ export function simulate(snapshot: Project, revision: number, signal: AbortSigna
         runId,
         revision,
         snapshot,
+        state,
         experiment: 0,
         limits,
       })

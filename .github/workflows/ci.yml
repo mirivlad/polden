@@ -54,6 +54,7 @@ jobs:
         run: |
           bash -n update-web.sh
           bash -n deploy/test-compose.sh
+          bash -n deploy/package-platform.sh
           docker compose -f compose.yaml config --quiet
           docker compose -f webcad/compose.yaml config --quiet
           bash deploy/test-compose.sh
@@ -64,6 +65,8 @@ jobs:
       - name: Verify Compose deployment, volume persistence and accounts
         env:
           POLDEN_TEST_IMAGE: polden:test
+          # A new SIM pin on main may still be awaiting its release tag.
+          SIM_TEST_IMAGE: ghcr.io/mirivlad/polden-sim:v1.4.0
         run: bash deploy/test-compose.sh
       - name: Install browser test dependencies
         run: |
@@ -193,22 +196,7 @@ jobs:
   publish-latest:
     if: github.repository == 'mirivlad/polden' && startsWith(github.ref, 'refs/tags/v')
     needs: [publish-image]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    concurrency:
-      group: publish-latest
-      cancel-in-progress: false
     permissions:
       contents: write
       packages: write
-    env:
-      IMAGE: ghcr.io/mirivlad/polden
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Reconcile Git and GHCR latest with the highest verified release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash deploy/promote-latest.sh
+    uses: ./.github/workflows/platform.yml

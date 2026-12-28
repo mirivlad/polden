@@ -1,3 +1,4 @@
+import { openRC } from './start.mjs'
 import { chromium, firefox } from 'playwright'
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
@@ -26,6 +27,7 @@ for (const type of [chromium, firefox]) {
   }
   try {
     await page.goto(process.env.SIM_URL || 'http://127.0.0.1:18743')
+    await openRC(page)
     await page.waitForFunction(() => document.querySelector('#values strong'))
     if (type === chromium) await page.screenshot({ path: '/tmp/sim-screen.png' })
     await click('#filemenu summary')
@@ -51,7 +53,7 @@ for (const type of [chromium, firefox]) {
     await file.setInputFiles({
       name: 'future.psim',
       mimeType: 'application/json',
-      buffer: Buffer.from('{"schemaVersion":6}'),
+      buffer: Buffer.from('{"schemaVersion":11}'),
     })
     await page.waitForFunction(() => document.querySelector('#status').textContent.includes('Версия'))
     await measured()

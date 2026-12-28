@@ -1,7 +1,9 @@
+import { timingFields, partFormat, validatePart } from '../../components/part'
+import { ports, imageProfile, binding, contactPositions } from './parts'
 import { recording, accepts, control, intervals } from './controls'
 import { z } from 'zod'
 import { resource, resourceLimit, readModel, decode, digest, model, primitive, type Model } from './resources'
-import { independent, catalog } from './catalog'
+import { independent, catalog, retro, retroSize, pinBoard } from './catalog'
 declare const ENGINE: string, MODELS: string
 export const build = { engine: 'ngspice-46', sha256: ENGINE, library: 'polden-1', modelsSha256: MODELS }
 const id = z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,47}$/)
@@ -68,7 +70,57 @@ const formatV5 = formatV4.extend({ schemaVersion: z.literal(5), recording: recor
 export const schemaV5 = z.toJSONSchema(formatV5)
 export const modelSchema = z.toJSONSchema(primitive)
 export const blockSchema = z.toJSONSchema(model)
-export type Project = z.infer<typeof formatV5>
+const formatV6 = formatV5.extend({
+  schemaVersion: z.literal(6),
+  labels: z.array(format.shape.labels.element.extend({ at: terminal.optional() })).max(200),
+  wires: z.array(format.shape.wires.element.extend({ manual: z.literal(true).optional() })).max(2000),
+  components: z
+    .array(
+      formatV2.shape.components.element.extend({ lab: z.literal(true).optional(), firmware: id.optional() }),
+    )
+    .max(500),
+})
+export const schemaV6 = z.toJSONSchema(formatV6)
+const paragraph = z.string().max(4000).optional()
+const formatV7 = formatV6.extend({
+  schemaVersion: z.literal(7),
+  passport: z
+    .strictObject({
+      description: paragraph,
+      assembly: paragraph,
+      startup: paragraph,
+      operation: paragraph,
+      verification: paragraph,
+    })
+    .optional(),
+  components: z
+    .array(
+      formatV6.shape.components.element.extend({
+        part: partFormat.optional(),
+        offsets: z.array(z.strictObject(point)).max(32).optional(),
+        fill: z.int().min(0).max(255).optional(),
+      }),
+    )
+    .max(500),
+})
+export const schemaV7 = z.toJSONSchema(formatV7)
+export const partSchema = z.toJSONSchema(partFormat)
+const formatV8 = formatV7.extend({ schemaVersion: z.literal(8) })
+export const schemaV8 = z.toJSONSchema(formatV8)
+export const labelLimit = 4096
+const formatV9 = formatV8.extend({
+  schemaVersion: z.literal(9),
+  labels: z.array(formatV8.shape.labels.element).max(labelLimit),
+})
+export const schemaV9 = z.toJSONSchema(formatV9)
+const formatV10 = formatV9.extend({
+  schemaVersion: z.literal(10),
+  components: z
+    .array(formatV9.shape.components.element.extend({ imageOffset: z.int().min(0).max(524287).optional() }))
+    .max(500),
+})
+export const schemaV10 = z.toJSONSchema(formatV10)
+export type Project = z.infer<typeof formatV10>
 export type Component = Project['components'][number]
 export type Point = { x: number; y: number }
 export class Problem extends Error {
@@ -82,7 +134,7 @@ export class Problem extends Error {
 }
 export function blank(title = 'Без названия'): Project {
   return {
-    schemaVersion: 5,
+    schemaVersion: 10,
     resources: [],
     title,
     models: { ...build },
@@ -110,7 +162,18 @@ export function selectMode(p: Project, mode: Project['experiments'][number]['mod
   p.experiments.unshift({ mode, start, stop, step, source: null })
 }
 export function check(data: unknown): Project {
-  const formats = [format, formatV2, formatV3, formatV4, formatV5]
+  const formats = [
+    format,
+    formatV2,
+    formatV3,
+    formatV4,
+    formatV5,
+    formatV6,
+    formatV7,
+    formatV8,
+    formatV9,
+    formatV10,
+  ]
   if (
     !data ||
     typeof data !== 'object' ||
@@ -142,7 +205,7 @@ export function check(data: unknown): Project {
   }
   const p: Project = {
     ...parsed.data,
-    schemaVersion: 5,
+    schemaVersion: 10,
     resources: parsed.data.schemaVersion === 1 ? [] : parsed.data.resources,
   }
   const files = new Set<string>()
@@ -166,7 +229,8 @@ export function check(data: unknown): Project {
         throw new Problem('version', 'Для подсхем нужен формат v3.')
       models.set(r.id, m)
     }
-  let expanded = p.components.length
+  let expanded = p.components.length + 3 * p.components.filter((c) => c.model === 'SCR').length
+  if (expanded > 500) throw new Problem('size', 'После раскрытия тринисторов больше 500 элементов.')
   const ids = new Set<string>(),
     pins = new Set<string>()
   for (const obj of [...p.components, ...p.junctions, ...p.wires, ...p.labels, ...p.probes]) {
@@ -174,6 +238,65 @@ export function check(data: unknown): Project {
     ids.add(obj.id)
   }
   for (const c of p.components) {
+    if (['AVR', 'LCD', 'HEAT', 'PWR', ...retro].includes(c.model) && data.schemaVersion < 6)
+      throw new Problem('version', 'Для новых компонентов нужен формат v6.')
+    if (data.schemaVersion < 10 && needsV10(c))
+      throw new Problem('version', 'Для банковой памяти и логики шины нужен формат v10', c.id)
+    if (c.imageOffset !== undefined && c.part?.behavior.kind !== 'flash512x8')
+      throw new Problem('part', 'Смещение поддерживается для Flash 512К', c.id)
+    if (data.schemaVersion < 8 && needsV8(c))
+      throw new Problem('version', 'Для этой модели или её временных параметров нужен формат v8', c.id)
+    if (c.part) {
+      validatePart(c.part)
+      if (
+        (c.part.behavior.parameters && c.modelResource) ||
+        binding[c.part.behavior.kind] !== c.model ||
+        c.offsets?.length !== c.part.sections.length
+      )
+        throw new Problem('part', 'Проверьте привязку детали ' + c.id, c.id)
+    } else if (c.offsets || catalog[c.model]?.requiresPart) {
+      throw new Problem('part', 'Нет описания детали ' + c.id, c.id)
+    }
+    if (c.fill !== undefined && c.model !== 'ROM')
+      throw new Problem('part', 'Заполнение допустимо для ПЗУ', c.id)
+    if (c.model === 'TAP' && data.schemaVersion < 7)
+      throw new Problem('version', 'Для разветвителя нужен формат v7')
+    if (retro.includes(c.model)) {
+      const a = c.params
+      if (
+        Object.values(a).some((n) => !Number.isInteger(n) || n < 0) ||
+        (c.model === 'Z80' && (a.frequency < 1 || a.frequency > 20000000)) ||
+        (c.model === 'ZGEN' && (a.frequency < 1 || a.frequency > 20000000 || a.resetCycles > 1000000)) ||
+        (c.model === 'ZIO' && (a.port > 254 || a.outputPort > 255)) ||
+        (c.model === 'KEY' && a.port > 254) ||
+        (c.model === 'TTY' && a.port > 255) ||
+        (c.model === 'DEC' &&
+          (a.base0 > 65535 || a.base1 > 65535 || a.base0 + a.size0 > 65536 || a.base1 + a.size1 > 65536))
+      )
+        throw new Problem('parameter', 'Проверьте целые адреса, размеры окон, порт и частоту ' + c.id, c.id)
+    }
+    if (c.model === 'HEAT') {
+      const { ambient, capacity, loss, resistance } = c.params
+      if (ambient < 0 || ambient > 60 || capacity < 0.01 || loss < 0.01 || resistance < 1)
+        throw new Problem(
+          'parameter',
+          'Среда 0–60 °C, теплоёмкость и потери от 0,01, сопротивление от 1 Ом',
+          c.id,
+        )
+    }
+    if (c.model === 'AVR' && (!Number.isInteger(c.params.frequency) || c.params.frequency > 20000000))
+      throw new Problem('parameter', 'Укажите целую частоту МК до 20 МГц', c.id)
+    if (c.firmware) {
+      const profile = imageProfile(c)
+      if (
+        !profile ||
+        !p.resources.some(
+          (r) =>
+            r.id === c.firmware && r.type === 'image' && r.size + (c.imageOffset ?? 0) <= profile.capacity,
+        )
+      )
+        throw new Problem('resource', 'Проверьте прошивку ' + c.id, c.id)
+    }
     if (c.model === 'X') {
       const m = c.modelResource && models.get(c.modelResource)
       if (!m || m.type !== 'SUBCKT') throw new Problem('resource', c.id + ' — нет подсхемы', c.id)
@@ -219,7 +342,7 @@ export function check(data: unknown): Project {
       (['R', 'L', 'C'].includes(c.model) && c.params.value <= 0)
     )
       throw new Problem('parameter', 'Проверьте параметры ' + c.id, c.id)
-    for (const pin of part.pins) pins.add(c.id + '.' + pin)
+    for (const pin of pinsOf(p, c)) pins.add(c.id + '.' + pin)
   }
   if (p.recording) {
     let last = 0
@@ -254,6 +377,12 @@ export function check(data: unknown): Project {
   function exists(key: string) {
     if (!pins.has(key)) throw new Problem('terminal', 'Не найден вывод ' + key, key)
   }
+  for (const label of p.labels)
+    if (label.at) {
+      exists(label.at)
+      if (!/^[\p{L}\p{N}_+./-]{1,32}$/u.test(label.text))
+        throw new Problem('label', 'Имя сети должно содержать от 1 до 32 букв, цифр или знаков _ + . / −')
+    }
   for (const w of p.wires) {
     exists(w.a)
     exists(w.b)
@@ -276,7 +405,7 @@ export const maxBytes = 2 * 1024 * 1024
 export async function verified(data: unknown) {
   const p = check(data)
   for (const r of p.resources) {
-    const owner = p.components.find((c) => c.modelResource === r.id)
+    const owner = p.components.find((c) => c.modelResource === r.id || c.firmware === r.id)
     if ((await digest(decode(r))) !== r.sha256)
       throw new Problem(
         'resource',
@@ -307,7 +436,26 @@ export function withVariant(p: Project, variant: Variant): Project {
   )
   return check({ ...p, components })
 }
+function needsV8(c: Component) {
+  return (
+    c.model === 'SCR' ||
+    pinBoard.includes(c.model) ||
+    !!(
+      c.part &&
+      Object.entries(c.part.ratings).some(([k, v]) => v !== undefined && Object.hasOwn(timingFields, k))
+    )
+  )
+}
+function needsV10(c: Component) {
+  return c.model === 'TTL' || c.part?.behavior.kind.endsWith('512x8')
+}
 export function fileVersion(p: Project) {
+  if (p.components.some(needsV10)) return 10
+  if (p.labels.length > 200) return 9
+  if (p.components.some(needsV8)) return 8
+  if (p.passport || p.components.some((c) => c.part || c.fill !== undefined || c.model === 'TAP')) return 7
+  if (p.labels.some((l) => l.at) || p.wires.some((w) => w.manual)) return 6
+  if (p.components.some((c) => c.lab || ['AVR', 'LCD', 'HEAT', 'PWR', ...retro].includes(c.model))) return 6
   if (p.recording || p.components.some((c) => ['BTN', 'POT', 'SENSOR'].includes(c.model))) return 5
   if (p.variants?.length) return 4
   if (!p.resources.length) return 1
@@ -326,6 +474,7 @@ export function serializeChecked(project: Project) {
   return text
 }
 export function next(p: Project, prefix: string) {
+  if (prefix === 'Z80' || prefix === 'ZCPU') prefix = 'CPU'
   const ids = new Set(
     [...p.components, ...p.junctions, ...p.wires, ...p.labels, ...p.probes].map((x) => x.id),
   )
@@ -340,18 +489,41 @@ export function blockOf(p: Project, c: Component) {
   return m
 }
 export function pinsOf(p: Project, c: Component) {
+  if (c.part) return ports(c.part)
   return c.model === 'X' ? blockOf(p, c).pins : catalog[c.model].pins
 }
 export function pinPositions(c: Component, p: Project) {
+  if (c.part) return contactPositions(c)
   const pins = pinsOf(p, c)
   return pins.map((pin, index) => {
-    let x = pins.length === 1 ? (c.model === 'G' ? 0 : 40) : index === pins.length - 1 ? 40 : -40,
+    let x =
+        pins.length === 1 ? (['G', 'PWR'].includes(c.model) ? 0 : 40) : index === pins.length - 1 ? 40 : -40,
       y = pins.length === 3 && index < 2 ? index * 40 - 20 : 0
     if (c.model === 'X') {
       const left = Math.ceil(pins.length / 2)
       const side = index < left
       x = side ? -60 : 60
       y = ((side ? index : index - left) - ((side ? left : pins.length - left) - 1) / 2) * 40
+    }
+    if (c.model === 'ZGEN' || c.model === 'ZIO') {
+      x = c.model === 'ZGEN' ? 100 : -220
+      y = c.model === 'ZGEN' ? index * 40 - 20 : index * 20 - 200
+    } else if (c.model === 'TAP') {
+      x = index < 3 ? -100 : 100
+      y = index < 3 ? (index - 1) * 40 : (index - 15) * 20
+    } else if (retro.includes(c.model)) {
+      const left = c.model === 'DEC' ? 2 : ['RAM', 'ROM'].includes(c.model) ? 4 : 3
+      x = retroSize(c.model)[0] * (index < left ? -1 : 1)
+      y = index < left ? (2 * index - left + 1) * 20 : (2 * (index - left) - pins.length + left + 1) * 20
+    } else if (c.model === 'AVR') {
+      x = index < 12 ? -100 : 100
+      y = (index % 12) * 20 - 100
+    } else if (c.model === 'HEAT') {
+      x = index < 2 ? -120 : 120
+      y = index % 2 ? 20 : -20
+    } else if (c.model === 'LCD') {
+      x = -160
+      y = index * 20 - 80
     }
     for (let r = 0; r < c.turn; r++) [x, y] = [-y, x]
     return { key: c.id + '.' + pin, x: c.x + x, y: c.y + y }

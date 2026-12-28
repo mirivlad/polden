@@ -6,7 +6,7 @@ import { remove } from '../dist/editor.js'
 import { alterations, compile, example } from '../dist/circuit.js'
 
 test('validate action order, boundary, range, control and format', async () => {
-  const p = await open(await readFile('dist/counter.psim'))
+  const p = await open(await readFile('dist/Examples/counter.psim'))
   assert.deepEqual(check(JSON.parse(serialize(p))), p)
   const [a, b] = p.recording.actions
   for (const actions of [
@@ -27,7 +27,7 @@ test('validate action order, boundary, range, control and format', async () => {
   assert.equal(p.recording, undefined)
 })
 test('potentiometer and sensor use real resistors and voltage sources', async () => {
-  const p = await open(await readFile('dist/sensor.psim'))
+  const p = await open(await readFile('dist/Examples/sensor.psim'))
   const deck = compile(p).deck
   assert.match(deck, /Rtop2 .+ 2000\nRbottom2 .+ 8000/)
   const [a, , s] = p.recording.actions

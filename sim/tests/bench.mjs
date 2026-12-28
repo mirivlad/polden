@@ -1,3 +1,4 @@
+import { openRC } from './start.mjs'
 import { chromium, firefox } from 'playwright'
 import assert from 'node:assert/strict'
 for (const type of [chromium, firefox]) {
@@ -10,16 +11,18 @@ for (const type of [chromium, firefox]) {
       const context = await b.newContext()
       const p = await context.newPage()
       await p.goto(process.env.SIM_URL)
+      await openRC(p)
       const ready = async () => {
         await p.waitForSelector('#values strong')
         return Math.round(await p.evaluate(() => performance.now()))
       }
       cold.push(await ready())
-      await p.click('#filemenu summary')
+      await p.click('#choose')
       await p.click('#offline')
       await p.waitForFunction(() => navigator.serviceWorker.controller)
       await context.setOffline(true)
       await p.reload()
+      await openRC(p)
       cached.push(await ready())
       const doc = await p.evaluate(async () => {
         const { example } = await import('/circuit.js')

@@ -1,3 +1,4 @@
+import { openRC } from './start.mjs'
 import { chromium, firefox } from 'playwright'
 import assert from 'node:assert/strict'
 for (const type of [chromium, firefox]) {
@@ -7,6 +8,7 @@ for (const type of [chromium, firefox]) {
     const errors = []
     p.on('pageerror', (err) => errors.push(err.message))
     await p.goto(process.env.SIM_URL || 'http://127.0.0.1:18743')
+    await openRC(p)
     await p.waitForSelector('#values strong')
     await p.evaluate(() => {
       window.live = 0
@@ -23,13 +25,15 @@ for (const type of [chromium, firefox]) {
     })
     const measurements = []
     for (let i = 0; i < 10; i++) {
-      await p.evaluate((i) => {
+      await p.evaluate(async (i) => {
         const click = (id) => document.getElementById(id).click()
-        click('rc')
+        click('choose')
+        await document.getElementById('rc').onclick()
         click('run')
         click('run')
         click('run')
-        click('divider')
+        click('choose')
+        await document.getElementById('divider').onclick()
         click('run')
       }, i)
       await p.waitForFunction(() => document.querySelector('#values strong')?.textContent === '2,5 В')

@@ -83,3 +83,29 @@ export function envelope(
   indices.push(to)
   return indices
 }
+
+// Integrate whole periods, interpolating the adaptive SPICE grid onto a uniform time base.
+export function harmonics(x: Float64Array, y: Float64Array, frequency: number) {
+  const periods = Math.floor((x.at(-1)! - x[0]) * frequency + 1e-8)
+  if (periods < 1 || x.length < periods * 20) return
+  const samples = periods * 128
+  const start = x.at(-1)! - periods / frequency
+  const re = new Float64Array(6),
+    im = new Float64Array(6)
+  let index = 1
+  for (let n = 0; n < samples; n++) {
+    const t = start + n / (128 * frequency)
+    while (index < x.length - 1 && x[index] < t) index++
+    const dt = x[index] - x[index - 1]
+    if (dt > 1 / (20 * frequency)) return
+    const sample = dt ? y[index - 1] + ((y[index] - y[index - 1]) * (t - x[index - 1])) / dt : y[index]
+    for (let k = 1; k <= 5; k++) {
+      const angle = (2 * Math.PI * k * n) / 128
+      re[k] += sample * Math.cos(angle)
+      im[k] += sample * Math.sin(angle)
+    }
+  }
+  const amps = re.map((v, i) => (2 * Math.hypot(v, im[i])) / samples)
+  if (amps[1] < 1e-9) return
+  return { amplitude: amps[1], thd: (100 * Math.hypot(...amps.slice(2))) / amps[1] }
+}

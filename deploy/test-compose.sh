@@ -1,72 +1,94 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$root"
-
-compose=("docker" "compose" "-f" "$root/compose.yaml")
-
-test "$(docker compose -f "$root/compose.yaml" config --images)" = "ghcr.io/mirivlad/polden:latest"
-test "$(POLDEN_IMAGE=registry.example/polden:pin docker compose -f "$root/compose.yaml" config --images)" = "registry.example/polden:pin"
-docker compose -f "$root/webcad/compose.yaml" config --quiet
-test -L "$root/webcad/Dockerfile"
-test "$(readlink "$root/webcad/Dockerfile")" = "../deploy/Dockerfile"
-bash -n "$root/update-web.sh"
-
+export no_proxy=127.0.0.1,localhost
+project="polden-deploy-test-$$-$RANDOM"
+compose=(docker compose --env-file /dev/null -p "$project" -f compose.yaml)
+legacy=(docker compose --env-file /dev/null -p "$project" -f webcad/compose.yaml)
+unset POLDEN_IMAGE SIM_IMAGE POLDEN_PUBLIC_URL POLDEN_OWNER_ORIGIN PLATFORM_URL SIM_PUBLIC_URL
+"${compose[@]}" config --images | sort | grep -cEx 'ghcr\.io/mirivlad/polden(-sim)?:v[0-9]+\.[0-9]+\.[0-9]+' | grep -qx 2
+POLDEN_IMAGE=registry.example/cad:pin SIM_IMAGE=registry.example/sim:pin \
+    "${compose[@]}" config --images | sort | diff - <(printf 'registry.example/cad:pin\nregistry.example/sim:pin\n')
+"${legacy[@]}" config --quiet
+docker compose -f sim/compose.yaml config --quiet
+test "$(readlink webcad/Dockerfile)" = "../deploy/Dockerfile"
+bash -n update-web.sh
 if [[ -z "${POLDEN_TEST_IMAGE:-}" ]]; then
-    echo "Статическая проверка compose и совместимого пути пройдена."
+    echo "Проверка конфигурации пройдена."
     exit 0
 fi
 
-command -v curl >/dev/null
-port="$(python3 - <<'PY'
+if [[ "${PLATFORM_BROWSER:-}" == 1 ]]; then
+    "${compose[@]}" config --images | sort | diff - <(printf '%s\n' "$POLDEN_TEST_IMAGE" "$SIM_TEST_IMAGE" | sort)
+fi
+export POLDEN_IMAGE="$POLDEN_TEST_IMAGE" SIM_IMAGE="${SIM_TEST_IMAGE:-}"
+export POLDEN_BIND=127.0.0.1 SIM_BIND=127.0.0.1
+read -r POLDEN_PORT SIM_PORT < <(python3 - <<'PY'
 import socket
-with socket.socket() as s:
-    s.bind(("127.0.0.1", 0))
-    print(s.getsockname()[1])
+with socket.socket() as a, socket.socket() as b:
+    for s in (a, b):
+        s.bind(("127.0.0.1", 0))
+    print(a.getsockname()[1], b.getsockname()[1])
 PY
-)"
-project="polden-deploy-test-$$-$RANDOM"
+)
+export POLDEN_PORT SIM_PORT
+export CAD_URL="http://127.0.0.1:$POLDEN_PORT" SIM_URL="http://localhost:$SIM_PORT"
 cleanup() {
-    docker compose -p "$project" -f "$root/compose.yaml" down -v --remove-orphans >/dev/null 2>&1 || true
+    "${compose[@]}" down -v --remove-orphans
 }
-trap cleanup EXIT
+backup=$(mktemp)
+trap 'rm -f "$backup"; cleanup' EXIT
+up=(up -d --wait --wait-timeout 90 --pull missing)
+old_cad() {
+    POLDEN_IMAGE=ghcr.io/mirivlad/polden:v0.8.2 "${legacy[@]}" up -d --pull missing
+    curl -fsS --retry 20 --retry-all-errors --retry-delay 1 "$CAD_URL/healthz" | grep -qx ok
+}
+export POLDEN_DATA_DIR="" REGISTRATION_MODE=""
+"${compose[@]}" "${up[@]}"
+curl -fsS "$CAD_URL/healthz" | grep -qx ok
+curl -fsS "$SIM_URL/healthz" | grep -qx ok
+curl -fsS "$CAD_URL/tools.json?launcher" | jq -e --arg url "$SIM_URL" '.sim == $url'
+curl -fsS "$CAD_URL/" | grep 'id="launch-sim"' >/dev/null
+curl -fsS "$SIM_URL/" | grep "$CAD_URL" >/dev/null
+if [[ "${PLATFORM_BROWSER:-}" == 1 ]]; then
+    node sim/tests/platform.mjs
+fi
+cleanup
 
-export POLDEN_IMAGE="$POLDEN_TEST_IMAGE"
-export POLDEN_PORT="$port"
-export POLDEN_BIND=127.0.0.1
-export POLDEN_DATA_DIR=/data
-export REGISTRATION_MODE=disabled
-export POLDEN_OWNER_ORIGIN="http://127.0.0.1:$port"
+# Start with a real, pre-platform CAD volume. Check exact project bytes after upgrade and recreation.
+export POLDEN_DATA_DIR=/data REGISTRATION_MODE=disabled POLDEN_OWNER_ORIGIN="$CAD_URL"
+old_cad
+api="$CAD_URL/api/v1"
+post=(curl -fsS -H "Origin: $CAD_URL" -H 'Content-Type: application/json')
+folder="$("${post[@]}" --data '{"name":"Persistent"}' "$api/folders" | jq -er .id)"
+model='{"format":"freeshape","features":[],"name":"Original"}'
+id="$("${post[@]}" --data "$model" "$api/folders/$folder/projects?name=Sample" | jq -er .id)"
+for image in "$SIM_IMAGE" ghcr.io/mirivlad/polden-sim:v1.2.0 "$SIM_IMAGE"; do
+    SIM_IMAGE="$image" "${compose[@]}" "${up[@]}"
+    docker volume inspect "${project}_polden-projects" >/dev/null
+    curl -fsS "$SIM_URL/healthz" | grep -qx ok
+    test "$(curl -fsS "$api/projects/$id/versions/1")" = "$model"
+done
+"${compose[@]}" exec -T polden polden backup /tmp/copy.sqlite
+"${compose[@]}" exec -T polden cat /tmp/copy.sqlite > "$backup"
+cleanup
+"${compose[@]}" run --rm -T polden restore - < "$backup"
+"${compose[@]}" "${up[@]}"
+test "$(curl -fsS "$api/projects/$id/versions/1")" = "$model"
+cleanup
 
-"${compose[@]}" -p "$project" up -d --wait --pull never
-test "$(curl -fsS "http://127.0.0.1:$port/healthz")" = "ok"
-curl -fsS -X POST "http://127.0.0.1:$port/api/v1/folders" \
-    -H "Origin: http://127.0.0.1:$port" -H 'Content-Type: application/json' \
-    --data '{"name":"Persistent"}' >/dev/null
-folders="$(curl -fsS "http://127.0.0.1:$port/api/v1/folders")"
-grep -q '"name":"Persistent"' <<<"$folders"
-docker volume inspect "${project}_polden-projects" >/dev/null
-
-# Recreate the container with the same volume and make sure projects survive.
-"${compose[@]}" -p "$project" down
-"${compose[@]}" -p "$project" up -d --wait --pull never
-folders="$(curl -fsS "http://127.0.0.1:$port/api/v1/folders")"
-grep -q '"name":"Persistent"' <<<"$folders"
-
-# Switch the same stack to account mode with an HTTPS public origin.
-"${compose[@]}" -p "$project" down -v
+# An existing administrator must still be able to sign in on the same HTTPS origin.
 unset POLDEN_OWNER_ORIGIN
-export REGISTRATION_MODE=closed
-export POLDEN_PUBLIC_URL="https://cad.example.test"
-"${compose[@]}" -p "$project" up -d --wait --pull never
-status="$(curl -fsS -H 'Host: cad.example.test' "http://127.0.0.1:$port/api/v1/status")"
-python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["accounts"] is True and d["projects"] is True' "$status"
+export REGISTRATION_MODE=closed POLDEN_PUBLIC_URL=https://cad.example.test SIM_PUBLIC_URL=https://sim.example.test
+old_cad
 printf '%s\n' 'administrator test password' |
-    "${compose[@]}" -p "$project" exec -T polden polden bootstrap-admin admin@example.test
-code="$(curl -sS -o /dev/null -w '%{http_code}' -X POST "http://127.0.0.1:$port/api/v1/account/login" \
-    -H 'Host: cad.example.test' -H 'Origin: https://cad.example.test' -H 'Content-Type: application/json' \
-    --data '{"Email":"admin@example.test","Password":"administrator test password"}')"
-test "$code" = 200
-
-echo "Проверка compose, сохранения тома и режима аккаунтов пройдена."
+    "${legacy[@]}" exec -T polden polden bootstrap-admin admin@example.test
+"${compose[@]}" "${up[@]}"
+curl -fsS -H 'Host: cad.example.test' "$api/status" | jq -e '.accounts and .projects'
+curl -fsS "$CAD_URL/tools.json?launcher" | jq -e --arg url "$SIM_PUBLIC_URL" '.sim == $url'
+curl -fsS "$SIM_URL/" | grep "$POLDEN_PUBLIC_URL" >/dev/null
+curl -fsS -o /dev/null "$api/account/login" \
+    -H 'Host: cad.example.test' -H "Origin: $POLDEN_PUBLIC_URL" -H 'Content-Type: application/json' \
+    --data '{"Email":"admin@example.test","Password":"administrator test password"}'
+echo "Проверены чистая установка, переход с САПР, проект, откат СИМ, восстановление и вход администратора."

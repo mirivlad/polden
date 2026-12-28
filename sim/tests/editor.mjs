@@ -1,3 +1,4 @@
+import { openRC } from './start.mjs'
 import { chromium, firefox } from 'playwright'
 import assert from 'node:assert/strict'
 for (const type of [chromium, firefox]) {
@@ -8,6 +9,7 @@ for (const type of [chromium, firefox]) {
     const url = process.env.SIM_URL || 'http://127.0.0.1:18743'
     p.setDefaultTimeout(5000)
     await p.goto(url)
+    await openRC(p)
     await p.click('[data-id=R1]')
     await p.fill('#properties input', '2,2 кОм')
     await p.press('#properties input', 'Enter')
@@ -37,7 +39,6 @@ for (const type of [chromium, firefox]) {
     const next = await c.newPage()
     next.setDefaultTimeout(5000)
     await next.goto(url)
-    await next.click('#filemenu summary')
     await next.click('#drafts')
     await next.getByRole('button', { name: 'Открыть', exact: true }).click()
     await next.waitForSelector('[data-joint]')

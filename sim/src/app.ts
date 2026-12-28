@@ -1,4 +1,26 @@
-import { operate } from './live'
+import { busGates } from './bus-logic'
+import { editPinLabels } from './pin-labels'
+import { initParts } from './part-library'
+import { partSvg, sectionBoxes } from './symbols'
+import { binding, imageProfile, roleOf, offsets, rotate as turnPoint, passportRows } from './parts'
+import type { Part as Definition } from '../../components/part'
+import { showPassport, instructions } from './passport'
+import {
+  grid,
+  pathOf,
+  endpoints,
+  nearestSegment,
+  moveSegment,
+  moveCorner,
+  deleteCorner,
+  orthogonal,
+  route,
+} from './routes'
+import { retroPart } from './retro-ui'
+import { binaryROM, firmware } from './firmware'
+import { power, paintDevice } from './device'
+import type { DeviceFrame } from './device'
+import { operate, wireButton } from './live'
 import { initVariants } from './variants'
 import { initLibrary } from './library'
 import { readModel, type Resource } from './resources'
@@ -6,9 +28,19 @@ import { initFiles, modelPicker } from './files'
 import { simulate } from './run'
 import { initScope, scope } from './scope'
 import type { Data } from './measure'
-import { terminals, split, connect, remove, duplicate, translate } from './editor'
+import { labelBuses, reroute, terminals, split, connect, remove, duplicate, translate } from './editor'
 import { checkpoint, detach, drafts } from './drafts'
-import { independent, catalog, display, number, params, logic } from './catalog'
+import {
+  independent,
+  catalog,
+  display,
+  number,
+  params,
+  logic,
+  retro,
+  retroSize,
+  poweredModel,
+} from './catalog'
 import {
   blank,
   blockOf,
@@ -28,11 +60,11 @@ import {
   type Project,
   type Point,
 } from './project'
-import { example, compile, mixedExample, networks, wiringProblems } from './circuit'
+import { compile, networks, wiringProblems, erc } from './circuit'
 const el = (id: string) => document.getElementById(id)!
 const field = (id: string) => el(id) as HTMLInputElement
 const sheet = document.querySelector<SVGSVGElement>('#sheet')!
-let project = example(),
+let project = blank(),
   tool = 'select',
   selected = '',
   start = '',
@@ -44,12 +76,14 @@ let past: Project[] = [],
 let worker: AbortController | undefined
 let highlighted = ''
 let result: Data | undefined
+let frame: DeviceFrame | undefined
+let powered: Project | undefined
 const colors = new Map([
   ['A', '#008981'],
   ['B', '#c4670b'],
 ])
 const bounded = (value: number) => Math.max(-10000, Math.min(10000, value))
-const snap = (n: number) => Math.round(n / 20) * 20
+const snap = grid
 function status(message: string, error = false) {
   el('status').textContent = message
   el('status').classList.toggle('error', error)
@@ -72,6 +106,7 @@ function showProblems(issues: Problem[]) {
   panel.append(heading)
   for (const issue of issues) {
     const button = document.createElement('button')
+    button.dataset.level = issue.code
     button.textContent = issue.message
     button.onclick = () => {
       const c = project.components.find((x) => x.id === issue.target)
@@ -91,14 +126,15 @@ function showProblems(issues: Problem[]) {
     panel.append(button)
   }
   panel.scrollIntoView({ block: 'nearest' })
-  status('Проверьте схему · ' + issues.length + ' замечаний', true)
+  const errors = issues.filter((i) => !['limit', 'warning'].includes(i.code)).length
+  status('Проверка схемы · ошибок ' + errors + ' · всего замечаний ' + issues.length, errors > 0)
   panel.querySelector('button')?.focus()
 }
 function stop() {
   worker?.abort()
   worker = undefined
   field('variants').disabled = false
-  el('run').textContent = '▶ Пуск'
+  el('run').textContent = '▶ Расчёт'
 }
 function change(p: Project, record = true) {
   stop()
@@ -114,7 +150,7 @@ function change(p: Project, record = true) {
   if (record)
     try {
       checkpoint(project)
-      status('Черновик сохранён · «Пуск» для пересчёта')
+      status('Черновик сохранён · «Расчёт» для пересчёта')
     } catch {
       status('Черновик не сохранён. Скачайте проект на диск.', true)
     }
@@ -140,8 +176,9 @@ function edit(action: (p: Project) => void) {
   }
 }
 function replace(p: Project) {
-  if (dirty && !confirm('Заменить текущий проект? Сначала скачайте файл, если хотите сохранить изменения.'))
-    return
+  if (dirty && !confirm('Заменить текущий проект и потерять несохранённые изменения?')) return
+  projects.close()
+  handle = undefined
   detach()
   group.clear()
   past = []
@@ -151,6 +188,7 @@ function replace(p: Project) {
   change(p, false)
   dirty = false
   status('Проект открыт')
+  return true
 }
 function download(text: BlobPart, name: string) {
   const url = URL.createObjectURL(new Blob([text]))
@@ -160,11 +198,83 @@ function download(text: BlobPart, name: string) {
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
-function save() {
+const projects = el('projects') as HTMLDialogElement
+let handle: FileSystemFileHandle | undefined
+const recents = 'polden-sim:recent'
+function recent(): string[] {
   try {
-    download(serialize(project), project.title + '.psim')
-    status('Запрошено скачивание проекта')
-    dirty = false
+    const list = JSON.parse(localStorage.getItem(recents) ?? '[]')
+    if (Array.isArray(list)) return list.filter((x) => typeof x === 'string').slice(0, 5)
+  } catch {}
+  return []
+}
+function remember(p: Project) {
+  try {
+    const text = serialize(p)
+    const list = [text, ...recent().filter((s) => s !== text)].slice(0, 5)
+    while (list.length > 1 && JSON.stringify(list).length > 1000000) list.pop()
+    localStorage.setItem(recents, JSON.stringify(list))
+  } catch {
+    status('Не удалось обновить недавние проекты. Проверьте место в браузере.', true)
+  }
+}
+function chooser() {
+  const list = el('recent')
+  list.replaceChildren()
+  el('project-error').textContent = ''
+  if (navigator.serviceWorker?.controller) el('offline-state').textContent = 'Офлайн-копия установлена'
+  for (const text of recent()) {
+    try {
+      const b = document.createElement('button')
+      b.textContent = check(JSON.parse(text)).title
+      b.onclick = () => loadProject(async () => new Blob([text]))
+      list.append(b)
+    } catch {}
+  }
+  if (!list.children.length) list.textContent = 'Здесь появятся копии открытых и сохранённых проектов.'
+  projects.showModal()
+}
+async function save(as = false, copy = false) {
+  const current = project
+  try {
+    const text = serialize(current)
+    let target = copy ? undefined : handle
+    let name = current.title + '.psim'
+    if (as) {
+      const picker = (
+        window as Window & {
+          showSaveFilePicker?: (options: { suggestedName: string }) => Promise<FileSystemFileHandle>
+        }
+      ).showSaveFilePicker
+      if (picker) {
+        try {
+          target = await picker.call(window, { suggestedName: name })
+        } catch (e) {
+          if ((e as Error).name === 'AbortError') return
+          target = undefined
+        }
+      } else {
+        const chosen = prompt('Имя копии проекта', name)?.trim()
+        if (!chosen) return
+        name = chosen.endsWith('.psim') ? chosen : chosen + '.psim'
+      }
+    }
+    if (target) {
+      try {
+        const writer = await target.createWritable()
+        await writer.write(text)
+        await writer.close()
+        if (current === project) handle = target
+        status('Проект сохранён')
+      } catch {
+        target = undefined
+        status('Нет доступа к файлу. Скачиваем копию.', true)
+      }
+    } else status('Запрошено скачивание проекта')
+    if (!target) download(text, name)
+    if (current === project) dirty = false
+    remember(current)
+    return current === project
   } catch (e) {
     fail(e)
   }
@@ -209,11 +319,37 @@ function draw() {
   if (!result) el('variant-result').hidden = true
   el('hint').hidden =
     document.body.classList.contains('operating') || (!!result && tool === 'select' && !start)
-  scope(result, project, highlight)
+  scope(result, powered ?? project, highlight)
 }
 initScope(draw, download)
 initVariants(() => project, edit, run)
 initFiles(() => project, edit, download)
+let pendingPart: Definition | undefined
+const browsePart = initParts(
+  () => project,
+  (part, keyboard) => {
+    pendingPart = part
+    choose('add:part')
+    if (keyboard) place({ x: snap(project.view.x), y: snap(project.view.y) })
+    sheet.focus()
+  },
+  download,
+  (id, part) => {
+    edit((p) => {
+      const c = p.components.find((c) => c.id === id)!
+      const moved = JSON.stringify(c.part!.sections) !== JSON.stringify(part.sections)
+      if (c.offsets!.length !== part.sections.length) c.offsets = offsets(part)
+      c.part = part
+      if (moved) reroute(p, new Set([id]))
+    })
+    showProblems(erc(project))
+  },
+)
+el('erc').onclick = () => {
+  const results = erc(project)
+  showProblems(results)
+  if (!results.length) status('ERC · нарушений по доступным правилам не найдено')
+}
 let pendingModel: Resource | undefined
 initLibrary(
   () => project,
@@ -240,15 +376,20 @@ function point(e: MouseEvent) {
   }
 }
 const applied = new Map<string, string>()
-function indicators() {
-  if (!document.body.classList.contains('operating') || !result) return
+function indicators(data = result) {
+  if (!document.body.classList.contains('operating') || !data) return
   for (const [id, value] of applied) {
     const label = sheet.querySelector('[data-id="' + id + '"] .nominal')
     if (label) label.textContent = value
   }
-  if (!result.events.length) return
+  for (const light of data.lines.filter((l) => l.id.startsWith('@LED:'))) {
+    sheet
+      .querySelector('[data-id="' + light.id.slice(5) + '"]')
+      ?.classList.toggle('high', light.values.at(-1)! > 1.5)
+  }
+  if (!data.events.length) return
   const nets = networks(project)
-  const levels = new Map(result.events.map((e) => [nets.get(e.name), e.points.at(-1)?.value[0]]))
+  const levels = new Map(data.events.map((e) => [nets.get(e.name), e.points.at(-1)?.value[0]]))
   for (const label of sheet.querySelectorAll<SVGTextElement>('[data-level]')) {
     const value = levels.get(nets.get(label.dataset.level!))
     if (value) {
@@ -257,20 +398,104 @@ function indicators() {
     }
   }
 }
-function paint(source = project) {
-  const { components, wires, probes } = source
-  const view = document.body.classList.contains('operating') ? fittedView() : source.view
+// Keep the sheet DOM stable while navigating. Large sheets also skip paint and layout
+// of distant packages, their pin targets and labels. Wires remain visible across the viewport.
+let packages: { x: number; y: number; dx: number; dy: number; nodes: SVGElement[]; hidden: boolean }[] = []
+function indexPackages(source: Project) {
+  packages = []
+  if (source.labels.length < 400) return
+  const byId = new Map<string, (typeof packages)[number]>()
+  for (const c of source.components) {
+    if (!c.part) continue
+    const boxes = sectionBoxes(c)
+    const margin = Math.max(280, (c.id.length + c.part.marking.length + 4) * 6)
+    const dx = Math.max(...boxes.flatMap((b) => [c.x - b.left, b.right - c.x]))
+    const dy = Math.max(...boxes.flatMap((b) => [c.y - b.top, b.bottom - c.y]))
+    const box = {
+      x: c.x,
+      y: c.y,
+      dx: dx + margin,
+      dy: dy + (c.turn % 2 ? margin : 80),
+      nodes: [],
+      hidden: false,
+    }
+    packages.push(box)
+    byId.set(c.id, box)
+  }
+  const labels = new Map(source.labels.map((l) => [l.id, l.at]))
+  for (const node of sheet.querySelectorAll<SVGElement>('.component,.net-label,.pin')) {
+    const { id, pin } = node.dataset
+    const key = pin ?? labels.get(id!) ?? id
+    if (key) byId.get(key.split('.')[0])?.nodes.push(node)
+  }
+}
+let deviceView: Project['view'] | undefined
+function currentView() {
+  return document.body.classList.contains('operating') ? (deviceView ?? fittedView()) : project.view
+}
+el('device-fit').onclick = () => {
+  deviceView = undefined
+  viewport(fittedView())
+}
+function viewport(view = project.view) {
   const width = sheet.clientWidth / view.zoom,
     height = sheet.clientHeight / view.zoom
+  for (const box of packages) {
+    const hidden =
+      Math.abs(view.x - box.x) > width / 2 + box.dx || Math.abs(view.y - box.y) > height / 2 + box.dy
+    if (hidden === box.hidden) continue
+    box.hidden = hidden
+    for (const node of box.nodes) node.style.display = hidden ? 'none' : ''
+  }
   sheet.setAttribute('viewBox', [view.x - width / 2, view.y - height / 2, width, height].join(' '))
+  el('fit').textContent = Math.round(100 * view.zoom) + '%'
+}
+function paint(source = project) {
+  const { components, wires, probes } = source
+  const owners = new Map(components.map((c) => [c.id, c]))
   const pins = terminals(source)
   const lookup = new Map(pins.map((pin) => [pin.key, pin]))
   const at = (key: string) => lookup.get(key)!
   const nets = highlighted ? networks(source) : null
   const active = (key: string) => nets && nets.get(key) === nets.get(highlighted)
   const selection = ids()
+  const degree = new Map<string, number>()
+  for (const w of wires) for (const key of [w.a, w.b]) degree.set(key, (degree.get(key) ?? 0) + 1)
+  const editing = !document.body.classList.contains('operating') && tool === 'select' && !start
+  const wire = editing ? wires.find((w) => w.id === selected) : undefined
   const parts = components
     .map((c) => {
+      if (c.part) return partSvg(c, selection.has(c.id))
+      if (retro.includes(c.model)) return retroPart(c, source, selection.has(c.id))
+      if (['AVR', 'LCD', 'HEAT'].includes(c.model)) {
+        const heat = c.model === 'HEAT'
+        const lcd = c.model === 'LCD'
+        const w = lcd ? 146 : heat ? 106 : 86,
+          h = lcd ? 98 : heat ? 55 : 140
+        const legs = pinPositions({ ...c, turn: 0, x: 0, y: 0 }, source)
+          .map(({ x, y }, i) => {
+            const label = catalog[c.model].pins[i].toUpperCase()
+            return `<path d="M${x} ${y}h${x < 0 ? 14 : -14}" stroke="currentColor"/><text class="chip-pin" x="${x < 0 ? 6 - w : w - 6}" y="${y + 4}" text-anchor="${x < 0 ? 'start' : 'end'}">${label}</text>`
+          })
+          .join('')
+        const face = heat
+          ? `<path class="coil" fill="none" stroke="#7993a1" stroke-width="4" d="${catalog.HEAT.symbol}" transform="translate(0 -20)"/>
+          <text text-anchor="middle" class="temperature" y="12">${c.params.ambient} °C</text>
+          <text text-anchor="middle" class="name" y="39">${c.id}</text>`
+          : lcd
+            ? `<rect x="-94" y="-62" width="226" height="96" rx="6" fill="#205d48"/>
+        <rect x="-84" y="-52" width="206" height="76" rx="3" fill="#a9cf88" stroke="#1c3528" stroke-width="5"/>
+        <text class="lcd-line" x="-70" y="-21"></text><text class="lcd-line" x="-70" y="6"></text>`
+            : ''
+        return `<g data-id="${c.id}" class="component ${selection.has(c.id) ? 'selected' : ''}" transform="translate(${c.x} ${c.y}) rotate(${90 * c.turn})">
+        <rect class="chip" x="${-w}" y="${-h}" width="${w * 2}" height="${h * 2}" rx="5"/>${legs}${face}
+        ${
+          heat
+            ? ''
+            : `<text text-anchor="middle" x="${lcd ? 19 : 0}" y="${lcd ? 61 : 0}">${lcd ? 'LCD 1602' : 'ATmega328P'}</text>
+        <text class="name" text-anchor="middle" x="${lcd ? 19 : 0}" y="${lcd ? 80 : 22}">${c.id}</text>`
+        }</g>`
+      }
       if (c.model === 'X') {
         const block = blockOf(source, c)
         const height = Math.ceil(block.pins.length / 2) * 40
@@ -289,23 +514,47 @@ function paint(source = project) {
         indicator = ['BTN', 'IN', 'OUT'].includes(c.model) ? 'data-level="' + c.id + '.d"' : ''
       return `<g data-id="${c.id}" class="component ${selection.has(c.id) ? 'selected' : ''}" transform="translate(${c.x} ${c.y})">
  <g transform="rotate(${90 * c.turn})"><rect x="-40" y="-22" width="80" height="44" rx="5" fill="${selection.has(c.id) ? '#d3eeea' : 'transparent'}"/>
+ ${c.model === 'LED' ? '<circle class="lamp" r="20"/>' : ''}
  <path d="${part.symbol}" stroke="currentColor" fill="none" stroke-width="2.6"/></g>
- ${gate ? `<text ${indicator} text-anchor="middle" y="5">${c.model === 'IN' ? c.params.level : c.model}</text><text text-anchor="middle" y="-35">${c.id}</text>` : c.model === 'G' ? '' : `<g text-anchor="${vertical ? 'start' : 'middle'}"><text class="name" x="${tx}" y="${vertical ? -5 : c.model === 'Q' ? -32 : -23}">${c.id}</text><text class="nominal" x="${tx}" y="${vertical ? 16 : 31}">${c.params.value != null ? display(c.params.value, part.unit) : c.model === 'S' ? (c.params.closed ? 'Вкл' : 'Выкл') : ''}</text></g>`}</g>`
+ ${gate ? `<text ${indicator} text-anchor="middle" y="5">${c.model === 'IN' ? c.params.level : c.model}</text><text text-anchor="middle" y="-35">${c.id}</text>` : c.model === 'G' ? '' : c.model === 'PWR' ? '<text y="-34" text-anchor="middle" class="name">VCC</text>' : `<g text-anchor="${vertical ? 'start' : 'middle'}"><text class="name" x="${tx}" y="${vertical ? -5 : c.model === 'Q' ? -32 : -23}">${c.id}</text><text class="nominal" x="${tx}" y="${vertical ? 16 : 31}">${c.params.value != null ? display(c.params.value, part.unit) : c.model === 'S' ? (c.params.closed ? 'Вкл' : 'Выкл') : ''}</text></g>`}</g>`
     })
     .join('')
   sheet.innerHTML =
     `<defs><pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#c1d3df"/></pattern></defs><rect x="-20000" y="-20000" width="40000" height="40000" fill="url(#grid)"/>` +
     wires
       .map((w) => {
-        const points = [at(w.a), ...w.bends, at(w.b)].map((p) => p.x + ',' + p.y).join(' ')
-        return `<g data-id="${w.id}"><polyline class="wire ${selection.has(w.id) || active(w.a) ? 'selected' : ''}" points="${points}"/><polyline class="hit" points="${points}" fill="none" stroke="transparent" stroke-width="14"/></g>`
+        const points = pathOf(w, lookup)
+          .map((p) => p.x + ',' + p.y)
+          .join(' ')
+        return `<g data-id="${w.id}"><polyline class="clearance" points="${points}"/><polyline class="wire ${selection.has(w.id) || active(w.a) ? 'selected' : ''}" points="${points}"/><polyline class="hit" points="${points}" fill="none" stroke="transparent" stroke-width="14"/></g>`
       })
       .join('') +
     parts +
+    source.labels
+      .filter((l) => l.at)
+      .map((l) => {
+        const pt = at(l.at!)
+        const owner = owners.get(l.at!.split('.')[0])
+        if (owner && (owner.part?.sections.length === 1 || retro.includes(owner.model)) && pt.x !== owner.x) {
+          const left = pt.x < owner.x
+          return `<text class="net-label" text-anchor="${left ? 'end' : 'start'}" data-id="${l.id}" x="${pt.x + (left ? -10 : 10)}" y="${pt.y + 4}">${l.text}</text>`
+        }
+        return `<text class="net-label" data-id="${l.id}" x="${pt.x + 7}" y="${pt.y - 9}">${l.text}</text>`
+      })
+      .join('') +
+    (wire
+      ? pathOf(wire, lookup)
+          .slice(1, -1)
+          .map(
+            (pt, i) =>
+              `<rect class="bend" data-id="${wire.id}" data-bend="${i + 1}" x="${pt.x - 5}" y="${pt.y - 5}" width="10" height="10"><title>Перетащите угол · правая кнопка удаляет изгиб</title></rect>`,
+          )
+          .join('')
+      : '') +
     pins
       .map(
         (p) =>
-          `<circle class="pin" ${p.key.includes('.') ? '' : 'data-joint'} data-pin="${p.key}" cx="${p.x}" cy="${p.y}" r="${p.key === start || active(p.key) ? 8 : 4}"><title>${p.key}</title></circle>`,
+          `<circle class="pin ${(degree.get(p.key) ?? 0) > 1 ? 'branch' : ''}" ${p.key.includes('.') ? '' : 'data-joint'} data-pin="${p.key}" cx="${p.x}" cy="${p.y}" r="${p.key === start || active(p.key) ? 8 : 4}"><title>${p.key}</title></circle>`,
       )
       .join('') +
     probes
@@ -314,14 +563,30 @@ function paint(source = project) {
           `<g pointer-events="none" transform="translate(${at(q.at).x} ${at(q.at).y})"><path d="M0 0l16 -20" stroke="${colors.get(q.id) ?? '#268'}" stroke-width="2"/><circle cx="18" cy="-22" r="11" fill="${colors.get(q.id) ?? '#268'}"/><text x="18" y="-17" text-anchor="middle" style="fill:white">${q.id}</text></g>`,
       )
       .join('')
+  indexPackages(source)
+  viewport(document.body.classList.contains('operating') ? currentView() : source.view)
   for (const c of components) {
-    if (!c.modelResource) continue
+    if (!c.lab && !(c.modelResource && !c.part) && !['KEY', 'ZIO', 'BTN'].includes(c.model)) continue
+    const node = sheet.querySelector<SVGGElement>('[data-id="' + c.id + '"]')!
+    if (c.lab) {
+      node.classList.add('lab')
+      node.querySelector('.name')?.prepend('Стенд · ')
+    }
+    if (['KEY', 'ZIO'].includes(c.model) && document.body.classList.contains('operating')) {
+      node.setAttribute('role', 'button')
+      node.setAttribute('aria-label', 'Ввод ' + c.id)
+      node.onclick = () => field('keys-' + c.id).focus()
+    }
+    if (c.model === 'BTN' && document.body.classList.contains('operating')) {
+      wireButton(node, c.id)
+    }
+    if (!c.modelResource || c.part) continue
     const name = source.resources.find((r) => r.id === c.modelResource)!.name.slice(0, -5)
     const label = sheet.querySelector('[data-id="' + c.id + '"] .name')!
     label.textContent = c.id + ' · ' + (name.length > 14 ? name.slice(0, 13) + '…' : name)
   }
   indicators()
-  el('fit').textContent = Math.round(100 * view.zoom) + '%'
+  if (frame) paintDevice(frame)
 }
 function prop(
   title: string,
@@ -333,10 +598,11 @@ function prop(
   const label = document.createElement('label'),
     input = document.createElement('input')
   label.textContent = title
-  input.value = display(value, unit)
+  const shown = unit ? display(value, unit) : String(value)
+  input.value = shown
   input.onchange = () => {
     const v = number(input.value, unit)
-    input.value = display(value, unit)
+    input.value = shown
     if (!Number.isFinite(v)) {
       status('Проверьте число и единицу измерения', true)
       return
@@ -371,6 +637,49 @@ function render() {
   el('properties').textContent = c
     ? c.id + ' · ' + (c.model === 'X' ? 'Подсхема' : catalog[c.model].name)
     : 'Выберите элемент на схеме, чтобы изменить его параметры.'
+  const wire = project.wires.find((w) => w.id === selected)
+  const label = project.labels.find((l) => l.id === selected && l.at)
+  if (wire || label) {
+    const panel = el('properties')
+    panel.textContent = wire ? wire.a + ' ↔ ' + wire.b : 'Сеть ' + label!.text
+    const name = document.createElement('button')
+    name.textContent = 'Метка сети…'
+    name.onclick = () => nameNet(wire?.a ?? label!.at!)
+    panel.append(name)
+    if (wire) {
+      const auto = document.createElement('button')
+      auto.textContent = 'Проложить заново'
+      auto.id = 'reroute'
+      auto.onclick = () =>
+        edit((p) => {
+          const w = p.wires.find((w) => w.id === selected)!
+          w.bends = route(p, w)
+          delete w.manual
+        })
+      const help = document.createElement('p')
+      help.textContent = 'Тяните сегмент или угол. Двойной щелчок добавляет точку, правая кнопка удаляет её.'
+      panel.append(auto, help)
+    }
+  }
+  if (c?.part) {
+    const summary = document.createElement('p')
+    const part = c.part
+    const rows = passportRows(part)
+    const details = document.createElement('button')
+    details.textContent = 'Паспорт и выводы…'
+    details.onclick = () => browsePart(part, c.id)
+    summary.textContent = [
+      part.marking,
+      part.purpose,
+      part.package.name,
+      ...['Питание от, В', 'Питание до, В', 'Доступ, нс']
+        .filter((k) => rows.has(k))
+        .map((k) => k + ' ' + rows.get(k)),
+    ].join(' · ')
+    const title = document.createElement('h2')
+    title.textContent = 'Настройки экземпляра'
+    el('properties').append(summary, details, title)
+  }
   if (c && ['M', 'V', 'Vsin', 'Vpulse'].includes(c.model)) {
     const b = document.createElement('button')
     b.textContent = 'Измерить ток · B'
@@ -381,7 +690,7 @@ function render() {
       })
     el('properties').append(b)
   }
-  if (c && ['Q', 'D', 'LED', 'X'].includes(c.model)) {
+  if (c && !c.part?.behavior.parameters && ['Q', 'D', 'LED', 'X'].includes(c.model)) {
     el('properties').append(modelPicker(project, c, edit))
     const r = project.resources.find((r) => r.id === c.modelResource)
     if (r) {
@@ -390,11 +699,140 @@ function render() {
       el('properties').append(note)
     }
   }
+  if (c) {
+    const owner = document.createElement('button')
+    owner.id = 'owner'
+    owner.textContent = c.lab ? 'Стенд → В устройство' : 'Устройство → На стенд'
+    owner.onclick = () =>
+      edit((p) => {
+        const part = p.components.find((x) => x.id === c.id)!
+        if (part.lab) delete part.lab
+        else part.lab = true
+      })
+    el('properties').append(owner)
+  }
+  if (c && (c.part || retro.includes(c.model) || busGates.includes(c.model) || c.model === 'V')) {
+    const button = document.createElement('button')
+    button.id = 'edit-pins'
+    button.textContent = 'Метки выводов…'
+    button.onclick = () => editPinLabels(project, c, edit)
+    el('properties').append(button)
+  }
+  if (c && retro.includes(c.model)) {
+    const buses = document.createElement('button')
+    buses.id = 'z-buses'
+    buses.textContent = 'Соединить шины'
+    buses.onclick = () => {
+      if (
+        confirm(
+          project.components.some((d) => d.model === 'ZCPU')
+            ? 'Соединить одноимённые A0…A15, D0…D7, RD, WR, MREQ, IORQ, M1, INT, CLK, RESET и линии доступа памяти? Логика и память 512К подключаются вручную. Подключите питание, разрешения и выбор памяти отдельно.'
+            : 'Назначить метки A, D, CTRL и отдельные A0…A14, D0…D7, RD, WR для разветвителя и микросхем памяти? Занятые метки сохранятся. Одноимённые сети соединятся.',
+        )
+      )
+        edit(labelBuses)
+    }
+    el('properties').append(buses)
+    if (c.part?.behavior.kind.endsWith('512x8'))
+      el('properties').append(
+        'Подключите A0…A18, D0…D7, /CE, /OE, /WE и питание через «Метки выводов…». Для чтения ПЗУ подайте VCC на /WE.',
+      )
+    if (c.model === 'ZCPU')
+      el('properties').append(
+        'CLK и /RESET берутся с генератора лаборатории. Неиспользуемые /WAIT, /NMI и /BUSREQ подключите к VCC.',
+      )
+    if (c.model === 'DEC138') {
+      const pins = c.part!.behavior.ports
+      el('properties').append(
+        'Пример для двух банков. №' +
+          pins.a +
+          ' → A15, №' +
+          [pins.b, pins.c, pins.g2b].join(', ') +
+          ' → GND, №' +
+          pins.g1 +
+          ' → VCC, №' +
+          pins.g2a +
+          ' → MREQ. /Y0 и /Y1 идут на /CE памяти.',
+      )
+    }
+    if (c.model === 'DEC')
+      el('properties').append('Адреса и размеры в десятичной системе. Размер 0 отключает выход.')
+    if (c.model === 'KEY' || c.model === 'ZIO')
+      el('properties').append('IN читает символ, следующий порт — готовность. INT активен, пока есть ввод.')
+  }
+  const imageSpec = c && imageProfile(c)
+  if (c && imageSpec) {
+    const rom = imageSpec.format === 'bin'
+    const { capacity } = imageSpec
+    const label = document.createElement('label')
+    label.textContent = rom ? 'Двоичное ПЗУ · BIN / ROM' : 'Intel HEX'
+    const images = document.createElement('select')
+    images.setAttribute('aria-label', rom ? 'Образ ПЗУ' : 'Образ Flash')
+    images.add(new Option(rom ? 'Нет ПЗУ' : 'Нет прошивки', ''))
+    for (const image of project.resources.filter(
+      (r) => r.type === 'image' && r.size + (c.imageOffset ?? 0) <= capacity,
+    ))
+      images.add(new Option(image.name + ' · ' + image.size + ' Б · ' + image.sha256.slice(0, 8), image.id))
+    images.value = c.firmware ?? ''
+    images.onchange = () =>
+      edit((p) => {
+        const part = p.components.find((x) => x.id === c.id)!
+        if (images.value) part.firmware = images.value
+        else delete part.firmware
+      })
+    el('properties').append(images)
+    const input = document.createElement('input')
+    input.type = 'file'
+    input.id = rom ? 'rom-file' : 'firmware'
+    input.accept = rom ? '.bin,.rom' : '.hex,.ihex'
+    input.onchange = async () => {
+      const file = input.files?.[0]
+      if (!file) return
+      const current = project
+      try {
+        const image = await (rom ? binaryROM(file, Math.max(capacity, 65536)) : firmware(file))
+        if (project !== current) return
+        if (image.size + (c.imageOffset ?? 0) > capacity)
+          throw Error(
+            'Размер образа превышает ' + (capacity - (c.imageOffset ?? 0)) + ' байт с учётом смещения',
+          )
+        edit((p) => {
+          const existing = p.resources.find((r) => r.sha256 === image.sha256)
+          if (!existing) p.resources.push(image)
+          p.components.find((x) => x.id === c.id)!.firmware = (existing ?? image).id
+        })
+      } catch (err) {
+        fail(err)
+      }
+    }
+    label.append(input)
+    el('properties').append(label)
+    if (c.part?.behavior.kind === 'flash512x8')
+      prop('Смещение образа, байт', c.imageOffset ?? 0, '', (p, n) => {
+        const part = p.components.find((x) => x.id === c.id)!
+        if (n === 0) delete part.imageOffset
+        else part.imageOffset = n
+      })
+    if (rom)
+      prop('Заполнение (0–255)', c.fill ?? 255, '', (p, n) => {
+        const part = p.components.find((x) => x.id === c.id)!
+        if (n === 255) delete part.fill
+        else part.fill = n
+      })
+    el('properties').append('Образ сохраняется в файлах проекта.')
+  }
+  if (c?.model === 'HEAT')
+    el('properties').append('5 В · EN = 1 включает ключ. TEMP → ADC0–ADC5, 0,5 В + 40 мВ/°C.')
+  if (c?.model === 'LCD') el('properties').append('Запись 4 бит · R/W на GND · питание 5 В')
   if (c?.model === 'FF') el('properties').append(' · начальный выход Q = 0')
   if (c)
     for (const key of Object.keys(c.params)) {
       const [name, unit] =
-        c.model === 'X' ? [key, catalog[key[0]].unit] : (params[key] ?? ['Номинал', catalog[c.model].unit])
+        c.model === 'HEAT' && key === 'resistance'
+          ? ['Сопротивление нагревателя', 'Ом']
+          : c.model === 'X'
+            ? [key, catalog[key[0]].unit]
+            : (params[key] ?? ['Номинал', catalog[c.model].unit])
       prop(
         name,
         c.params[key],
@@ -404,12 +842,32 @@ function render() {
     }
   el('settings').replaceChildren()
   const exp = project.experiments[0]
-  el('operate').hidden = exp.mode !== 'tran'
+  const cpu = project.components.some((c) => poweredModel(c.model))
+  document.body.classList.toggle('has-mcu', cpu)
+  el('analysis-heading').textContent = cpu ? 'Устройство' : 'Расчёт'
+  el('operate').hidden = exp.mode !== 'tran' || cpu
+  field('run').disabled = cpu
+  field('mode').disabled = cpu
+  field('variants').disabled = cpu || !!worker
   const hasLogic = project.components.some((c) => logic.includes(c.model))
   for (const option of el('mode').querySelectorAll('option'))
     option.disabled = hasLogic && option.value !== 'tran'
-  if (hasLogic && exp.mode !== 'tran') el('settings').textContent = 'Для логики выберите переходный процесс.'
-  if (exp.mode !== 'op') {
+  instructions(project)
+  if (cpu) {
+    const missing =
+      c && imageProfile(c) && !c.firmware ? c : project.components.find((x) => imageProfile(x) && !x.firmware)
+    el('settings').textContent = missing
+      ? 'Выберите ' +
+        missing.id +
+        ' и загрузите ' +
+        (imageProfile(missing)!.format === 'bin' ? 'BIN' : 'Intel HEX') +
+        '.'
+      : project.components.some((x) => imageProfile(x))
+        ? 'Образ загружен. Включите питание.'
+        : 'Добавьте процессор и память или микроконтроллер.'
+  } else if (hasLogic && exp.mode !== 'tran')
+    el('settings').textContent = 'Для логики выберите переходный процесс.'
+  if (!cpu && exp.mode !== 'op') {
     const ac = exp.mode === 'ac',
       tran = exp.mode === 'tran'
     const sources = project.components.filter((c) => independent(c.model))
@@ -480,9 +938,25 @@ function terminal(pin: string, negative = false) {
 }
 let bends: Point[] = []
 function place(at: Point) {
-  const model = tool.slice(4)
+  const lab = tool.startsWith('add:lab:')
+  const model = tool.slice(lab ? 8 : 4)
   group.clear()
   edit((p) => {
+    if (model === 'part' && pendingPart) {
+      const part = pendingPart
+      const kind = binding[part.behavior.kind]
+      selected = next(p, ['NAND4', 'DEC138', 'TTL'].includes(kind) ? 'DD' : kind)
+      p.components.push({
+        id: selected,
+        model: kind,
+        part,
+        offsets: offsets(part),
+        turn: 0,
+        ...at,
+        params: { ...catalog[kind].defaults },
+      })
+      return
+    }
     if (model === 'library' && pendingModel) {
       const file = p.resources.find((r) => r.sha256 === pendingModel!.sha256) ?? pendingModel
       if (!p.resources.includes(file)) p.resources.push(file)
@@ -495,23 +969,81 @@ function place(at: Point) {
       return
     }
     selected = next(p, model)
-    p.components.push({ id: selected, model, turn: 0, ...at, params: { ...catalog[model].defaults } })
+    p.components.push({
+      id: selected,
+      model,
+      ...(lab ? { lab: true as const } : {}),
+      turn: 0,
+      ...at,
+      params: { ...catalog[model].defaults },
+    })
   })
   choose('select')
 }
 function ids() {
   return group.size ? group : new Set([selected])
 }
+function nameNet(key: string) {
+  const existing = project.labels.find((l) => l.at === key)
+  const text = prompt(
+    'Имя сети. Одинаковые имена соединяют цепи. Пустое поле снимает метку.',
+    existing?.text ?? '',
+  )?.trim()
+  if (text === undefined) return
+  if (
+    text !== existing?.text &&
+    (['GND', 'VCC'].includes(text) || project.labels.some((l) => l.at && l.text === text)) &&
+    !confirm('Соединить ' + key + ' с сетью ' + text + '?')
+  )
+    return
+  edit((p) => {
+    p.labels = p.labels.filter((l) => l.at !== key)
+    if (text) p.labels.push({ id: existing?.id ?? next(p, 'NET'), at: key, text, ...endpoints(p).get(key)! })
+  })
+}
+type WireDrag = { path: Point[]; index: number; corner: boolean }
+function dragWire(p: Project, drag: WireDrag, at: Point) {
+  const w = p.wires.find((w) => w.id === selected)!
+  w.bends = (drag.corner ? moveCorner : moveSegment)(drag.path, drag.index, at)
+  w.manual = true
+}
+sheet.oncontextmenu = (e) => {
+  const which = (e.target as SVGElement).dataset.bend
+  if (!which || document.body.classList.contains('operating')) return
+  e.preventDefault()
+  edit((p) => {
+    const w = p.wires.find((w) => w.id === selected)!
+    w.bends = deleteCorner(pathOf(w, endpoints(p)), Number(which))
+    w.manual = true
+  })
+}
 let gesture:
-  { kind: 'move' | 'pan' | 'frame'; at: Point; x: number; y: number; view: Project['view'] } | undefined
+  | {
+      unit?: number
+      wire?: WireDrag
+      kind: 'move' | 'pan' | 'frame'
+      at: Point
+      x: number
+      y: number
+      view: Project['view']
+    }
+  | undefined
 let space = false
 // SVG nodes are replaced after selection, so native dblclick may lose its target.
 let lastPress = { id: '', time: -Infinity, x: 0, y: 0 }
 sheet.onpointerdown = (e) => {
+  if (document.body.classList.contains('operating')) {
+    if (!powered || e.button !== 1) return
+    e.preventDefault()
+    gesture = { kind: 'pan', at: point(e), x: e.clientX, y: e.clientY, view: { ...currentView() } }
+    sheet.setPointerCapture(e.pointerId)
+    return
+  }
   if (e.button === 2) return
   const hit = (e.target as Element).closest<SVGElement>('[data-id],[data-pin]')?.dataset
   const pan = e.button === 1 || space
   const at = point(e)
+  let wire: WireDrag | undefined
   if (!pan) {
     highlighted = ''
     if (hit?.pin && !(e.altKey && !hit.pin.includes('.'))) return terminal(hit.pin, e.shiftKey)
@@ -524,12 +1056,15 @@ sheet.onpointerdown = (e) => {
           key = split(p, hit.id!, at)
           if (from) connect(p, from, key, bends)
         })
-        if (!from && project.junctions.some((j) => j.id === key)) start = key
+        if (!from && key && endpoints(project).has(key)) start = key
         bends = []
         render()
         return
       }
-      if (start) bends.push(at)
+      if (start) {
+        if (bends.length >= 32) return status('До 32 изгибов на провод. Поставьте промежуточный узел.', true)
+        bends.push(at)
+      }
       return
     }
     const id = hit?.id ?? hit?.pin ?? ''
@@ -540,6 +1075,12 @@ sheet.onpointerdown = (e) => {
       selected = [...group][0] ?? ''
       render()
       return
+    }
+    const line = project.wires.find((w) => w.id === id)
+    if (line) {
+      const path = pathOf(line, endpoints(project))
+      const { index } = nearestSegment(path, at)
+      wire = { path, index: hit?.bend ? Number(hit.bend) : index, corner: !!hit?.bend }
     }
     const previous = lastPress
     lastPress = { id, time: e.timeStamp, x: e.clientX, y: e.clientY }
@@ -552,13 +1093,28 @@ sheet.onpointerdown = (e) => {
     ) {
       lastPress.id = ''
       e.preventDefault()
-      editNominal(e)
+      if (wire && !wire.corner) {
+        const { path, index } = wire
+        const { pos } = nearestSegment(path, at)
+        edit((p) => {
+          const w = p.wires.find((w) => w.id === id)!
+          w.bends = orthogonal([...path.slice(0, index + 1), pos, ...path.slice(index + 1)]).slice(1, -1)
+          w.manual = true
+        })
+      } else if (!wire) editNominal(e)
       return
     }
     if (!group.has(id)) group.clear()
     selected = id
   }
   gesture = {
+    unit:
+      hit?.unit !== undefined &&
+      !group.size &&
+      (project.components.find((c) => c.id === selected)?.offsets?.length ?? 0) > 1
+        ? Number(hit.unit)
+        : undefined,
+    wire,
     kind: pan ? 'pan' : selected ? 'move' : 'frame',
     at,
     x: e.clientX,
@@ -566,17 +1122,42 @@ sheet.onpointerdown = (e) => {
     view: { ...project.view },
   }
   sheet.setPointerCapture(e.pointerId)
-  render()
+  if (!pan) render()
+}
+function drag(p: Project, g: NonNullable<typeof gesture>, at: Point) {
+  if (g.wire) return dragWire(p, g.wire, at)
+  const dx = at.x - g.at.x,
+    dy = at.y - g.at.y
+  if (g.unit === undefined) return translate(p, ids(), dx, dy)
+  const c = p.components.find((c) => c.id === selected)!
+  const delta = turnPoint({ x: dx, y: dy }, 4 - c.turn)
+  const pos = c.offsets![g.unit]
+  pos.x += delta.x
+  pos.y += delta.y
+  const keys = c.part!.sections[g.unit].pins.map((pin) => c.id + '.' + roleOf(c.part!, pin.number))
+  reroute(p, new Set(keys), dx, dy)
 }
 sheet.onpointermove = (e) => {
   const at = point(e)
   if (!gesture) {
     if (start) {
       const a = terminals(project).find((q) => q.key === start)!
+      const pin = (e.target as SVGElement).dataset.pin
+      const preview = pin
+        ? pathOf(
+            {
+              id: '',
+              a: start,
+              b: pin,
+              bends: route(project, { id: '', a: start, b: pin, bends: [] }, bends),
+            },
+            endpoints(project),
+          )
+        : orthogonal([a, ...bends, at])
       sheet.querySelector('.preview')?.remove()
       sheet.insertAdjacentHTML(
         'beforeend',
-        `<polyline class="wire preview" points="${[a, ...bends, at].map((q) => q.x + ',' + q.y).join(' ')}"/>`,
+        `<polyline class="wire preview" points="${preview.map((q) => q.x + ',' + q.y).join(' ')}"/>`,
       )
       el('hint').textContent = (e.target as Element).closest('.hit,.wire')
         ? 'Соединить с проводом через узел'
@@ -587,15 +1168,17 @@ sheet.onpointermove = (e) => {
   const g = gesture
   if (g.kind === 'pan') {
     const { x, y, zoom } = g.view
-    project.view = {
+    const view = {
       x: bounded(x + (g.x - e.clientX) / zoom),
       y: bounded(y + (g.y - e.clientY) / zoom),
       zoom,
     }
-    paint()
+    if (powered) deviceView = view
+    else project.view = view
+    viewport(view)
   } else if (g.kind === 'move') {
     const copy = cloneProject()
-    translate(copy, ids(), at.x - g.at.x, at.y - g.at.y)
+    drag(copy, g, at)
     paint(copy)
   } else {
     sheet.querySelector('.frame')?.remove()
@@ -609,8 +1192,9 @@ sheet.onpointerup = (e) => {
   const g = gesture
   if (!g) return
   gesture = undefined
+  if (g.kind === 'pan') return
   const at = point(e)
-  if (g.kind === 'move') edit((p) => translate(p, ids(), at.x - g.at.x, at.y - g.at.y))
+  if (g.kind === 'move' && (at.x !== g.at.x || at.y !== g.at.y)) edit((p) => drag(p, g, at))
   if (g.kind === 'frame' && (at.x !== g.at.x || at.y !== g.at.y)) {
     group = new Set(
       [...project.components, ...project.junctions]
@@ -623,10 +1207,11 @@ sheet.onpointerup = (e) => {
 }
 sheet.onpointercancel = () => {
   gesture = undefined
+  if (document.body.classList.contains('operating')) return
   paint()
 }
 function editNominal(e: PointerEvent) {
-  const input = el('properties').querySelector('input')
+  const input = el('properties').querySelector<HTMLInputElement>('input:not([type=file])')
   if (!input || !selected || project.components.some((c) => c.id === selected && c.model === 'X')) return
   const inline = input.cloneNode() as HTMLInputElement
   const box = el('board').getBoundingClientRect()
@@ -652,20 +1237,22 @@ function editNominal(e: PointerEvent) {
   inline.select()
 }
 sheet.onwheel = (e) => {
+  if (!powered && document.body.classList.contains('operating')) return
   e.preventDefault()
   const rect = sheet.getBoundingClientRect(),
-    v = project.view
+    v = powered ? (deviceView ??= fittedView()) : project.view
   const z = Math.min(4, Math.max(0.25, v.zoom * (e.deltaY > 0 ? 0.8 : 1.25)))
   v.x = bounded(v.x + (e.clientX - rect.left - rect.width / 2) * (1 / v.zoom - 1 / z))
   v.y = bounded(v.y + (e.clientY - rect.top - rect.height / 2) * (1 / v.zoom - 1 / z))
   v.zoom = z
-  paint()
+  viewport(v)
 }
 sheet.ondragover = (e) => e.preventDefault()
 sheet.ondrop = (e) => {
+  if (document.body.classList.contains('operating')) return
   e.preventDefault()
   const model = e.dataTransfer?.getData('application/x-polden')
-  if (model && Object.hasOwn(catalog, model)) {
+  if (model && Object.hasOwn(catalog, model) && !catalog[model].requiresPart) {
     tool = 'add:' + model
     place(point(e))
   }
@@ -680,6 +1267,10 @@ document.addEventListener('keydown', (e) => {
   const command = e.ctrlKey || e.metaKey
   if (e.code === 'F5') {
     e.preventDefault()
+    if (field('run').disabled) {
+      el('power').click()
+      return
+    }
     ;(e.target as HTMLElement).blur()
     run()
     return
@@ -691,6 +1282,12 @@ document.addEventListener('keydown', (e) => {
     return
   }
   if ((e.target as HTMLElement).matches('input,select,textarea')) return
+  if (e.code === 'Backspace' && start && bends.length) {
+    e.preventDefault()
+    bends.pop()
+    paint()
+    return
+  }
   if (e.code === 'Escape') {
     highlighted = ''
     gesture = undefined
@@ -746,8 +1343,55 @@ el('terminals').onclick = () => {
   }
   el('apply').textContent =
     tool === 'A' || tool === 'B' ? 'Поставить щуп ' + tool : start ? 'Соединить с ' + start : 'Начать провод'
+  const count = field('parallel')
+  count.value = '1'
+  el('parallel-label').hidden = !start || !!bends.length
+  const pairs = () => {
+    const pins = terminals(project).map((t) => t.key)
+    const series = (key: string) => pins.slice(pins.indexOf(key), pins.indexOf(key) + count.valueAsNumber)
+    const a = series(start),
+      b = series(list.value)
+    return a.map((key, i) => [key, b[i]])
+  }
+  const preview = () => {
+    const group = pairs()
+    const invalid =
+      !!start &&
+      (!count.validity.valid ||
+        !group.length ||
+        group.length !== count.valueAsNumber ||
+        group.some(
+          ([a, b]) =>
+            !b ||
+            a === b ||
+            a.split('.')[0] !== start.split('.')[0] ||
+            b.split('.')[0] !== list.value.split('.')[0],
+        ) ||
+        new Set(group.flat()).size !== group.length * 2)
+    field('apply').disabled = invalid
+    el('pair-list').textContent = invalid
+      ? 'Выберите разные выводы в пределах компонентов'
+      : start && group.length > 1
+        ? group.map((pair) => pair.join(' ↔ ')).join(' · ')
+        : ''
+  }
+  count.oninput = list.onchange = preview
+  preview()
+  el('name-net').hidden = !!start
+  el('name-net').onclick = () => {
+    dialog.close()
+    nameNet(list.value)
+  }
   el('apply').onclick = () => {
     dialog.close()
+    if (start && count.valueAsNumber > 1) {
+      const rows = pairs()
+      edit((p) => {
+        for (const [a, b] of rows) connect(p, a, b)
+      })
+      choose('select')
+      return
+    }
     terminal(list.value)
     if (start) el('terminals').click()
     else sheet.focus()
@@ -815,6 +1459,7 @@ try {
   if (count) el('drafts').textContent += ' (' + count + ')'
 } catch {}
 for (const [model, part] of Object.entries(catalog)) {
+  if (part.requiresPart || ['ZIO', 'ZGEN'].includes(model)) continue
   const b = document.createElement('button')
   b.dataset.model = model
   b.innerHTML = `<svg viewBox="-45 -25 90 55"><path stroke="currentColor" stroke-width="4" fill="none" d="${part.symbol}"/></svg>${part.name}`
@@ -842,6 +1487,7 @@ el('rotate').onclick = () =>
   edit((p) => {
     const c = p.components.find((c) => c.id === selected)!
     c.turn = (c.turn + 1) % 4
+    reroute(p, new Set([c.id]))
   })
 el('delete').onclick = () =>
   edit((p) => {
@@ -862,7 +1508,16 @@ el('redo').onclick = () => {
   }
 }
 function fittedView() {
-  const pts = [...project.components, ...project.junctions, ...project.wires.flatMap((w) => w.bends)]
+  const pts = [...project.components, ...terminals(project), ...project.wires.flatMap((w) => w.bends)]
+  for (const c of project.components)
+    if (c.part) {
+      for (const b of sectionBoxes(c)) pts.push({ x: b.left, y: b.top }, { x: b.right, y: b.bottom })
+    } else if (c.model === 'LCD' || retro.includes(c.model)) {
+      const [w, h] = c.model === 'LCD' ? [160, 100] : retroSize(c.model)
+      const dx = c.turn % 2 ? h : w,
+        dy = c.turn % 2 ? w : h
+      pts.push({ x: c.x - dx, y: c.y - dy }, { x: c.x + dx, y: c.y + dy })
+    }
   const xs = pts.map((q) => q.x),
     ys = pts.map((q) => q.y)
   const l = Math.min(...xs),
@@ -888,7 +1543,7 @@ for (const [key, factor] of [
   el(key).onclick = () => {
     if (factor) project.view.zoom = Math.min(4, Math.max(0.25, project.view.zoom * factor))
     else project.view = fittedView()
-    paint()
+    viewport()
   }
 el('mode').onchange = () => {
   edit((p) => selectMode(p, field('mode').value as Project['experiments'][0]['mode']))
@@ -905,6 +1560,58 @@ el('title').onchange = () => {
   edit((p) => (p.title = field('title').value))
   field('title').value = project.title
 }
+el('power').onclick = () => {
+  stop()
+  choose('select')
+  selected = ''
+  group.clear()
+  const cpu = project.components.some((c) => poweredModel(c.model))
+  const snapshot = cloneProject()
+  if (!cpu)
+    try {
+      selectMode(snapshot, 'tran')
+    } catch (error) {
+      fail(error)
+      return
+    }
+  const hidden = el('instruments').hidden
+  el('instruments').hidden = cpu
+  result = undefined
+  document.body.classList.add('operating', 'powered')
+  document.querySelector('header')!.inert = true
+  el('hint').hidden = true
+
+  powered = snapshot
+  power(
+    snapshot,
+    (data, view) => {
+      result = data ? { ...data, lines: data.lines.filter((l) => !l.id.startsWith('@')) } : undefined
+      frame = view
+      if (view) paintDevice(view)
+      else if (data) {
+        indicators(data)
+        scope(result, snapshot, highlight)
+      } else {
+        paint()
+        scope(undefined, project, highlight)
+      }
+    },
+    status,
+    () => {
+      document.body.classList.remove('operating', 'powered')
+      document.querySelector('header')!.inert = false
+      el('instruments').hidden = hidden
+      frame = undefined
+      deviceView = undefined
+      gesture = undefined
+      powered = undefined
+      result = undefined
+      status('Питание выключено')
+      render()
+      el('power').focus()
+    },
+  )
+}
 el('operate').onclick = () => {
   const issues = wiringProblems(project)
   showProblems(issues)
@@ -916,7 +1623,7 @@ el('operate').onclick = () => {
   if (el('instruments').hidden) el('toggle').click()
   document.body.classList.add('operating')
   document.querySelector('header')!.inert = true
-  el('board').inert = true
+
   el('hint').hidden = true
   el('variant-result').hidden = true
   operate(
@@ -954,18 +1661,90 @@ el('operate').onclick = () => {
   )
 }
 el('run').onclick = () => run()
-el('download').onclick = el('save').onclick = save
-el('new').onclick = () => replace(blank())
-el('rc').onclick = () => replace(example())
-el('divider').onclick = () => replace(example(false))
-el('logic').onclick = () => replace(mixedExample(false))
-el('mixed').onclick = () => replace(mixedExample(true))
-el('open').onclick = () => field('file').click()
+el('download').onclick = () => save(false, true)
+el('save').onclick = () => save()
+el('save-as').onclick = () => save(true)
+el('new').onclick = el('create').onclick = () => replace(blank())
+el('open').onclick = el('choose').onclick = chooser
+el('browse').onclick = async () => {
+  const picker = (
+    window as Window & { showOpenFilePicker?: (options: object) => Promise<FileSystemFileHandle[]> }
+  ).showOpenFilePicker
+  if (picker) {
+    try {
+      const [file] = await picker.call(window, {
+        types: [{ description: 'Проект Полдень СИМ', accept: { 'application/json': ['.psim', '.json'] } }],
+      })
+      await loadProject(() => file.getFile(), file)
+      return
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') return
+    }
+  }
+  field('file').click()
+}
+const closing = el('closing') as HTMLDialogElement
+function closeProject() {
+  closing.close()
+  dirty = false
+  replace(blank())
+  chooser()
+}
+el('close').onclick = () => (dirty ? closing.showModal() : closeProject())
+el('stay').onclick = () => closing.close()
+el('discard').onclick = closeProject
+el('save-close').onclick = async () => {
+  if (await save()) closeProject()
+}
+el('import-hex').onclick = () => {
+  const input = el('properties').querySelector<HTMLInputElement>('#firmware')
+  if (input) input.click()
+  else status('Выберите ATmega328P на схеме.', true)
+}
+el('export-values').onclick = () => el('csv').click()
+el('export-events').onclick = () => el('events').click()
+el('filemenu').ontoggle = () => {
+  field('export-values').disabled = !result
+  field('export-events').disabled = !result?.events.length
+}
+el('info').onclick = () => {
+  const dialog = el('about-project') as HTMLDialogElement
+  const lab = project.components.filter((c) => c.lab).length
+  dialog.querySelector('p')!.textContent =
+    project.title +
+    ' · .psim v' +
+    fileVersion(project) +
+    ' · Устройство ' +
+    (project.components.length - lab) +
+    ' · Стенд ' +
+    lab +
+    ' · Файлы ' +
+    project.resources.length +
+    ' · ' +
+    project.models.engine
+  showPassport(project, edit)
+  dialog.showModal()
+}
+el('import').onclick = () => {
+  el('library').click()
+  el('import-spice').click()
+}
+el('device-only').onclick = () => {
+  const p = cloneProject()
+  remove(p, new Set(p.components.filter((c) => c.lab).map((c) => c.id)))
+  download(serialize(p), p.title + ' — устройство.psim')
+}
+for (const button of document.querySelectorAll<HTMLButtonElement>('[data-lab]')) {
+  button.onclick = (e) => {
+    choose('add:lab:' + button.dataset.lab)
+    if (!e.detail) place({ x: snap(project.view.x), y: snap(project.view.y) })
+  }
+}
 let fileRequest = 0
 for (const button of document.querySelectorAll<HTMLButtonElement>('[data-example]'))
   button.onclick = () =>
     loadProject(async () => {
-      const response = await fetch(button.dataset.example!)
+      const response = await fetch('Examples/' + button.dataset.example!)
       if (!response.ok) throw Error('Не удалось открыть пример.')
       return response.blob()
     })
@@ -974,33 +1753,41 @@ field('file').onchange = () => {
   field('file').value = ''
   if (file) loadProject(async () => file)
 }
-async function loadProject(read: () => Promise<Blob>) {
+async function loadProject(read: () => Promise<Blob>, source?: FileSystemFileHandle) {
   const request = ++fileRequest,
     initial = revision
   try {
     const file = await read()
     if (file.size > maxBytes) throw new Error('Файл больше 2 МиБ')
     const loaded = await open(await file.arrayBuffer())
-    if (request !== fileRequest || revision !== initial) return
-    replace(loaded)
+    if (request !== fileRequest || revision !== initial || document.body.classList.contains('operating'))
+      return
+    if (replace(loaded)) {
+      handle = source
+      remember(loaded)
+    }
   } catch (err) {
-    if (request === fileRequest && revision === initial) status((err as Error).message, true)
+    if (request === fileRequest && revision === initial) {
+      el('project-error').textContent = (err as Error).message
+      status((err as Error).message, true)
+    }
   }
 }
 document.addEventListener('click', (e) =>
-  document.querySelectorAll('details').forEach((d) => {
+  document.querySelectorAll<HTMLDetailsElement>('details:not(#pin-list)').forEach((d) => {
     if (!d.querySelector('summary')!.contains(e.target as Node)) d.open = false
   }),
 )
 new ResizeObserver(() => {
-  paint()
+  viewport(currentView())
   draw()
 }).observe(el('board'))
 render()
-run()
+chooser()
 el('offline').onclick = async () => {
   try {
     if (!navigator.serviceWorker) throw Error('Для офлайн-работы откройте СИМ на localhost или по HTTPS')
+    el('offline-state').textContent = 'Сохранение…'
     status('Сохраняем приложение на устройстве…')
     const registration = await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
     const pending = registration.installing
@@ -1013,9 +1800,12 @@ el('offline').onclick = async () => {
       })
     await navigator.serviceWorker.ready
     status(
-      registration.waiting ? 'Обновление готово. Закройте вкладки СИМ для установки.' : 'Офлайн-копия готова',
+      (el('offline-state').textContent = registration.waiting
+        ? 'Обновление готово. Закройте вкладки СИМ для установки.'
+        : 'Офлайн-копия готова'),
     )
   } catch (err) {
+    el('offline-state').textContent = (err as Error).message
     fail(err)
   }
 }

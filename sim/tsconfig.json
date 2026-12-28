@@ -4,6 +4,7 @@
     "moduleResolution": "bundler",
     "target": "ES2022",
     "strict": true,
+    "paths": { "zod": ["./node_modules/zod"] },
     "noEmit": true,
     "skipLibCheck": true,
     "lib": ["ES2022", "DOM", "DOM.Iterable"]

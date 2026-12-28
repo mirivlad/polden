@@ -1,3 +1,4 @@
+import { openRC } from './start.mjs'
 import { chromium, firefox } from 'playwright'
 import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
@@ -13,6 +14,7 @@ for (const browser of [chromium, firefox]) {
       p.on('dialog', (d) => d.accept())
       p.on('pageerror', (e) => errors.push(e.message))
       await p.goto(url)
+      await openRC(p)
       await p.waitForSelector('#values strong').catch(async (e) => {
         console.error(
           await p.locator('#status').textContent(),
@@ -24,7 +26,7 @@ for (const browser of [chromium, firefox]) {
     }
     const click = (id) => p.click('#' + id)
     const menu = async (id) => {
-      await click('filemenu summary')
+      await click(id === 'offline' ? 'choose' : 'filemenu summary')
       await click(id)
     }
     const pin = (key) => p.click('[data-pin="' + key + '"]')
@@ -61,7 +63,7 @@ for (const browser of [chromium, firefox]) {
       await action('Делитель · ' + version, 'На лист').waitFor()
     }
     await profile()
-    await click('examples summary')
+    await click('choose')
     await click('divider')
     await p.click('[data-id=R1]')
     await p.keyboard.down('Shift')
@@ -125,6 +127,7 @@ for (const browser of [chromium, firefox]) {
     await p.waitForFunction(() => navigator.serviceWorker.controller)
     await p.context().setOffline(true)
     await p.reload()
+    await openRC(p)
     await p.waitForSelector('#values strong').catch(async (e) => {
       console.error(
         await p.locator('#status').textContent(),
@@ -133,7 +136,10 @@ for (const browser of [chromium, firefox]) {
       )
       throw e
     })
-    assert.equal(await p.evaluate(() => localStorage.length), 0)
+    assert.equal(
+      await p.evaluate(() => Object.keys(localStorage).filter((k) => k !== 'polden-sim:recent').length),
+      0,
+    )
     await p.setInputFiles('#file', { name: 'pair.psim', mimeType: 'application/json', buffer: bytes })
     await p.waitForSelector('[data-id=X1]')
     assert.deepEqual(await run(), ['2,5 В', '1 В'])
