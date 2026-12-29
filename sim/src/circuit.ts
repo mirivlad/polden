@@ -63,8 +63,7 @@ export function networks(p: Project) {
 }
 export function erc(p: Project) {
   const issues = electricalRules(p, networks(p))
-  if (!p.components.some((c) => poweredModel(c.model)))
-    issues.push(...wiringProblems(p).filter((i) => i.code !== 'probe'))
+  if (!p.components.some(poweredModel)) issues.push(...wiringProblems(p).filter((i) => i.code !== 'probe'))
   else if (!p.components.some((c) => c.part))
     issues.push(
       new Problem(
@@ -85,7 +84,10 @@ export function wiringProblems(p: Project) {
     for (const pin of pinPositions(c, p)) {
       if (
         !connected.has(pin.key) &&
-        !(c.model === 'NAND4' && pin.key.startsWith(c.id + '.y')) &&
+        !(
+          ['NAND4', 'TTL'].includes(c.model) &&
+          (pin.key.startsWith(c.id + '.y') || pin.key.startsWith(c.id + '.nc'))
+        ) &&
         !(c.model === 'X' && p.probes.some((q) => q.at === pin.key || q.reference === pin.key))
       )
         problems.push(new Problem('unwired', 'Подключите вывод ' + pin.key, c.id))
@@ -97,8 +99,7 @@ export function wiringProblems(p: Project) {
 export function compile(p: Project, state?: Record<string, number>) {
   if (state && Object.values(state).some((value) => !Number.isFinite(value)))
     throw Error('Неверное состояние устройства')
-  if (p.components.some((c) => poweredModel(c.model)))
-    throw new Problem('mode', 'Включите питание устройства.')
+  if (p.components.some(poweredModel)) throw new Problem('mode', 'Включите питание устройства.')
   const issues = wiringProblems(p)
   if (issues.length) throw issues[0]
   const nodes = networks(p)

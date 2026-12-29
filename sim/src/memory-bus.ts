@@ -1,4 +1,4 @@
-import { binary, driveLine, flip, multiplex, registerBits, Z } from '../../components/ttl'
+import { binary, driveLine, flip, multiplex, mux153, nand8, registerBits, Z } from '../../components/ttl'
 import { decode138 } from './bus-logic'
 import { decode } from './resources'
 import type { Project, Component } from './project'
@@ -93,25 +93,38 @@ export function memoryBus(p: Project, nets: Map<string, string>, cpu: Component,
     const at = pin(c),
       kind = c.part?.behavior.kind
     const name = (key: string) => c.id + '.' + key.toUpperCase()
-    function gate(
-      key: string,
-      inputs: string[],
-      fn: (a: number, b: number, c: number, d: number, e: number, f: number) => number,
-      mux = false,
-    ) {
+    function gate(key: string, inputs: string[], fn: (...values: number[]) => number, allowsZ = false) {
       const out = at(key),
         ins = inputs.map(at)
       own(out, name(key))
-      const [a, b, x, y, z, w] = ins
+      const [a, b, x, y, z, w, u, v] = ins
       gates.set(out, {
         ins,
         run: () => {
-          out.v = !mux && ins.some((l) => l.v === Z) ? Z : fn(a.v, b?.v, x?.v, y?.v, z?.v, w?.v)
+          out.v =
+            !allowsZ && ins.some((l) => l.v === Z) ? Z : fn(a.v, b?.v, x?.v, y?.v, z?.v, w?.v, u?.v, v?.v)
         },
       })
     }
     if (kind && Object.hasOwn(binary, kind)) {
       for (let i = 1; i <= 4; i++) gate('y' + i, ['a' + i, 'b' + i], binary[kind as keyof typeof binary])
+    } else if (kind === 'and3x3') {
+      for (let i = 1; i <= 3; i++) gate('y' + i, ['a' + i, 'b' + i, 'c' + i], (a, b, c) => a & b & c)
+    } else if (kind === 'nand8') {
+      gate(
+        'y',
+        Array.from({ length: 8 }, (_, i) => 'a' + i),
+        nand8,
+        true,
+      )
+    } else if (kind === 'mux153') {
+      for (let i = 0; i < 2; i++)
+        gate(
+          'y' + i,
+          ['g' + i, 's0', 's1', ...Array.from({ length: 4 }, (_, j) => 'd' + (4 * i + j))],
+          mux153,
+          true,
+        )
     } else if (kind === 'inv6') {
       for (let i = 1; i <= 6; i++) gate('y' + i, ['a' + i], (a) => 1 ^ a)
     } else if (kind === 'decoder138') {
@@ -133,7 +146,7 @@ export function memoryBus(p: Project, nets: Map<string, string>, cpu: Component,
         const dual = kind === 'dff74',
           suffix = dual ? String(i) : ''
         const q = at('q' + i),
-          nq = dual ? at('nq' + i) : undefined
+          nq = dual || kind === 'reg175' ? at('nq' + i) : undefined
         const oe = kind === 'reg374' ? at('oe') : undefined
         if (oe) shared.add(q)
         else {

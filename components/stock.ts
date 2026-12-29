@@ -50,10 +50,11 @@ function stock(
             'rfsh',
           ].includes(key)
         : (kind === 'decoder138' && (key.startsWith('y') || key.startsWith('g2'))) ||
-          /^(pre|clr|nq|oe[12])/.test(key)
+          (kind === 'mux153' && key.startsWith('g')) ||
+          /^(pre|clr|nq|oe[12]|load|co$|bo$)/.test(key)
     return {
       number: i + 1,
-      label: aliases[key] ?? (activeLow ? '/' : '') + label,
+      label: key.startsWith('nc') ? 'NC' : (aliases[key] ?? (activeLow ? '/' : '') + label),
       direction: pinDirection(kind, key)!,
     }
   })
@@ -113,7 +114,7 @@ function stock(
     purpose,
     source,
     license: 'GPL-3.0-or-later · описание Полдня',
-    revision: kind.endsWith('32x8') ? '2' : '1',
+    revision: kind.endsWith('32x8') || Object.hasOwn(ttlOrders, kind) || marking === 'К555ИД7' ? '2' : '1',
     package: { name: pkg, pins },
     sections,
     ratings,
@@ -131,17 +132,103 @@ const nominal = {
   maxV: 5,
   conditions: 'Функциональная проверка только при 5 В. Диапазон питания и задержки не проверены.',
 }
-const ttl: [TTL, string, string, string][] = [
-  ['and2x4', 'К555ЛИ1', 'SN74LS08', '4 × 2И'],
-  ['or2x4', 'К555ЛЛ1', 'SN74LS32', '4 × 2ИЛИ'],
-  ['nor2x4', 'К555ЛЕ1', 'SN74LS02', '4 × 2ИЛИ-НЕ'],
-  ['inv6', 'К555ЛН1', 'SN74LS04', '6 инверторов'],
-  ['mux257', 'К555КП11', 'SN74LS257B', 'Мультиплексор 4 × 2:1, выход Z'],
-  ['buffer244', 'К555АП5', 'SN74LS244', 'Шинный буфер 2 × 4, выход Z'],
-  ['dff74', 'К555ТМ2', 'SN74LS74A', 'Два D-триггера с установкой и сбросом'],
-  ['reg174', 'К555ТМ9', 'SN74LS174', 'Регистр 6 D со сбросом'],
-  ['reg374', 'К555ИР23', 'SN74LS374', 'Регистр 8 D, выход Z'],
+// Maximum propagation delays (ns) for the stated path. No inference between families.
+const purpose: Record<TTL, string> = {
+  and2x4: '4 × 2И',
+  or2x4: '4 × 2ИЛИ',
+  nor2x4: '4 × 2ИЛИ-НЕ',
+  inv6: '6 инверторов',
+  xor2x4: '4 × исключающее ИЛИ (XOR)',
+  and3x3: '3 × 3И',
+  nand8: '8И-НЕ',
+  mux153: 'Мультиплексор 2 × 4:1',
+  mux257: 'Мультиплексор 4 × 2:1, выход Z',
+  buffer244: 'Шинный буфер 2 × 4, выход Z',
+  dff74: 'Два D-триггера с установкой и сбросом',
+  reg175: 'Регистр 4 D с инверсными выходами',
+  reg174: 'Регистр 6 D со сбросом',
+  reg374: 'Регистр 8 D, выход Z',
+  count93: 'Счётчик-делитель на 2 и 8, по спаду',
+  count193: 'Счётчик реверсивный 4 бита, раздельные входы +1 и −1',
+  count161: 'Счётчик синхронный 4 бита, асинхронный сброс',
+}
+const ls: [TTL, string, number, number, string, number?][] = [
+  ['and2x4', '08', 15, 20, 'A/B → Y'],
+  ['or2x4', '32', 22, 22, 'A/B → Y'],
+  ['nor2x4', '02', 15, 15, 'A/B → Y'],
+  ['inv6', '04', 15, 15, 'A → Y'],
+  ['xor2x4', '86A', 30, 22, 'A/B → Y, максимум по уровням второго входа'],
+  ['and3x3', '11', 15, 20, 'A/B/C → Y'],
+  ['nand8', '30', 15, 20, 'вход → Y'],
+  ['mux153', '153', 29, 38, 'выбор → Y'],
+  ['mux257', '257B', 21, 24, 'выбор → Y'],
+  ['buffer244', '244', 18, 18, 'A → Y'],
+  ['dff74', '74A', 25, 40, 'CLK → Q', 25],
+  ['reg174', '174', 30, 30, 'CLK → Q', 30],
+  ['reg175', '175', 25, 25, 'CLK → Q', 30],
+  ['reg374', '374', 28, 28, 'CLK → Q', 35],
+  ['count93', '93', 70, 70, 'CKA → Q3 при Q0 → CKB, CKB отдельно до 16 МГц', 32],
+  ['count193', '193', 38, 47, 'UP/DOWN → Q', 25],
+  ['count161', '161A', 24, 27, 'CLK → Q', 25],
 ]
+const domestic: [TTL, string, string, string, number?, number?][] = [
+  ['and2x4', 'К155ЛИ1', '201.14-1', 'вход → Y', 27, 19],
+  ['and2x4', 'К555ЛИ1', '201.14-1', 'вход → Y', 24, 24],
+  ['or2x4', 'К155ЛЛ1', '201.14-1', 'вход → Y', 15, 22],
+  ['or2x4', 'К555ЛЛ1', '201.14-1', 'вход → Y', 22, 22],
+  ['nor2x4', 'К555ЛЕ1', '201.14-1', 'вход → Y', 15, 15],
+  ['inv6', 'К155ЛН1', '201.14-1', 'вход → Y', 22, 15],
+  ['inv6', 'К555ЛН1', '201.14-1', 'вход → Y', 20, 20],
+  ['inv6', 'КР1533ЛН1', '201.14-1', 'вход → Y', 12, 12],
+  ['xor2x4', 'К155ЛП5', '201.14-1', 'указана только задержка включения', undefined, 30],
+  ['xor2x4', 'К555ЛП5', '201.14-1', 'максимум по обоим входам', 30, 22],
+  ['xor2x4', 'КР1533ЛП5', '201.14-1', 'в источнике обе строки названы включением, задержки не заданы'],
+  ['nand8', 'К555ЛА2', '201.14-1', 'вход → Y', 20, 35],
+  ['and3x3', 'К555ЛИ3', '201.14-1', 'вход → Y', 15, 20],
+  ['reg175', 'К555ТМ8', '238.16-1', 'CLK → Q', 30, 30],
+  ['buffer244', 'К555АП5', '2140.20-1', 'вход → Y', 18, 18],
+  ['mux153', 'К555КП2', '238.16-2', 'выбор → Y', 29, 38],
+  ['mux257', 'К555КП11', '238.16-2', 'выбор → Y', 21, 21],
+  ['mux257', 'К555КП11А', '238.16-2', 'выбор → Y', 24, 24],
+  ['mux153', 'К155КП2', '238.16-1', 'выбор → Y', 34, 34],
+  ['mux153', 'КР1533КП2', '238.16-1', 'выбор → Y', 36, 28],
+  ['buffer244', 'КР1533АП5', '140.20-8', 'вход → Y', 10, 10],
+  ['dff74', 'К155ТМ2', '201.14-1', 'CLK → Q', 25, 40],
+  ['dff74', 'К555ТМ2', '201.14-1', 'CLK → Q', 25, 40],
+  ['dff74', 'КР1533ТМ2', '201.14-1', 'CLK → Q', 16, 18],
+  ['reg175', 'КР1533ТМ8', '238.16-1', 'CLK → Q', 15, 17],
+  ['reg174', 'К555ТМ9', '238.16-1', 'CLK → Q', 30, 30],
+  ['reg374', 'К555ИР23', '140.20-1', 'CLK → Q', 28, 34],
+  ['reg374', 'КР1533ИР23', '140.20-8', 'CLK → Q', 12, 16],
+  ['count93', 'К155ИЕ5', '201.14-1', 'счётный вход C1', 135, 135],
+  ['count93', 'К555ИЕ5', '201.14-1', 'вывод 14 → 11 при 12 → 1', 70, 70],
+  ['count93', 'КР1533ИЕ5', '201.14-1', 'вывод 14 → 11 при 12 → 1', 70, 70],
+  ['count193', 'К155ИЕ7', '238.16-2', 'счёт → Q', 38, 47],
+  ['count193', 'К555ИЕ7', '238.16-2', 'вывод 5 → 3', 38, 47],
+  ['count193', 'КР1533ИЕ7', '238.16-1', 'счёт → Q', 34, 30],
+  ['count161', 'К555ИЕ10', '238.16-2', 'CLK → Q', 24, 27],
+  ['count161', 'КР1533ИЕ10', '238.16-1', 'CLK → Q', 15, 17],
+]
+function passport(marking: string) {
+  if (/^К555(ЛИ3|ТМ8|АП5|КП2|КП11А?)$/.test(marking))
+    return 'https://gatchina.pw/datasheets/микросхемы/555/' + marking.slice(1).replace(/А$/, '') + '.pdf'
+  const latin = marking
+    .replace('КР', 'KR')
+    .replace('К', 'K')
+    .replace('ИЕ', 'IE')
+    .replace('ЛИ', 'LI')
+    .replace('ЛЛ', 'LL')
+    .replace('ЛН', 'LN')
+    .replace('ЛЕ', 'LE')
+    .replace('ЛП', 'LP')
+    .replace('ЛА', 'LA')
+    .replace('ТМ', 'TM')
+    .replace('ИР', 'IR')
+    .replace('КП', 'KP')
+    .replace('АП', 'AP')
+    .replace('ИД', 'ID')
+  return 'https://doc.platan.ru/pdf/datasheets/russia/' + latin + '.pdf'
+}
 const cpuOrder =
   'a11 a12 a13 a14 a15 clk d4 d3 d5 d6 vcc d2 d7 d0 d1 int nmi halt mreq iorq rd wr busack wait busreq reset m1 rfsh gnd a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10'
 export const stockParts = [
@@ -327,28 +414,60 @@ export const stockParts = [
     },
     'DIP-14',
   ),
-  ...ttl.flatMap(([kind, domestic, foreign, purpose]) => {
-    const order = ttlOrders[kind],
-      n = order.split(' ').length
-    return [
-      stock(domestic, 'Не указан', purpose, sheet, kind, order, nominal, 'DIP-' + n),
-      stock(
-        foreign + 'N',
-        'Texas Instruments',
-        purpose,
-        'https://www.ti.com/product/' + foreign,
-        kind,
-        order,
-        {
-          minV: 4.75,
-          maxV: 5.25,
-          conditions: 'Коммерческая серия LS · логические уровни без расчёта задержек',
-        },
-        'PDIP-' + n,
-      ),
-    ]
+  ...domestic.map(([kind, marking, pkg, path, riseNs, fallNs]) =>
+    stock(
+      marking,
+      'Не указан',
+      purpose[kind],
+      passport(marking),
+      kind,
+      ttlOrders[kind],
+      {
+        ...(marking.startsWith('КР1533') ? supply : { minV: 4.75, maxV: 5.25 }),
+        riseNs,
+        fallNs,
+        conditions: 'Электрические параметры · ' + path + ' · 1 и 0 на выходе',
+      },
+      pkg,
+    ),
+  ),
+  ...ls.map(([kind, code, riseNs, fallNs, path, mhz]) => {
+    const order = ttlOrders[kind]
+    const load = ['mux257', 'buffer244', 'reg374'].includes(kind) ? '667 Ом, 45 пФ' : '2 кОм, 15 пФ'
+    return stock(
+      'SN74LS' + code + 'N',
+      'Texas Instruments',
+      purpose[kind],
+      'https://www.ti.com/lit/ds/symlink/sn74ls' + code.toLowerCase() + '.pdf',
+      kind,
+      order,
+      {
+        minV: 4.75,
+        maxV: 5.25,
+        riseNs,
+        fallNs,
+        maxHz: mhz && mhz * 1e6,
+        conditions: '5 В, 25 °C, ' + load + ' · ' + path + ' · tPLH и tPHL, максимумы',
+      },
+      'PDIP-' + order.split(' ').length,
+    )
   }),
-  stock('К555ИД7', 'Не указан', 'Дешифратор 3 → 8', sheet, 'decoder138', decoder, nominal, 'DIP-16'),
+  stock(
+    'К555ИД7',
+    'Не указан',
+    'Дешифратор 3 → 8',
+    passport('К555ИД7'),
+    'decoder138',
+    decoder,
+    {
+      minV: 4.75,
+      maxV: 5.25,
+      selectNs: 41,
+      enableNs: 38,
+      conditions: 'Адрес и разрешение → выход, максимумы по указанным в паспорте путям',
+    },
+    '238.16-2',
+  ),
   stock(
     'КР1858ВМ1',
     'Не указан',

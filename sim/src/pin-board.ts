@@ -1,5 +1,7 @@
+import { isCounter } from '../../components/ttl'
+import { clockChain } from './clock-chain'
 import { memoryLines, roles, type Part } from '../../components/part'
-import { catalog, pinBoard } from './catalog'
+import { catalog, pinBoard, standaloneGate } from './catalog'
 import { Problem, type Component, type Project } from './project'
 
 import { banked, memoryBus } from './memory-bus'
@@ -22,7 +24,7 @@ function readTiming(cpu: Ratings, cs: number, mem: Ratings, hz: number) {
 
 export function resolvePinBoard(p: Project, nets: Map<string, string>) {
   const parts = (model: string) => p.components.filter((c) => c.model === model)
-  const first = p.components.find((c) => pinBoard.includes(c.model))
+  const first = p.components.find((c) => pinBoard.includes(c.model) && !standaloneGate(c))
   if (!first) return
   const issues: Problem[] = []
   const owners: (Component | undefined)[] = new Array(65536)
@@ -45,9 +47,9 @@ export function resolvePinBoard(p: Project, nets: Map<string, string>) {
   const cpu = one('ZCPU', 'процессор Z80 с отдельными выводами')
   const clock = one('ZGEN', 'генератор CLK и /RESET')
   const supply = one('V', 'источник постоянного напряжения')
-  const hz = clock?.params.frequency,
-    resetCycles = clock?.params.resetCycles
-  const dynamic = p.components.some(banked)
+  let hz = clock?.params.frequency
+  const resetCycles = clock?.params.resetCycles
+  const dynamic = p.components.some((c) => banked(c) && !isCounter(c.part?.behavior.kind))
   const result = { issues, owners, selects, report, hz, resetCycles, dynamic }
   const terminals = parts('ZIO')
   if (terminals.length > 1) fail(terminals[1], 'допускается одна консоль')
@@ -70,11 +72,22 @@ export function resolvePinBoard(p: Project, nets: Map<string, string>) {
     const pin = c.part?.package.pins.find((q) => q.number === n)
     fail(c, (pin ? '№' + n + ' ' + pin.label : role.toUpperCase()) + ' → подключите ' + signal)
   }
+  if (p.components.some((c) => isCounter(c.part?.behavior.kind))) {
+    try {
+      const chain = clockChain(p, nets, clock, cpu, high, low)
+      result.hz = hz = chain.hz
+      report.push(
+        'Генератор ' + clock.params.frequency + ' Гц ÷ ' + chain.divide + ' · делитель без задержек',
+      )
+    } catch (error) {
+      fail(clock, (error as Error).message)
+      return result
+    }
+  } else expect(cpu, 'clk', net(clock, 'clk'), 'CLK')
   const ratings = cpu.part!.ratings
   if (!ratings.maxHz) fail(cpu, 'не указана предельная частота', dynamic ? 'limit' : 'error')
   else if (hz > ratings.maxHz) fail(clock, 'частота выше ' + ratings.maxHz + ' Гц для ' + cpu.part!.marking)
   if (resetCycles < 3) fail(clock, '/RESET должен удерживаться минимум 3 такта')
-  expect(cpu, 'clk', net(clock, 'clk'), 'CLK')
   expect(cpu, 'reset', net(clock, 'reset'), '/RESET')
   for (const k of ['busreq', 'wait', 'nmi']) expect(cpu, k, high, 'VCC')
   const reserved = new Map([

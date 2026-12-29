@@ -123,8 +123,8 @@ export function power(
   status: (s: string, error?: boolean) => void,
   leave: () => void,
 ) {
-  const z80 = project.components.some((c) => retro.includes(c.model))
-  const cpu = project.components.some((c) => poweredModel(c.model))
+  const z80 = project.components.some((c) => poweredModel(c) && retro.includes(c.model))
+  const cpu = project.components.some(poweredModel)
   const tick = field('z-tick')
   tick.hidden = !z80
   el('z-debug').hidden = !z80

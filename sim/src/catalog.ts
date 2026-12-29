@@ -1,3 +1,4 @@
+import type { Component } from './project'
 import { memoryLines } from '../../components/part'
 // Named pins remain stable when an instance moves or rotates.
 export type Part = {
@@ -201,9 +202,36 @@ Object.assign(params, {
   high: ['Верхний порог', 'В'],
   resistance: ['Выходное сопротивление', 'Ом'],
 })
-export const logic = ['BTN', 'IN', 'CLK', 'OUT', 'AND', 'OR', 'XOR', 'NOT', 'FF', 'ADC', 'DAC', 'NAND4']
+export const gateModels = {
+  and2x4: 'and',
+  or2x4: 'or',
+  nor2x4: 'nor',
+  xor2x4: 'xor',
+  inv6: 'inverter',
+  nand8: 'nand',
+  and3x3: 'and',
+}
+export function standaloneGate(c: Component) {
+  return c.model === 'TTL' && !!c.part && Object.hasOwn(gateModels, c.part.behavior.kind)
+}
+export const logic = [
+  'BTN',
+  'IN',
+  'CLK',
+  'OUT',
+  'AND',
+  'OR',
+  'XOR',
+  'NOT',
+  'FF',
+  'ADC',
+  'DAC',
+  'NAND4',
+  'TTL',
+]
 export function digital(model: string, pin: string) {
-  if (model === 'NAND4') return pin !== 'vcc' && pin !== 'gnd'
+  if (model === 'TTL' && pin.startsWith('nc')) return false
+  if (model === 'NAND4' || model === 'TTL') return pin !== 'vcc' && pin !== 'gnd'
   return model === 'ADC' ? pin === 'b' : model === 'DAC' ? pin === 'a' : logic.includes(model)
 }
 
@@ -256,7 +284,8 @@ Object.assign(params, {
 // A, D and CTRL are grouped connectors. Individual selects and INT remain explicit.
 export const pinBoard = ['ZCPU', 'DEC138', 'ZGEN', 'ZIO', 'TTL']
 export const retro = [...pinBoard, 'Z80', 'DEC', 'ROM', 'RAM', 'KEY', 'TTY', 'TAP']
-export const poweredModel = (model: string) => retro.includes(model) || ['AVR', 'LCD', 'HEAT'].includes(model)
+export const poweredModel = (c: Component) =>
+  (retro.includes(c.model) && !standaloneGate(c)) || ['AVR', 'LCD', 'HEAT'].includes(c.model)
 const chip = 'M-25 -19H25V19H-25ZM-40 -12H-25M-40 0H-25M-40 12H-25M25 -12H40M25 0H40M25 12H40'
 const bus = ['a', 'd', 'ctrl']
 catalog.Z80 = {

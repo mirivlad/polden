@@ -59,7 +59,7 @@ services:
       - polden-projects:/data
 
   polden-sim:
-    image: "${SIM_IMAGE:-ghcr.io/mirivlad/polden-sim:v1.5.0}"
+    image: "${SIM_IMAGE:-ghcr.io/mirivlad/polden-sim:v1.6.0}"
     restart: unless-stopped
     healthcheck:
       interval: 5s

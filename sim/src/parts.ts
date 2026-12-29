@@ -1,4 +1,4 @@
-import { catalog } from './catalog'
+import { catalog, gateModels } from './catalog'
 import {
   initialImage,
   coefficientNames,
@@ -15,6 +15,14 @@ export const binding: Record<Behavior, string> = {
   reference: 'REF',
   sram512x8: 'RAM',
   flash512x8: 'ROM',
+  xor2x4: 'TTL',
+  and3x3: 'TTL',
+  nand8: 'TTL',
+  mux153: 'TTL',
+  reg175: 'TTL',
+  count93: 'TTL',
+  count193: 'TTL',
+  count161: 'TTL',
   and2x4: 'TTL',
   or2x4: 'TTL',
   nor2x4: 'TTL',
@@ -119,18 +127,22 @@ export function passportRows(p: Part) {
       'Область расчёта',
       p.behavior.kind === 'reference'
         ? 'Только справка'
-        : binding[p.behavior.kind] === 'TTL' ||
-            p.behavior.kind.endsWith('512x8') ||
-            (p.behavior.kind === 'z80cpu' && !p.ratings.maxHz) ||
-            (p.behavior.kind === 'decoder138' && !p.ratings.selectNs)
-          ? 'Логика шины · без задержек'
-          : p.behavior.kind === 'nand2x4'
-            ? 'Логика и задержки'
-            : p.behavior.kind === 'z80cpu' ||
-                p.behavior.kind === 'decoder138' ||
-                p.behavior.kind.endsWith('32x8')
-              ? 'Логика шины и проверка M1'
-              : 'Электрическая · ngspice',
+        : Object.hasOwn(gateModels, p.behavior.kind)
+          ? r.riseNs && r.fallNs
+            ? 'Логика и задержки · на шине без задержек'
+            : 'Логика шины · задержки не заданы'
+          : binding[p.behavior.kind] === 'TTL' ||
+              p.behavior.kind.endsWith('512x8') ||
+              (p.behavior.kind === 'z80cpu' && !p.ratings.maxHz) ||
+              (p.behavior.kind === 'decoder138' && !p.ratings.selectNs)
+            ? 'Логика шины · без задержек'
+            : p.behavior.kind === 'nand2x4'
+              ? 'Логика и задержки'
+              : p.behavior.kind === 'z80cpu' ||
+                  p.behavior.kind === 'decoder138' ||
+                  p.behavior.kind.endsWith('32x8')
+                ? 'Логика шины и проверка M1'
+                : 'Электрическая · ngspice',
     ],
     ['Версия', p.revision],
     ...(entries as [string, string][]),
@@ -152,6 +164,8 @@ export function normalize(text: string) {
     .replace(/кп/g, 'kp')
     .replace(/ап/g, 'ap')
     .replace(/ир/g, 'ir')
+    .replace(/ие/g, 'ie')
+    .replace(/лп/g, 'lp')
     .replace(/лн/g, 'ln')
     .replace(/ли/g, 'li')
     .replace(/лл/g, 'll')
@@ -159,6 +173,7 @@ export function normalize(text: string) {
     .replace(/вм/g, 'vm')
     .replace(/ла/g, 'la')
     .replace(/к/g, 'k')
+    .replace(/([0-9])а(?=\s|$)/g, '$1a')
     .replace(/[^a-zа-яё0-9]/g, '')
 }
 export function matches(p: Part, query: string, v: number, ns: number, inputs: number, outputs: number) {

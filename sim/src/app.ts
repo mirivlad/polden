@@ -40,6 +40,7 @@ import {
   retro,
   retroSize,
   poweredModel,
+  standaloneGate,
 } from './catalog'
 import {
   blank,
@@ -718,7 +719,17 @@ function render() {
     button.onclick = () => editPinLabels(project, c, edit)
     el('properties').append(button)
   }
-  if (c && retro.includes(c.model)) {
+  if (c?.model === 'TTL') {
+    if (standaloneGate(c))
+      el('properties').append(
+        'Для измерения задержек выберите переходный процесс. На шине Z80 используются логические уровни.',
+      )
+    if (c.part?.behavior.kind.startsWith('count'))
+      el('properties').append(
+        'Подключите генератор к счётчику, а один из выходов к CLK процессора. Входы управления задайте через VCC, GND или логический вход.',
+      )
+  }
+  if (c && c.model !== 'TTL' && retro.includes(c.model)) {
     const buses = document.createElement('button')
     buses.id = 'z-buses'
     buses.textContent = 'Соединить шины'
@@ -842,7 +853,7 @@ function render() {
     }
   el('settings').replaceChildren()
   const exp = project.experiments[0]
-  const cpu = project.components.some((c) => poweredModel(c.model))
+  const cpu = project.components.some(poweredModel)
   document.body.classList.toggle('has-mcu', cpu)
   el('analysis-heading').textContent = cpu ? 'Устройство' : 'Расчёт'
   el('operate').hidden = exp.mode !== 'tran' || cpu
@@ -1565,7 +1576,7 @@ el('power').onclick = () => {
   choose('select')
   selected = ''
   group.clear()
-  const cpu = project.components.some((c) => poweredModel(c.model))
+  const cpu = project.components.some(poweredModel)
   const snapshot = cloneProject()
   if (!cpu)
     try {

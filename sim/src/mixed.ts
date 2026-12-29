@@ -1,4 +1,5 @@
-import { catalog, digital } from './catalog'
+import { ports as pinsOfPart } from './parts'
+import { catalog, digital, gateModels } from './catalog'
 import { pinsOf, blank, Problem, type Project, type Component } from './project'
 export function logicNets(p: Project, net: (key: string) => string) {
   const analog = new Set(['0']),
@@ -10,7 +11,7 @@ export function logicNets(p: Project, net: (key: string) => string) {
       if (digital(c.model, pin)) {
         digitalNodes.add(n)
         if (
-          c.model === 'NAND4'
+          c.model === 'NAND4' || c.model === 'TTL'
             ? pin.startsWith('y')
             : c.model !== 'OUT' && pin === catalog[c.model].pins.at(-1)
         ) {
@@ -39,6 +40,29 @@ export function generate(c: Component, n: number, pins: string[], state?: Record
     k = 'A' + n
   const delay = 'rise_delay=' + a.delay + ' fall_delay=' + a.delay
   switch (m) {
+    case 'TTL': {
+      const part = c.part!,
+        kind = part.behavior.kind
+      const { riseNs, fallNs } = part.ratings
+      if (!riseNs || !fallNs)
+        throw new Problem('delay', part.marking + ' · для расчёта нужны обе задержки выхода', c.id)
+      const mode = gateModels[kind as keyof typeof gateModels]
+      const roles = pinsOfPart(part)
+      const port = (role: string) => pins[roles.indexOf(role)]
+      const outputs = roles.filter((role) => role.startsWith('y'))
+      return [
+        '.model ' + model + ' d_' + mode + '(rise_delay=' + riseNs + 'n fall_delay=' + fallNs + 'n)',
+        ...outputs.map((role, i) => {
+          const index = role.slice(1)
+          const inputs =
+            kind === 'nand8'
+              ? roles.filter((r) => r.startsWith('a'))
+              : ['a', 'b', 'c'].map((r) => r + index).filter((r) => roles.includes(r))
+          const arg = mode === 'inverter' ? port(inputs[0]) : '[' + inputs.map(port).join(' ') + ']'
+          return k + 'g' + i + ' ' + arg + ' ' + port(role) + ' ' + model
+        }),
+      ]
+    }
     case 'NAND4': {
       const r = c.part!.ratings
       return [

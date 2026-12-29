@@ -70,6 +70,14 @@ const bus = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => p
 export const memoryLines = [...bus('a', 15), ...bus('d', 8)]
 // DIP pin order, starting at pin 1. Models use roles, never package indices.
 export const ttlOrders = {
+  xor2x4: 'a1 b1 y1 a2 b2 y2 gnd y3 a3 b3 y4 a4 b4 vcc',
+  and3x3: 'a1 b1 a2 b2 c2 y2 gnd y3 a3 b3 c3 y1 c1 vcc',
+  nand8: 'a2 a3 a4 a5 a6 a7 gnd y nc9 nc10 a0 a1 nc13 vcc',
+  mux153: 'g0 s1 d3 d2 d1 d0 y0 gnd y1 d4 d5 d6 d7 s0 g1 vcc',
+  reg175: 'clr q0 nq0 d0 d1 nq1 q1 gnd clk q2 nq2 d2 d3 nq3 q3 vcc',
+  count93: 'ckb r1 r2 nc4 vcc nc6 nc7 q2 q1 gnd q3 q0 nc13 cka',
+  count193: 'd1 q1 q0 down up q2 q3 gnd d3 d2 load co bo reset d0 vcc',
+  count161: 'clr clk d0 d1 d2 d3 enp gnd load ent q3 q2 q1 q0 rco vcc',
   and2x4: 'a1 b1 y1 a2 b2 y2 gnd y3 a3 b3 y4 a4 b4 vcc',
   or2x4: 'a1 b1 y1 a2 b2 y2 gnd y3 a3 b3 y4 a4 b4 vcc',
   nor2x4: 'y1 a1 b1 y2 a2 b2 gnd a3 b3 y3 a4 b4 y4 vcc',
@@ -222,6 +230,8 @@ export function pinDirection(kind: Behavior, role: string): Contact['direction']
     return ['busack', 'halt', 'm1', 'rfsh'].includes(role) ? 'output' : 'tristate'
   }
   if (Object.hasOwn(ttlOrders, kind)) {
+    if (role.startsWith('nc')) return 'nc'
+    if (['co', 'bo', 'rco'].includes(role)) return 'output'
     if (!/^(y|n?q)/.test(role)) return 'input'
     return ['reg374', 'buffer244', 'mux257'].includes(kind) ? 'tristate' : 'output'
   }
