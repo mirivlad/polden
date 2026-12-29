@@ -488,7 +488,14 @@ export function memoryBus(
     }
     return {
       probe,
-      ...scanner(at, border, fetchVideo, 2 * clock.hz, monitor && { id: monitor.id, input: pin(monitor) }),
+      ...scanner(
+        at,
+        border,
+        fetchVideo,
+        2 * clock.hz,
+        scan.params.frameLines,
+        monitor && { id: monitor.id, input: pin(monitor) },
+      ),
     }
   }
   const display = scan && video && connectVideo(scan, video)

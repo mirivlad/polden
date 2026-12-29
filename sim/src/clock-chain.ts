@@ -12,6 +12,7 @@ export function clockChain(
   cpu: Component,
   high: string,
   low: string,
+  dynamic: boolean,
 ) {
   const net = (c: Component, k: string) => nets.get(c.id + '.' + k)!
   const source = net(generator, 'clk'),
@@ -66,6 +67,15 @@ export function clockChain(
       !outputs.has(wire) ||
       clockInputs.has(key) ||
       key === cpu.id + '.clk' ||
+      // The dynamic bus exposes both phases of CPU CLK to the external gates.
+      (dynamic &&
+        wire === target &&
+        p.components.some(
+          (c) =>
+            ['TTL', 'NAND4', 'DEC138'].includes(c.model) &&
+            !isCounter(c.part?.behavior.kind) &&
+            key.startsWith(c.id + '.'),
+        )) ||
       (monitor && key.startsWith(monitor.id + '.'))
     )
       continue

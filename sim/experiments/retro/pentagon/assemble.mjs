@@ -4,11 +4,18 @@ import { blank, serialize, pinPositions } from '../../../dist/project.js'
 import { stockParts, offsets, binding } from '../../../dist/parts.js'
 import { binaryROM } from '../../../dist/firmware.js'
 
+// Extra arguments select the XP9 strap and the diagnostic assembled from tests/z80/banks.asm.
+const size = process.argv[4] === undefined ? undefined : Number(process.argv[4])
+if (
+  size !== undefined &&
+  (![128, 1024].includes(size) || !process.argv[5] || process.argv[2] === '--compact')
+)
+  throw Error('assemble.mjs board.json out.psim [128|1024 banks.bin]')
 const full = process.argv[2] !== '--compact'
 const p = blank(full ? 'Pentagon 1024 ZP CE V3 · узел памяти' : 'Банковая память · Z80 и 2 × AS6C4008')
 function add(id, mark, x, y, connections) {
   const part = stockParts.find((item) => item.marking === mark)
-  if (!part && !['ZGEN', 'V'].includes(mark)) throw Error(mark)
+  if (!part && !['ZGEN', 'V', 'SCAN', 'RGB', 'MATRIX'].includes(mark)) throw Error(mark)
   const model = part ? binding[part.behavior.kind] : mark
   const c = {
     id,
@@ -16,10 +23,17 @@ function add(id, mark, x, y, connections) {
     x,
     y,
     turn: 0,
-    params: part ? {} : model === 'V' ? { value: 5 } : { frequency: 3500000, resetCycles: 3 },
+    params:
+      model === 'V'
+        ? { value: 5 }
+        : model === 'ZGEN'
+          ? { frequency: size ? 14000000 : 3500000, resetCycles: 3 }
+          : model === 'SCAN'
+            ? { frameLines: 320 }
+            : {},
   }
   if (part) Object.assign(c, { part, offsets: offsets(part) })
-  else c.lab = true
+  else if (['V', 'ZGEN', 'RGB'].includes(mark)) c.lab = true
   p.components.push(c)
   for (const point of pinPositions(c, p)) {
     const role = point.key.split('.')[1]
@@ -32,11 +46,12 @@ const power = { vcc: 'VCC', gnd: 'GND' }
 const fixed = { ...power, clk: 'CLK', reset: 'RESET', int: 'VCC', wait: 'VCC', busreq: 'VCC', nmi: 'VCC' }
 const bus = (key, n) =>
   Object.fromEntries(Array.from({ length: n }, (_, i) => [key + i, key.toUpperCase() + i]))
+const videoLines = [1, 2, 3, 4, 5, 9, 10, 11, 14, 15, 16, 17, 18].map((n) => 'B' + n)
 const common = { ...power, ...bus('d', 8), ...bus('a', 14), oe: 'RD' }
 let rom
 if (full) {
   const table = JSON.parse(readFileSync(process.argv[2]))
-  // CPU phase fixture, no display, expansion cards or DOS paging. The generator provides
+  // Default CPU phase fixture, no display, expansion cards or DOS paging. The generator provides
   // a falling strobe at the end of the data phase. Series links are ideal connections.
   const levels = {
     'F3.5': 'CLK',
@@ -58,6 +73,15 @@ if (full) {
     A18: 'GND',
     DD8_1: 'VCC',
   }
+  if (size)
+    Object.assign(levels, {
+      'INT/': 'INT/',
+      CPU: 'CPU',
+      DIS: 'DIS',
+      DD82_13: size === 128 ? 'GND' : 'RESET',
+      DD100_6: 'VCC',
+      ...bus('KD', 5),
+    })
   const rows = [
     [13, 36, 25, 28],
     [62, 22, 61, 21, 39],
@@ -66,6 +90,7 @@ if (full) {
     [97, 105, 24, 29, 30],
     [1, 33, 49, 50, 51, 85],
   ]
+  if (size) rows.push([44, 43])
   const drives = new Set()
   for (const num of rows.flat()) {
     const source = table['DD' + num]
@@ -80,6 +105,14 @@ if (full) {
         source = table[id],
         mark = source.value.split('(')[0]
       const pins = source.pins.map((key, i) => {
+        if (size) {
+          // The functional raster supplies B18 and /INT in place of DD51.8 and DD51.10.
+          if (num === 51 && i === 7) return ''
+          if (num === 84 && i === 4) return 'DIS'
+          if (num === 84 && i === 5) return 'CPU'
+          if (num === 43 && i === 8) return '4DD8'
+          if (videoLines.includes(key) && num >= 16 && num <= 19) return key
+        }
         if ((num === 1 && i === 7) || (num === 51 && i === 9)) return ''
         if (!key)
           return stockParts.find((s) => s.marking === mark).package.pins[i].direction === 'input' ? 'GND' : ''
@@ -98,9 +131,52 @@ if (full) {
     }
   }
   rom.imageOffset = 32768
-  add('ZGEN1', 'ZGEN', 1240, -940, { clk: 'CLK', reset: 'RESET' })
+  add('ZGEN1', 'ZGEN', 1240, -940, { clk: size ? 'MASTER' : 'CLK', reset: 'RESET' })
+  if (size) {
+    p.title = 'Pentagon ZP CE V3 · ' + size + ' КиБ'
+    // The test divider supplies CPU CLK, RAS and PCLK. DD8.4 strobes the border latch.
+    add('DD2', 'К555ИЕ5', 0, 2760, {
+      ...power,
+      cka: 'MASTER',
+      ckb: 'PCLK',
+      q0: 'PCLK',
+      q1: 'CLK',
+      r1: 'GND',
+      r2: 'GND',
+    })
+    add('DD8', 'К555ЛЕ1', 680, 2760, {
+      ...power,
+      a2: 'DD51_12',
+      b2: 'WR/',
+      y2: '4DD8',
+      a1: 'GND',
+      b1: 'GND',
+      a3: 'GND',
+      b3: 'GND',
+      a4: 'GND',
+      b4: 'GND',
+    })
+    const rgb = { pclk: 'PCLK', hs: 'HS', vs: 'VS', r: 'R', g: 'G', b: 'B', i: 'I' }
+    add('SCAN1', 'SCAN', 0, 3340, {
+      ...power,
+      ...rgb,
+      reset: 'RESET',
+      int: 'INT/',
+      sel: 'DIS',
+      border0: 'K9',
+      border1: 'K10',
+      border2: 'K11',
+      ...Object.fromEntries(videoLines.map((name, i) => ['v' + i, name])),
+      ...Object.fromEntries(Array.from({ length: 8 }, (_, i) => ['d' + i, 'Q' + i])),
+    })
+    add('RGB1', 'RGB', 680, 3340, rgb)
+    add('MATRIX1', 'MATRIX', -1000, 3340, {
+      ...bus('kd', 5),
+      ...Object.fromEntries(Array.from({ length: 8 }, (_, i) => ['ka' + i, 'A' + (8 + i)])),
+    })
+  }
   add('V1', 'V', 1240, -700, { p: 'VCC', n: 'GND' })
-  p.view = { x: 0, y: -560, zoom: 0.39 }
+  p.view = size ? { x: 0, y: 3000, zoom: 0.38 } : { x: 0, y: -560, zoom: 0.39 }
 } else {
   // A separate minimal, direct-address circuit for manual assembly.
   add('CPU1', 'Z84C0008PEG', -1040, 0, {
@@ -202,9 +278,16 @@ for (let i = 63; i >= 0; i--) {
 }
 select(63)
 bytes.push(0x3e, 0xa5, 0x76)
-const file = await binaryROM(new File([Uint8Array.from(bytes)], full ? 'pages-7ffd.bin' : 'pages-linear.bin'))
+const image = size ? readFileSync(process.argv[5]) : Uint8Array.from(bytes)
+if (size) {
+  if (image.length !== 0x4080 || image[4] !== 64) throw Error('Ожидается banks.bin из tests/z80/banks.asm')
+  image[4] = size / 16
+}
+const file = await binaryROM(
+  new File([image], size ? 'banks.bin' : full ? 'pages-7ffd.bin' : 'pages-linear.bin'),
+)
 file.license = 'GPL-3.0-or-later'
-file.source = 'Полдень · эксперименты · assemble.mjs'
+file.source = size ? 'Полдень-СИМ · tests/z80/banks.asm' : 'Полдень · эксперименты · assemble.mjs'
 p.resources.push(file)
 rom.firmware = file.id
 p.passport = {
@@ -219,4 +302,21 @@ p.passport = {
     ? 'Замените S512 на GND у DD28.1 и запустите заново. Для своего тестового ПЗУ выберите DD36, смещение 32768 байт.'
     : 'Для проверки ошибки подключите A18 RAM2 к GND. При несовпадении программа останавливается с прочитанным значением в A.',
 }
+if (size)
+  p.passport = {
+    description:
+      'Контур памяти V3, XP9 ' +
+      (size === 128 ? 'замкнута' : 'разомкнута') +
+      '. Развёртка и тактирование функциональные. Кассетный вход зафиксирован в 1.',
+    assembly:
+      'Выборка из общей SRAM через DD16…DD19. D3 регистра DD62 подаётся на DD17, D4 на Flash DD36. Клавиатура через DD44.',
+    startup:
+      'Включите питание и введите 8000 в отладчике. Программа переключает ПЗУ, проверяет начальную страницу и ' +
+      size / 16 +
+      ' банков.',
+    operation: 'Удерживайте Z для смены экрана. Нажмите X для проверки блокировки, затем выполните сброс.',
+    verification:
+      'A5 — успех, EE — ошибка. Далее счётчик кадров, клавиши, 5A от второй страницы ПЗУ и число банков. После X по 8005h ожидается ' +
+      (size === 128 ? '40h. Блокировка держится до сброса.' : '41h. Запись разрешена.'),
+  }
 writeFileSync(process.argv[3], serialize(p))

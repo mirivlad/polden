@@ -2,9 +2,7 @@ import { raster, rgbPins, type Picture } from './rgb'
 
 // Functional bitmap/attribute sequencer. The external bus supplies both
 // bytes, including any addressing errors, before the next eight dots shift out.
-const line = 448,
-  lines = 312,
-  field = line * lines
+const line = 448
 export const scanPins = [
   'pclk',
   'reset',
@@ -31,8 +29,10 @@ export function scanner(
   border: Wire[],
   read: (offset: number) => number,
   pixelHz: number,
+  lines: number,
   display?: { id: string; input: (role: string) => Wire },
 ) {
+  const field = line * lines
   const [hs, vs, r, g, b, i] = rgbPins.slice(1).map(pin)
   const irq = pin('int')
   const inputs = display && rgbPins.map(display.input)

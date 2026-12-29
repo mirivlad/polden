@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { stockParts, validatePart, offsets, binding, matches } from '../dist/parts.js'
+import { stockParts, validatePart, offsets, binding, matches, samePinout } from '../dist/parts.js'
 import { open, serialize, pinPositions, blank, check } from '../dist/project.js'
 import { networks, erc } from '../dist/circuit.js'
 import { labelBuses } from '../dist/editor.js'
@@ -141,5 +141,27 @@ test('SCR terminals, numeric model and v8 gate are mandatory', () => {
     const copy = structuredClone(scr.part)
     copy.behavior.parameters = params
     assert.throws(() => validatePart(copy))
+  }
+})
+
+test('Alliance SRAM ordering options share timing, but package pin numbers differ', () => {
+  for (const [family, options, rotated, controls] of [
+    ['AS6C62256-55', ['PCN', 'SCN', 'SIN'], ['STCN', 'STIN'], [7, 21, 27, 1, 6, 17]],
+    ['AS6C4008-55', ['PCN', 'SIN', 'ZIN'], ['TIN', 'STIN'], [8, 24, 30, 32, 5, 20]],
+  ]) {
+    const standard = part(family + 'PCN')
+    for (const suffix of [...options, ...rotated]) {
+      const candidate = part(family + suffix)
+      assert.equal(candidate.marking, family + suffix)
+      assert.equal(samePinout(standard, candidate), options.includes(suffix))
+      if (rotated.includes(suffix)) {
+        const { vcc, gnd, cs, oe, we, a0 } = candidate.behavior.ports
+        assert.deepEqual([vcc, gnd, cs, oe, we, a0], controls)
+      }
+      assert.equal(candidate.ratings.enableNs, 30)
+      assert(matches(candidate, family, 2.7, 55, NaN, 8))
+      assert(!matches(candidate, family, 5.6, 55, NaN, 8))
+      assert(!matches(candidate, family, 5, 54, NaN, 8))
+    }
   }
 })

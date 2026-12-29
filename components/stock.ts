@@ -116,7 +116,15 @@ function stock(
     purpose,
     source,
     license: 'GPL-3.0-or-later · описание Полдня',
-    revision: kind.endsWith('32x8') || Object.hasOwn(ttlOrders, kind) || marking === 'К555ИД7' ? '2' : '1',
+    revision:
+      marking === 'AS6C62256-55PCN'
+        ? '3'
+        : kind === 'sram512x8' ||
+            kind.endsWith('32x8') ||
+            Object.hasOwn(ttlOrders, kind) ||
+            marking === 'К555ИД7'
+          ? '2'
+          : '1',
     package: { name: pkg, pins },
     sections,
     ratings,
@@ -125,6 +133,11 @@ function stock(
 }
 
 const ram = 'a14 a12 a7 a6 a5 a4 a3 a2 a1 a0 d0 d1 d2 gnd d3 d4 d5 d6 d7 cs a10 oe a11 a9 a8 a13 we vcc'
+const ram512 =
+  'a18 a16 a14 a12 a7 a6 a5 a4 a3 a2 a1 a0 d0 d1 d2 gnd d3 d4 d5 d6 d7 cs a10 oe a11 a9 a8 a13 we a17 a15 vcc'
+const smallTsop = 'oe a11 a9 a8 a13 we vcc a14 a12 a7 a6 a5 a4 a3 a2 a1 a0 d0 d1 d2 gnd d3 d4 d5 d6 d7 cs a10'
+const largeTsop =
+  'a11 a9 a8 a13 we a17 a15 vcc a18 a16 a14 a12 a7 a6 a5 a4 a3 a2 a1 a0 d0 d1 d2 gnd d3 d4 d5 d6 d7 cs a10 oe'
 const decoder = 'a b c g2a g2b g1 y7 gnd y6 y5 y4 y3 y2 y1 y0 vcc'
 const nand = 'a1 b1 y1 a2 b2 y2 gnd y3 a3 b3 y4 a4 b4 vcc'
 const supply = { minV: 4.5, maxV: 5.5 }
@@ -241,6 +254,31 @@ function passport(marking: string) {
 }
 const cpuOrder =
   'a11 a12 a13 a14 a15 clk d4 d3 d5 d6 vcc d2 d7 d0 d1 int nmi halt mreq iorq rd wr busack wait busreq reset m1 rfsh gnd a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10'
+function allianceRam(family: 'AS6C4008' | 'AS6C62256', suffix: string, pkg: string, order: string) {
+  const large = family === 'AS6C4008'
+  const temperature = suffix.endsWith('IN') ? '−40…+85 °C' : '0…+70 °C'
+  return stock(
+    family + '-55' + suffix,
+    'Alliance Memory',
+    large ? 'ОЗУ · SRAM · 512К × 8' : 'ОЗУ · SRAM · 32К × 8',
+    large
+      ? 'https://www.alliancememory.com/wp-content/uploads/AS6C4008.pdf'
+      : 'https://www.alliancememory.com/wp-content/uploads/AS6C62256-23-March-2016-rev1.2.pdf',
+    large ? 'sram512x8' : 'sram32x8',
+    order,
+    {
+      minV: 2.7,
+      maxV: 5.5,
+      accessNs: 55,
+      selectNs: 55,
+      enableNs: 30,
+      conditions:
+        'Чтение · максимумы tAA, tACE, tOE · ' + temperature + ' · задержки внешней логики отдельно',
+    },
+    pkg,
+  )
+}
+
 export const stockParts = [
   stock(
     'AT27C256R-45PU',
@@ -274,23 +312,13 @@ export const stockParts = [
     },
     'PDIP-28',
   ),
-  stock(
-    'AS6C62256-55PCN',
-    'Alliance Memory',
-    'ОЗУ · SRAM · 32К × 8',
-    'https://www.alliancememory.com/wp-content/uploads/AS6C62256-23-March-2016-rev1.2.pdf',
-    'sram32x8',
-    ram,
-    {
-      minV: 2.7,
-      maxV: 5.5,
-      accessNs: 55,
-      selectNs: 55,
-      enableNs: 30,
-      conditions: 'Чтение · время доступа по адресу, коммерческое исполнение',
-    },
-    'PDIP-28',
-  ),
+  ...[
+    ['PCN', 'PDIP-28', ram],
+    ['SCN', 'SOP-28 · 330 mil', ram],
+    ['SIN', 'SOP-28 · 330 mil', ram],
+    ['STCN', 'sTSOP-28 · 8 × 13,4 мм', smallTsop],
+    ['STIN', 'sTSOP-28 · 8 × 13,4 мм', smallTsop],
+  ].map(([suffix, pkg, order]) => allianceRam('AS6C62256', suffix, pkg, order)),
   stock(
     'КР1533ЛА3',
     'Не указан',
@@ -536,23 +564,13 @@ export const stockParts = [
     nominal,
     'DIP-40',
   ),
-  stock(
-    'AS6C4008-55PCN',
-    'Alliance Memory',
-    'ОЗУ · SRAM · 512К × 8',
-    'https://www.alliancememory.com/wp-content/uploads/pdf/AS6C4008.pdf',
-    'sram512x8',
-    'a18 a16 a14 a12 a7 a6 a5 a4 a3 a2 a1 a0 d0 d1 d2 gnd d3 d4 d5 d6 d7 cs a10 oe a11 a9 a8 a13 we a17 a15 vcc',
-    {
-      minV: 2.7,
-      maxV: 5.5,
-      accessNs: 55,
-      selectNs: 55,
-      enableNs: 30,
-      conditions: 'Чтение · -55PCN · адрес / CE / OE, без расчёта задержек внешней логики',
-    },
-    'PDIP-32',
-  ),
+  ...[
+    ['PCN', 'PDIP-32', ram512],
+    ['SIN', 'SOP-32 · 450 mil', ram512],
+    ['ZIN', 'TSOP-II-32 · 400 mil', ram512],
+    ['TIN', 'TSOP-I-32 · 8 × 20 мм', largeTsop],
+    ['STIN', 'sTSOP-32 · 8 × 13,4 мм', largeTsop],
+  ].map(([suffix, pkg, order]) => allianceRam('AS6C4008', suffix, pkg, order)),
   stock(
     'MX29F004T',
     'Macronix',

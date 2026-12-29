@@ -263,6 +263,12 @@ export function check(data: unknown): Project {
       throw new Problem('version', 'Для разветвителя нужен формат v7')
     if (retro.includes(c.model)) {
       const a = c.params
+      if (c.model === 'SCAN') {
+        // Projects created with SIM 1.10 used a fixed 312-line raster.
+        a.frameLines ??= 312
+        if (![312, 320].includes(a.frameLines))
+          throw new Problem('parameter', 'Задайте 312 или 320 строк в кадре ' + c.id, c.id)
+      }
       if (
         Object.values(a).some((n) => !Number.isInteger(n) || n < 0) ||
         (c.model === 'Z80' && (a.frequency < 1 || a.frequency > 20000000)) ||

@@ -88,7 +88,7 @@ export function resolvePinBoard(p: Project, nets: Map<string, string>) {
   if (scans.length > 1) fail(scans[1], 'допускается один контроллер развёртки')
   if (scans.length || monitors.length || p.components.some((c) => isCounter(c.part?.behavior.kind))) {
     try {
-      const chain = clockChain(p, nets, clock, cpu, high, low)
+      const chain = clockChain(p, nets, clock, cpu, high, low, dynamic)
       result.clock = chain
       result.hz = hz = chain.hz
       report.push(

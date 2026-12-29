@@ -312,7 +312,7 @@ catalog.Z80 = {
 catalog.SCAN = {
   name: 'Развёртка 256 × 192 · атрибуты',
   pins: scanPins,
-  defaults: {},
+  defaults: { frameLines: 312 },
   unit: '',
   symbol: chip,
 }
@@ -410,6 +410,7 @@ Object.assign(params, {
   port: ['Порт (0–255)', ''],
   outputPort: ['Порт вывода', ''],
   resetCycles: ['Сброс, тактов', ''],
+  frameLines: ['Строк в кадре (312 или 320)', ''],
 })
 export function retroSize(model: string) {
   if (model === 'MATRIX') return [220, 170]
