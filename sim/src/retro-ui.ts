@@ -1,3 +1,4 @@
+import { contactFace } from './port-ui'
 import { catalog, retroSize, display } from './catalog'
 import { pinPositions, type Component, type Project } from './project'
 import { hex, type RetroFrame } from './z80'
@@ -17,7 +18,10 @@ export function retroPart(c: Component, p: Project, selected: boolean) {
   const a = c.params
   const id = c.id
   let face = ''
-  if (c.model === 'RGB') {
+  if (c.model === 'MATRIX' || c.model === 'KEMP') face = contactFace(id, c.model)
+  else if (c.model === 'AUDIO')
+    face = `<text class="name" x="16" y="-9" text-anchor="middle">${id}</text><text class="tone-value" x="16" y="16" text-anchor="middle">Измеритель тона</text>`
+  else if (c.model === 'RGB') {
     face = `<rect x="-128" y="-132" width="290" height="218" rx="6" fill="#0b2028"/>
       <foreignObject x="-124" y="-128" width="282" height="210"><canvas xmlns="http://www.w3.org/1999/xhtml" class="rgb-screen"></canvas></foreignObject>
       <text class="name" x="16" y="110" text-anchor="middle">${id} · RGBI</text>

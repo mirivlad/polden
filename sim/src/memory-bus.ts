@@ -1,9 +1,13 @@
+import { ym2149 } from '../../components/ym2149'
+import type { clockChain } from './clock-chain'
+import { catalog } from './catalog'
 import { binary, driveLine, flip, multiplex, mux153, nand8, registerBits, Z } from '../../components/ttl'
 import { decode138 } from './bus-logic'
 import { decode } from './resources'
 import type { Project, Component } from './project'
 
-export const banked = (c: Component) => c.model === 'TTL' || c.part?.behavior.kind.endsWith('512x8')
+export const banked = (c: Component) =>
+  ['TTL', 'MATRIX', 'KEMP', 'PSG', 'AUDIO'].includes(c.model) || c.part?.behavior.kind.endsWith('512x8')
 type Line = { v: number; key: string; driver: string }
 type Input = (key: string) => Line
 const bus = (n: Input, key: string, width: number) => Array.from({ length: width }, (_, i) => n(key + i))
@@ -20,7 +24,13 @@ const hex = (n: number, width = 4) => n.toString(16).padStart(width, '0').toUppe
 
 // Compile the combinational cone once. Address/control paths, shared data lines
 // and edge-triggered storage are evaluated separately for each CPU transaction.
-export function memoryBus(p: Project, nets: Map<string, string>, cpu: Component, supply: Component) {
+export function memoryBus(
+  p: Project,
+  nets: Map<string, string>,
+  cpu: Component,
+  supply: Component,
+  clock?: ReturnType<typeof clockChain>,
+) {
   const lines = new Map<string, Line>()
   const pin =
     (c: Component): Input =>
@@ -43,7 +53,8 @@ export function memoryBus(p: Project, nets: Map<string, string>, cpu: Component,
   const gates = new Map<Line, { ins: Line[]; run: () => void }>()
   const sources = new Set([plus, minus, ...addr, rd, wr, io, req, m1, clk, reset, n('rfsh')])
   const shared = new Set(data)
-  const buffers: { from: Line; to: Line; oe: Line; name: string }[] = []
+  const buffers: { from: Line; to: Line; oe: Line; name: string; invert: boolean; enable: number }[] = []
+  const keys = new Map<string, (pressed: boolean) => void>()
   const registers: {
     q: Line
     nq?: Line
@@ -134,12 +145,46 @@ export function memoryBus(p: Project, nets: Map<string, string>, cpu: Component,
         )
     } else if (kind === 'mux257') {
       for (let i = 0; i < 4; i++) gate('y' + i, ['oe', 's', 'a' + i, 'b' + i], multiplex, true)
-    } else if (kind === 'buffer244') {
+    } else if (c.model === 'MATRIX') {
+      const pressed = new Uint8Array(40)
+      for (let i = 0; i < 40; i++)
+        keys.set(c.id + '.' + i, (value) => {
+          pressed[i] = Number(value)
+        })
+      for (let i = 0; i < 5; i++) {
+        gate(
+          'kd' + i,
+          Array.from({ length: 8 }, (_, j) => 'ka' + j),
+          (...rows) => {
+            for (let j = 0; j < 8; j++) if (pressed[j * 5 + i] && rows[j] === 0) return 0
+            return 1
+          },
+          true,
+        )
+      }
+    } else if (c.model === 'KEMP') {
+      catalog.KEMP.pins.forEach((role, i) => {
+        const contact = at(role)
+        own(contact, name(role))
+        sources.add(contact)
+        contact.v = 1
+        keys.set(c.id + '.' + i, (value) => {
+          contact.v = Number(!value)
+        })
+      })
+    } else if (kind === 'buffer244' || kind === 'buffer240' || kind === 'buffer241') {
       for (let i = 0; i < 8; i++) {
         const from = at('a' + i),
           to = at('y' + i)
         shared.add(to)
-        buffers.push({ from, to, oe: at(i < 4 ? 'oe1' : 'oe2'), name: name('y' + i) })
+        buffers.push({
+          from,
+          to,
+          invert: kind === 'buffer240',
+          enable: Number(kind === 'buffer241' && i >= 4),
+          oe: at(i < 4 ? 'oe1' : 'oe2'),
+          name: name('y' + i),
+        })
       }
     } else if (kind && registerBits(kind)) {
       for (let i = 0; i < registerBits(kind); i++) {
@@ -201,6 +246,62 @@ export function memoryBus(p: Project, nets: Map<string, string>, cpu: Component,
     visit(b.oe)
     visit(b.from)
   }
+  const generator = p.components.find((c) => c.model === 'ZGEN')
+  const sound = p.components
+    .filter((c) => c.model === 'PSG')
+    .map((c) => {
+      const at = pin(c)
+      const control = ['bdir', 'bc2', 'bc1', 'a8', 'a9'].map(at)
+      for (const l of control) {
+        visit(l)
+        if (!sources.has(l)) throw Error(c.id + ' · плавает ' + l.key)
+      }
+      if (!generator || at('reset') !== reset) throw Error(c.id + ' · подключите /RESET к генератору')
+      let inputHz = generator.params.frequency
+      if (at('clk') !== pin(generator)('clk')) {
+        const signal = clock?.channels.find((ch) => ch.wire === nets.get(c.id + '.clk'))
+        if (!signal) throw Error(c.id + ' · подключите CLOCK к генератору или делителю')
+        const a = signal.values
+        const edges = Array.from(a.keys()).filter((i) => a[i] !== a[(i + a.length - 1) % a.length])
+        const half = a.length / edges.length
+        if (!edges.length || edges.some((v, i) => v !== edges[0] + i * half))
+          throw Error(c.id + ' · нужен равномерный CLOCK')
+        inputHz /= half
+      }
+      const sel = at('sel')
+      if (sel !== plus && sel !== minus) throw Error(c.id + ' · соедините SEL с VCC или GND')
+      const master = inputHz / (sel === plus ? 1 : 2)
+      if (inputHz < 1e6 || master > 2e6)
+        throw Error(c.id + ' · проверьте CLOCK (1–4 МГц, до 2 МГц при SEL=1)')
+      const model = ym2149(master)
+      const time = (cycle: number) => Math.floor((cycle * master) / (clock?.hz ?? generator.params.frequency))
+      const pins = bus(at, 'd', 8)
+      const names = pins.map((_, i) => c.id + '.DA' + i)
+      const channels = ['outa', 'outb', 'outc'].map(at)
+      channels.forEach((l, i) => own(l, c.id + '.OUT' + i))
+      return {
+        id: c.id,
+        channels,
+        run(cycle: number) {
+          const [dir, bc2, bc1, a8, a9] = control
+          if (control.some((l) => l.v === Z)) throw Error(c.id + ' · неопределённое управление')
+          const mode = (dir.v << 2) | (bc2.v << 1) | bc1.v
+          if (mode === 0 || mode === 2 || mode === 5) return ''
+          const value = model.access(mode, mode === 3 ? 0 : read(pins), a8.v === 1 && a9.v === 0, time(cycle))
+          if (value !== undefined) driveByte(pins, value, names)
+          return mode === 3 && value === undefined ? '' : c.id
+        },
+        state: (cycle: number) => ({ id: c.id, ...model.snapshot(time(cycle)) }),
+      }
+    })
+  const meters = p.components
+    .filter((c) => c.model === 'AUDIO')
+    .map((c) => {
+      const source = pin(c)('signal')
+      const chip = sound.find((s) => s.channels.includes(source))
+      if (!chip) throw Error(c.id + ' · подключите SIGNAL к OUT A, B или C')
+      return { id: c.id, chip: chip.id, channel: chip.channels.indexOf(source) }
+    })
   function settle() {
     for (const r of registers) {
       if (!r.oe) r.q.v = r.value
@@ -252,7 +353,8 @@ export function memoryBus(p: Project, nets: Map<string, string>, cpu: Component,
     }
   }
   function driveBuffers() {
-    for (const b of buffers) if (b.oe.v === 0) drive(b.to, b.from.v, b.name)
+    for (const b of buffers)
+      if (b.oe.v === b.enable) drive(b.to, b.from.v === Z ? Z : b.from.v ^ Number(b.invert), b.name)
   }
   function output() {
     for (const r of registers) if (r.oe?.v === 0) drive(r.q, r.value, r.name)
@@ -272,7 +374,7 @@ export function memoryBus(p: Project, nets: Map<string, string>, cpu: Component,
     viaWrite: c.d.some((l) => writer.has(l)),
   }))
   let last = ''
-  function cycle(a: number, byte?: number, port = false, fetch = false) {
+  function cycle(a: number, byte?: number, port = false, fetch = false, tick = 0) {
     const writing = byte !== undefined
     setAddress(a)
     io.v = Number(!port)
@@ -312,7 +414,9 @@ export function memoryBus(p: Project, nets: Map<string, string>, cpu: Component,
       }
     }
     driveBuffers()
-    let target = capture()
+    let peripheral = ''
+    if (port) for (const chip of sound) peripheral = chip.run(tick) || peripheral
+    let target = capture() || peripheral
     if (pending) {
       output()
       pending.bytes[pendingOffset] = read(pending.d)
@@ -324,7 +428,11 @@ export function memoryBus(p: Project, nets: Map<string, string>, cpu: Component,
     if (!pending) output()
     const floating = !writing && data.some((l) => l.v === Z)
     const value = writing ? byte : read(data, true)
-    const id = port ? target : (selected?.id ?? '')
+    const id = port
+      ? writing
+        ? target
+        : (data.find((l) => l.driver)?.driver.split('.')[0] ?? '')
+      : (selected?.id ?? '')
     if (port && target) last = hex(a) + 'h ← ' + hex(value, 2) + 'h · ' + target
     rd.v = wr.v = io.v = req.v = m1.v = clk.v = 1
     settle()
@@ -382,5 +490,15 @@ export function memoryBus(p: Project, nets: Map<string, string>, cpu: Component,
     settle()
     return { block, map }
   }
-  return { cycle, inspect }
+  return {
+    cycle,
+    inspect,
+    key(id: string, pressed: boolean) {
+      const change = keys.get(id)
+      if (!change) return false
+      change(pressed)
+      return true
+    },
+    audio: (tick: number) => ({ chips: sound.map((chip) => chip.state(tick)), meters }),
+  }
 }

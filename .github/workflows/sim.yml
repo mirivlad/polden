@@ -69,6 +69,7 @@ jobs:
           node tests/parts.mjs
           node tests/ttl.mjs
           node tests/rgb.mjs
+          node tests/ports.mjs
           node tests/semiconductors.mjs
           sudo apt-get update -qq
           sudo apt-get install -y gcc-avr avr-libc libsimavr-dev z80asm libz80ex-dev clang lld
@@ -81,6 +82,8 @@ jobs:
           gcc tests/z80/reference.c -lz80ex -o /tmp/z80-reference
           Z80_WASM=/tmp/z80.wasm Z80_REFERENCE=/tmp/z80-reference node --test tests/z80.test.mjs
           z80asm -o /tmp/monitor.bin tests/z80/monitor.asm
+          z80asm -o /tmp/ports.bin tests/z80/ports.asm
+          Z80_PORTS=/tmp/ports.bin node --test tests/ports.test.mjs
           Z80_MONITOR=/tmp/monitor.bin node tests/z80.mjs
           Z80_MONITOR=/tmp/monitor.bin node tests/pin-board.mjs
           node tests/pages.mjs

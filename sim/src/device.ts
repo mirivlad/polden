@@ -1,3 +1,4 @@
+import { portControls } from './port-ui'
 import { analyzer, analyzing } from './logic-analyzer'
 import { paintRetro, debugRetro, keyboardControls } from './retro-ui'
 import type { RetroFrame } from './z80'
@@ -142,6 +143,7 @@ export function power(
   const scope = z80
     ? analyzer(() => worker?.postMessage({ inspect: true, address: probeAddress(), analyze: true }))
     : undefined
+  let ports: ReturnType<typeof portControls> | undefined
   let paused = false,
     busy = false,
     timer = 0,
@@ -158,6 +160,7 @@ export function power(
   el('log-title').textContent = z80 ? 'Z80 · HEX' : cpu ? 'ATmega328P' : 'Журнал действий'
   el('leave').textContent = '⏻ Выключить'
   const update = () => {
+    ports?.pause(paused)
     play.textContent = paused ? '▶ Продолжить' : 'Ⅱ Пауза'
     play.disabled = failed
     step.disabled = failed || !paused || busy
@@ -202,6 +205,7 @@ export function power(
         analyze: analyzing(),
         address: z80 ? probeAddress() : undefined,
         input,
+        contacts: ports?.input(),
         step: single,
         tick: oneTick,
         breakpoint: stopAddress(),
@@ -269,6 +273,8 @@ export function power(
     if (z80) {
       field('z-break').oninput = () => field('z-break').reportValidity()
       keyboardControls(project, enqueue)
+      controller = new AbortController()
+      ports = portControls(project, controller.signal)
       for (const id of ['z-warning', 'z-trace', 'z-reg', 'z-memory']) el(id).textContent = ''
     } else controls(project, enqueue)
     if (
@@ -322,6 +328,7 @@ export function power(
       plot(undefined, frame)
       if ('terminals' in frame) {
         debugRetro(frame, inspect)
+        ports?.paint(frame.audio)
         done(frame.cycles / frame.hz)
         return
       }

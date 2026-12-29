@@ -15,6 +15,7 @@ onmessage = async ({ data }) => {
       postMessage({ frame: board.state(data.address, data.analyze), inspect: true })
       return
     } else {
+      for (const contact of data.contacts ?? []) board.key(contact.id, contact.value)
       if (data.input) board.key(data.input.id, data.input.value)
       stopped = board.advance(
         data.tick ? 1 : data.step ? 300000 : Math.max(1, Math.floor(board.hz / 100)),

@@ -729,7 +729,19 @@ function render() {
         'Подключите генератор к счётчику, а один из выходов к CLK процессора. Входы управления задайте через VCC, GND или логический вход.',
       )
   }
-  if (c?.model === 'RGB') {
+  if (c?.model === 'MATRIX')
+    el('properties').append(
+      'Входы KA0…KA7 выбирают строки нулём. Пять выходов KD0…KD4 с подтяжкой подайте на буфер с третьим состоянием.',
+    )
+  else if (c?.model === 'KEMP')
+    el('properties').append('Нажатие даёт ноль на контакте. Подайте сигналы на инвертирующий буфер К555АП3.')
+  else if (c?.model === 'PSG')
+    el('properties').append(
+      'Подключите CLOCK, /RESET, SEL, A8, A9, BDIR, BC2, BC1 и шину DA. Поддерживаются три тона с фиксированной громкостью. Прибор для выхода OUT находится в лаборатории.',
+    )
+  else if (c?.model === 'AUDIO')
+    el('properties').append('Соедините SIGNAL с OUT A, B или C микросхемы YM2149F.')
+  else if (c?.model === 'RGB') {
     el('properties').append(
       'Подайте пиксельный такт PCLK, строчную HS и кадровую VS синхронизацию, цвет R, G, B и яркость I. Низкий уровень HS или VS гасит луч. Источники — генератор, делители, постоянные уровни.',
     )
@@ -1474,7 +1486,7 @@ try {
   if (count) el('drafts').textContent += ' (' + count + ')'
 } catch {}
 for (const [model, part] of Object.entries(catalog)) {
-  if (part.requiresPart || ['ZIO', 'ZGEN', 'RGB'].includes(model)) continue
+  if (part.requiresPart || ['ZIO', 'ZGEN', 'RGB', 'AUDIO'].includes(model)) continue
   const b = document.createElement('button')
   b.dataset.model = model
   b.innerHTML = `<svg viewBox="-45 -25 90 55"><path stroke="currentColor" stroke-width="4" fill="none" d="${part.symbol}"/></svg>${part.name}`

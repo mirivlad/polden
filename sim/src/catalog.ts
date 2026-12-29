@@ -283,7 +283,7 @@ Object.assign(params, {
 })
 
 // A, D and CTRL are grouped connectors. Individual selects and INT remain explicit.
-export const pinBoard = ['ZCPU', 'DEC138', 'ZGEN', 'ZIO', 'RGB', 'TTL']
+export const pinBoard = ['ZCPU', 'DEC138', 'ZGEN', 'ZIO', 'RGB', 'MATRIX', 'KEMP', 'AUDIO', 'PSG', 'TTL']
 export const retro = [...pinBoard, 'Z80', 'DEC', 'ROM', 'RAM', 'KEY', 'TTY', 'TAP']
 export const poweredModel = (c: Component) =>
   (retro.includes(c.model) && !standaloneGate(c)) || ['AVR', 'LCD', 'HEAT'].includes(c.model)
@@ -296,6 +296,21 @@ catalog.Z80 = {
   unit: 'Гц',
   symbol: chip + 'M-9 -10H9L-9 10H9',
 }
+catalog.MATRIX = {
+  name: 'Матричная клавиатура 8 × 5',
+  pins: [...Array.from({ length: 8 }, (_, i) => 'ka' + i), ...Array.from({ length: 5 }, (_, i) => 'kd' + i)],
+  defaults: {},
+  unit: '',
+  symbol: chip,
+}
+catalog.KEMP = {
+  name: 'Джойстик Kempston',
+  pins: ['right', 'left', 'down', 'up', 'fire', 'fire3', 'aux', 'fire2'],
+  defaults: {},
+  unit: '',
+  symbol: chip,
+}
+catalog.AUDIO = { name: 'Измеритель тона', pins: ['signal'], defaults: {}, unit: '', symbol: chip }
 catalog.RGB = {
   name: 'Монитор RGBI',
   pins: rgbPins,
@@ -377,6 +392,9 @@ Object.assign(params, {
   resetCycles: ['Сброс, тактов', ''],
 })
 export function retroSize(model: string) {
+  if (model === 'MATRIX') return [220, 170]
+  if (model === 'KEMP') return [180, 100]
+  if (model === 'AUDIO') return [150, 64]
   if (model === 'RGB') return [200, 160]
   if (model === 'ZIO') return [220, 220]
   if (model === 'TAP') return [100, 262]
@@ -387,6 +405,7 @@ for (const [key, name] of Object.entries({
   TTL: 'Логика шины',
   REF: 'Справочная деталь',
   ZCPU: 'Процессор Z80',
+  PSG: 'Звуковой генератор',
   DEC138: 'Дешифратор 3 → 8',
   NAND4: '4 × И-НЕ',
   PNP: 'Транзистор PNP',

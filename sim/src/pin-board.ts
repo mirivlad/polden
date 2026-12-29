@@ -134,7 +134,7 @@ export function resolvePinBoard(p: Project, nets: Map<string, string>) {
     }
     if (!issues.some((i) => i.code === 'error')) {
       try {
-        const mapped = memoryBus(p, nets, cpu, supply)
+        const mapped = memoryBus(p, nets, cpu, supply, result.clock)
         const first = mapped.cycle(0, undefined, false, true)
         if (!first.id || first.ram || first.floating) fail(cpu, 'по адресу сброса 0000h нет ПЗУ или D = Z')
         mapped.inspect(0)

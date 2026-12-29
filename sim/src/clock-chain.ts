@@ -48,6 +48,7 @@ export function clockChain(
     const set = (key: string, value: number) => levels.set(pins.get(key)!, value)
     return [{ c, kind, input, set, q: 0, prev: -1 }]
   })
+  const audioClocks = new Set(p.components.filter((c) => c.model === 'PSG').map((c) => c.id + '.clk'))
   const monitor = p.components.find((c) => c.model === 'RGB')
   if (target !== source && !outputs.has(target)) throw Error('Подключите CLK процессора к выходу делителя')
   for (const c of p.components) {
@@ -57,10 +58,15 @@ export function clockChain(
     levels.set(wire, c.params.level)
   }
   for (const [key, wire] of nets) {
-    if (!outputs.has(wire) || key === cpu.id + '.clk' || (monitor && key.startsWith(monitor.id + '.')))
+    if (
+      !outputs.has(wire) ||
+      audioClocks.has(key) ||
+      key === cpu.id + '.clk' ||
+      (monitor && key.startsWith(monitor.id + '.'))
+    )
       continue
     if (!devices.some((d) => key.startsWith(d.c.id + '.')))
-      throw Error(outputs.get(wire) + ' → ' + key + ' · выход делителя поддерживается в цепях CLK и RGB')
+      throw Error(outputs.get(wire) + ' → ' + key + ' · выход делителя поддерживается в цепях CLK, PSG и RGB')
   }
   for (const d of devices)
     for (const pin of d.c.part!.package.pins)
@@ -119,6 +125,7 @@ export function clockChain(
         const id = outputs.get(wire) ?? generator.id + '.CLK'
         return {
           id,
+          wire,
           name: labels.has(wire) ? labels.get(wire) + ' · ' + id : id,
           values: samples[i].slice(start * 2, t * 2),
         }

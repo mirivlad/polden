@@ -51,7 +51,7 @@ function stock(
           ].includes(key)
         : (kind === 'decoder138' && (key.startsWith('y') || key.startsWith('g2'))) ||
           (kind === 'mux153' && key.startsWith('g')) ||
-          /^(pre|clr|nq|oe[12]|load|co$|bo$)/.test(key)
+          (!(kind === 'buffer241' && key === 'oe2') && /^(pre|clr|nq|oe[12]|load|co$|bo$)/.test(key))
     return {
       number: i + 1,
       label: key.startsWith('nc') ? 'NC' : (aliases[key] ?? (activeLow ? '/' : '') + label),
@@ -59,17 +59,19 @@ function stock(
     }
   })
   const half = keys.length / 2,
-    width = kind === 'z80cpu' ? 160 : 120
+    width = keys.length === 40 ? 160 : 120
   const caption =
     kind === 'z80cpu'
       ? 'Z80'
-      : kind === 'decoder138'
-        ? '3 → 8'
-        : kind.endsWith('512x8')
-          ? '512K × 8'
-          : Object.hasOwn(ttlOrders, kind)
-            ? ''
-            : '32K × 8'
+      : kind === 'ym2149'
+        ? 'SSG'
+        : kind === 'decoder138'
+          ? '3 → 8'
+          : kind.endsWith('512x8')
+            ? '512K × 8'
+            : Object.hasOwn(ttlOrders, kind)
+              ? ''
+              : '32K × 8'
   const sections: Section[] = gate
     ? [1, 2, 3, 4].map((i) => ({
         name: String(i),
@@ -143,6 +145,8 @@ const purpose: Record<TTL, string> = {
   nand8: '8И-НЕ',
   mux153: 'Мультиплексор 2 × 4:1',
   mux257: 'Мультиплексор 4 × 2:1, выход Z',
+  buffer240: 'Инвертирующий шинный буфер 2 × 4, выход Z',
+  buffer241: 'Шинный буфер 2 × 4, разрешение /OE1 и OE2',
   buffer244: 'Шинный буфер 2 × 4, выход Z',
   dff74: 'Два D-триггера с установкой и сбросом',
   reg175: 'Регистр 4 D с инверсными выходами',
@@ -162,6 +166,8 @@ const ls: [TTL, string, number, number, string, number?][] = [
   ['nand8', '30', 15, 20, 'вход → Y'],
   ['mux153', '153', 29, 38, 'выбор → Y'],
   ['mux257', '257B', 21, 24, 'выбор → Y'],
+  ['buffer240', '240', 14, 18, 'A → Y'],
+  ['buffer241', '241', 18, 18, 'A → Y'],
   ['buffer244', '244', 18, 18, 'A → Y'],
   ['dff74', '74A', 25, 40, 'CLK → Q', 25],
   ['reg174', '174', 30, 30, 'CLK → Q', 30],
@@ -186,6 +192,8 @@ const domestic: [TTL, string, string, string, number?, number?][] = [
   ['nand8', 'К555ЛА2', '201.14-1', 'вход → Y', 20, 35],
   ['and3x3', 'К555ЛИ3', '201.14-1', 'вход → Y', 15, 20],
   ['reg175', 'К555ТМ8', '238.16-1', 'CLK → Q', 30, 30],
+  ['buffer240', 'К555АП3', '2140.20-1', 'D → Y', 14, 18],
+  ['buffer240', 'КР1533АП3', '2140.20-8', 'D → Y, 5 В, 50 пФ, 0,5 кОм', 9, 9],
   ['buffer244', 'К555АП5', '2140.20-1', 'вход → Y', 18, 18],
   ['mux153', 'К555КП2', '238.16-2', 'выбор → Y', 29, 38],
   ['mux257', 'К555КП11', '238.16-2', 'выбор → Y', 21, 21],
@@ -210,6 +218,8 @@ const domestic: [TTL, string, string, string, number?, number?][] = [
   ['count161', 'КР1533ИЕ10', '238.16-1', 'CLK → Q', 15, 17],
 ]
 function passport(marking: string) {
+  if (marking === 'К555АП3')
+    return 'https://static.insales-cdn.com/files/1/2681/27396729/original/%D0%9A555%D0%90%D0%9F3.pdf'
   if (/^К555(ЛИ3|ТМ8|АП5|КП2|КП11А?)$/.test(marking))
     return 'https://gatchina.pw/datasheets/микросхемы/555/' + marking.slice(1).replace(/А$/, '') + '.pdf'
   const latin = marking
@@ -431,9 +441,57 @@ export const stockParts = [
       pkg,
     ),
   ),
+  stock(
+    'YM2149F',
+    'Yamaha',
+    'Программируемый генератор звука, 3 канала',
+    'https://www.ym2149.com/ym2149.pdf · Yamaha YM2149, с. 2–10. Исполнение F по перечню Pentagon 1024 ZP CE V3, DD110 и DD111',
+    'ym2149',
+    'gnd nc2 outb outa nc5 iob7 iob6 iob5 iob4 iob3 iob2 iob1 iob0 ioa7 ioa6 ioa5 ioa4 ioa3 ioa2 ioa1 ioa0 clk reset a9 a8 sel bdir bc2 bc1 d7 d6 d5 d4 d3 d2 d1 d0 outc test vcc',
+    {
+      minV: 4.75,
+      maxV: 5.25,
+      maxHz: 4000000,
+      conditions: 'CLOCK 1–4 МГц, до 2 МГц при SEL=1. Три прямоугольных тона с фиксированной громкостью.',
+    },
+    'DIP-40',
+    {
+      reset: '/RESET',
+      a9: '/A9',
+      sel: '/SEL',
+      clk: 'CLOCK',
+      outa: 'OUT A',
+      outb: 'OUT B',
+      outc: 'OUT C',
+      test: 'TEST1',
+      ...Object.fromEntries(Array.from({ length: 8 }, (_, i) => ['d' + i, 'DA' + i])),
+    },
+  ),
+
+  ...(['buffer240', 'buffer241', 'buffer244'] as const).map((kind) => {
+    const delay = kind === 'buffer240' ? 7 : 9
+    return stock(
+      'SN74S' + kind.slice(-3) + 'N',
+      'Texas Instruments',
+      purpose[kind],
+      'https://www.ti.com/lit/ds/symlink/sn74ls240.pdf · SNx4S24x, §6.8',
+      kind,
+      ttlOrders[kind],
+      {
+        minV: 4.75,
+        maxV: 5.25,
+        riseNs: delay,
+        fallNs: delay,
+        conditions: '5 В, 25 °C, 90 Ом, 50 пФ · A → Y · tPLH и tPHL, максимумы',
+      },
+      'PDIP-20',
+    )
+  }),
   ...ls.map(([kind, code, riseNs, fallNs, path, mhz]) => {
     const order = ttlOrders[kind]
-    const load = ['mux257', 'buffer244', 'reg374'].includes(kind) ? '667 Ом, 45 пФ' : '2 кОм, 15 пФ'
+    const load = ['mux257', 'buffer240', 'buffer241', 'buffer244', 'reg374'].includes(kind)
+      ? '667 Ом, 45 пФ'
+      : '2 кОм, 15 пФ'
     return stock(
       'SN74LS' + code + 'N',
       'Texas Instruments',

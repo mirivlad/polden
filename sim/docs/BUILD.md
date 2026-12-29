@@ -108,6 +108,9 @@ SIM_URL=http://127.0.0.1:18744 Z80_MONITOR=/tmp/monitor.bin node tests/pin-board
 SIM_URL=http://127.0.0.1:18744 node tests/parts.mjs
 SIM_URL=http://127.0.0.1:18744 node tests/ttl.mjs
 SIM_URL=http://127.0.0.1:18744 node tests/rgb.mjs
+z80asm -o /tmp/ports.bin tests/z80/ports.asm
+Z80_PORTS=/tmp/ports.bin node --test tests/ports.test.mjs
+SIM_URL=http://127.0.0.1:18744 node tests/ports.mjs
 SIM_URL=http://127.0.0.1:18744 node tests/semiconductors.mjs
 ```
 

@@ -83,6 +83,8 @@ export const ttlOrders = {
   nor2x4: 'y1 a1 b1 y2 a2 b2 gnd a3 b3 y3 a4 b4 y4 vcc',
   inv6: 'a1 y1 a2 y2 a3 y3 gnd y4 a4 y5 a5 y6 a6 vcc',
   mux257: 's a0 b0 y0 a1 b1 y1 gnd y2 b2 a2 y3 b3 a3 oe vcc',
+  buffer240: 'oe1 a0 y4 a1 y5 a2 y6 a3 y7 gnd a7 y3 a6 y2 a5 y1 a4 y0 oe2 vcc',
+  buffer241: 'oe1 a0 y4 a1 y5 a2 y6 a3 y7 gnd a7 y3 a6 y2 a5 y1 a4 y0 oe2 vcc',
   buffer244: 'oe1 a0 y4 a1 y5 a2 y6 a3 y7 gnd a7 y3 a6 y2 a5 y1 a4 y0 oe2 vcc',
   dff74: 'clr0 d0 clk0 pre0 q0 nq0 gnd nq1 q1 pre1 clk1 d1 clr1 vcc',
   reg174: 'clr q0 d0 d1 q1 d2 q2 gnd clk q3 d3 q4 d4 d5 q5 vcc',
@@ -97,6 +99,27 @@ export const roles = {
   flash512x8: [...bus('a', 19), ...bus('d', 8), 'cs', 'oe', 'we', 'vcc', 'gnd'],
   sram512x8: [...bus('a', 19), ...bus('d', 8), 'cs', 'oe', 'we', 'vcc', 'gnd'],
   reference: [],
+  ym2149: [
+    'gnd',
+    'nc2',
+    'outb',
+    'outa',
+    'nc5',
+    ...bus('iob', 8),
+    ...bus('ioa', 8),
+    'clk',
+    'reset',
+    'a9',
+    'a8',
+    'sel',
+    'bdir',
+    'bc2',
+    'bc1',
+    ...bus('d', 8),
+    'outc',
+    'test',
+    'vcc',
+  ],
   z80cpu: [
     ...bus('a', 16),
     ...bus('d', 8),
@@ -224,6 +247,11 @@ export function pinDirection(kind: Behavior, role: string): Contact['direction']
   if (role === 'gnd') return 'ground'
   if (role === 'vcc' || role === 'vpp') return 'power'
   if (kind === 'nand2x4' || kind === 'decoder138') return role.startsWith('y') ? 'output' : 'input'
+  if (kind === 'ym2149') {
+    if (role.startsWith('nc') || role === 'test') return 'nc'
+    if (role.startsWith('out')) return 'output'
+    return /^(io|d)/.test(role) ? 'io' : 'input'
+  }
   if (kind === 'z80cpu') {
     if (role.startsWith('d')) return 'io'
     if (['clk', 'int', 'nmi', 'wait', 'busreq', 'reset'].includes(role)) return 'input'
@@ -233,7 +261,7 @@ export function pinDirection(kind: Behavior, role: string): Contact['direction']
     if (role.startsWith('nc')) return 'nc'
     if (['co', 'bo', 'rco'].includes(role)) return 'output'
     if (!/^(y|n?q)/.test(role)) return 'input'
-    return ['reg374', 'buffer244', 'mux257'].includes(kind) ? 'tristate' : 'output'
+    return ['reg374', 'buffer240', 'buffer241', 'buffer244', 'mux257'].includes(kind) ? 'tristate' : 'output'
   }
   if (kind.endsWith('512x8'))
     return role.startsWith('d') ? (kind === 'flash512x8' ? 'tristate' : 'io') : 'input'

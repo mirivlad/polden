@@ -90,7 +90,7 @@ function backplane(p: Project) {
   const owners: (Component | undefined)[] = board?.owners ?? new Array(65536)
   const map: string[] = []
   const images = new Map<Component, Uint8Array>()
-  const dynamic = board?.dynamic ? memoryBus(p, nets, cpu, supply) : undefined
+  const dynamic = board?.dynamic ? memoryBus(p, nets, cpu, supply, board?.clock) : undefined
   if (!dynamic)
     for (const c of [...parts('ROM'), ...parts('RAM')]) {
       let capacity = 32768
@@ -241,7 +241,7 @@ export function computer(p: Project, wasm: WebAssembly.Module) {
     } else if (pins & IORQ) {
       const port = address & 255
       kind = write ? 'OUT' : 'IN'
-      const response = dynamic?.cycle(address, write ? data : undefined, true)
+      const response = dynamic?.cycle(address, write ? data : undefined, true, false, cycles - resetCycles)
       if (response && !write && !response.floating) {
         driver = response.id
         data = response.byte
@@ -253,6 +253,7 @@ export function computer(p: Project, wasm: WebAssembly.Module) {
       } else {
         const key = keyboards.find((k) => k.port === port || k.port + 1 === port)
         if (key) {
+          if (driver !== 'Z') throw Error('Конфликт чтения ' + driver + ' и ' + key.id)
           driver = key.id
           data = port === key.port ? (key.keys.shift() ?? 0) : Number(key.keys.length > 0)
         }
@@ -277,6 +278,7 @@ export function computer(p: Project, wasm: WebAssembly.Module) {
   return {
     hz,
     key(id: string, value: number) {
+      if (dynamic?.key(id, !!value)) return
       const k = keyboards.find((k) => k.id === id)
       if (!k || k.keys.length >= 128) throw Error('Переполнение клавиатуры ' + id)
       k.keys.push(value)
@@ -293,6 +295,7 @@ export function computer(p: Project, wasm: WebAssembly.Module) {
       const probe = dynamic?.inspect(address)
       const regs = new Uint16Array(core.memory.buffer, core.registers(), 13)
       return {
+        audio: dynamic?.audio(cycles - resetCycles),
         picture:
           clock?.picture && (cycles - resetCycles) * clock.divide >= clock.channels[0].values.length
             ? clock.picture

@@ -847,3 +847,11 @@ body:not(.powered) #on-air { display:none }
 #rgb-panel {display:grid;gap:6px;margin-bottom:14px}
 #rgb-panel .rgb-screen {height:auto;aspect-ratio:4/3}
 #rgb-panel output {font:12px/1.5 monospace}
+.contact-grid {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;margin:6px 0 12px}
+.contact-grid.KEMP {grid-template-columns:repeat(4,minmax(0,1fr))}
+#inputs .contact-grid button {padding:2px 0;font:13px monospace;min-width:0;margin:0;height:28px;touch-action:none}
+#sheet [data-contact] rect {fill:#f6fafc;stroke:#6f8998}
+.powered #sheet [data-contact] {cursor:pointer;touch-action:none}
+#sheet [data-contact][aria-pressed=true] rect {fill:#83dfca}
+#inputs .tone-meter {margin:8px 0;display:grid;gap:4px}
+#inputs .tone-meter output {font:12px/1.5 monospace}

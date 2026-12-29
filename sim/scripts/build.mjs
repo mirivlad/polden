@@ -22,6 +22,8 @@ const define = {
       .update(hash('src/bus-logic.ts'))
       .update(hash('src/memory-bus.ts'))
       .update(hash('../components/ttl.ts'))
+      .update(hash('../components/ym2149.ts'))
+      .update(hash('src/contacts.ts'))
       .update(
         ['catalog', 'avr', 'thermal', 'lcd', 'power-block', 'mixed', 'circuit', 'resources', 'spice', 'controls']
           .map((key) => hash('src/' + key + '.ts'))
