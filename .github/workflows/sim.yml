@@ -3,9 +3,9 @@ on:
   push:
     branches: [main, "codex/sim-*"]
     tags: ['sim-v*']
-    paths: ['components/**', 'sim/**', '.github/workflows/sim.yml']
+    paths: ['components/**', 'sim/**', 'deploy/build-ci.sh', '.github/workflows/sim.yml']
   pull_request:
-    paths: ['components/**', 'sim/**', '.github/workflows/sim.yml']
+    paths: ['components/**', 'sim/**', 'deploy/build-ci.sh', '.github/workflows/sim.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -39,10 +39,10 @@ jobs:
           npm test
           version=$(node -p "require('./package.json').version")
           for attempt in 1 2 3; do
-            docker build --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            bash ../deploy/build-ci.sh Dockerfile --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
               --label "org.opencontainers.image.revision=$GITHUB_SHA" \
               --label "org.opencontainers.image.version=$version" \
-              -t sim:test . && break
+              -t sim:test && break
             if [ "$attempt" = 3 ]; then exit 1; fi
             sleep 15
           done
