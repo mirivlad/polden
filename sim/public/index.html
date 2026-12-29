@@ -49,6 +49,7 @@
           <button data-example="z80.psim">Полдень-80 · монитор Z80</button>
           <button data-example="z80-memory.psim">Полдень-80 · EEPROM и SRAM</button>
           <button data-example="z80-chips.psim">Полдень-80 · Z84C0008 и 74HCT138</button>
+          <button data-example="z80-clock.psim">Z80 · Делитель частоты и анализатор</button>
           <button data-example="z80-pages.psim">Z80 · 64 банка на двух AS6C4008</button>
           <button data-example="thermostat.psim">Терморегулятор · AVR и нагреватель</button>
           <button data-example="avr-lcd.psim">AVR · LCD 1602 и кнопка</button>
@@ -144,6 +145,7 @@
         <h2 id="log-title">Журнал действий</h2>
         <section id="z-debug" hidden>
           <label>Останов по PC · HEX<input id="z-break" placeholder="Например, 0038" maxlength="4" pattern="[0-9a-fA-F]{1,4}"></label>
+          <button id="z-analyze" aria-expanded="false" aria-controls="logic-analyzer">Логический анализатор</button>
           <pre id="z-reg"></pre>
           <label>Память · HEX<input id="z-address" value="8000" maxlength="4" pattern="[0-9a-fA-F]{1,4}"></label>
           <pre id="z-memory"></pre>
@@ -193,6 +195,23 @@
             aria-valuenow="0"
           ></canvas>
         </div>
+      </section>
+      <section id="logic-analyzer" aria-label="Логический анализатор" hidden>
+        <div class="logic-bar">
+          <strong>Логический анализатор</strong>
+          <select id="logic-scale" aria-label="Ширина окна в периодах генератора">
+            <option value="16">8 периодов</option><option value="32">16 периодов</option>
+            <option value="64" selected>32 периода</option><option value="128">64 периода</option>
+            <option value="256">128 периодов</option>
+          </select>
+          <output id="logic-time"></output>
+          <span>Уровень B · Частота</span>
+          <button id="logic-close" aria-label="Закрыть анализатор">×</button>
+        </div>
+        <div id="logic-signals"></div>
+        <canvas id="logic-plot" tabindex="0" aria-label="Диаграмма сигналов" aria-describedby="logic-hint"></canvas>
+        <div id="logic-results"></div>
+        <div class="logic-bar"><span id="logic-rate"></span><span id="logic-hint">Щелчок или ← → для B · с Shift для A · Z — шина свободна</span></div>
       </section>
     </main>
     <dialog id="variant-dialog" aria-labelledby="variant-heading">

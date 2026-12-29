@@ -136,5 +136,21 @@ export function busLogic(
     rfsh.bits = cycle === 'refresh' ? 0 : -1
     for (const step of order) step()
   }
-  return { resolve, evaluate }
+  // Only replay the combinational gates already resolved for chip selection.
+  // Leave the low five address patterns intact, selecting one of the 32 bits.
+  function probes() {
+    const outputs = [...nodes].filter(([wire]) => gates.has(wire))
+    function sample(pins: number) {
+      for (let i = 5; i < 16; i++) address[i].bits = -((pins >>> i) & 1)
+      m1.bits = ((pins >>> 24) & 1) - 1
+      mreq.bits = ((pins >>> 25) & 1) - 1
+      iorq.bits = ((pins >>> 26) & 1) - 1
+      rd.bits = ((pins >>> 27) & 1) - 1
+      wr.bits = ((pins >>> 28) & 1) - 1
+      rfsh.bits = ((pins >>> 30) & 1) - 1
+      for (const step of order) step()
+    }
+    return { outputs, sample }
+  }
+  return { resolve, evaluate, probes }
 }

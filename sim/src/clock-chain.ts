@@ -92,6 +92,10 @@ export function clockChain(
   settle()
   const states = new Map<string, number>()
   const edges: number[] = []
+  // The repeated waveform is indexed by the processor tick, independent of worker block size.
+  const signals = [source, ...outputs.keys()]
+  const samples = signals.map(() => new Uint8Array(8192 * 2))
+  const labels = new Map(p.labels.filter((l) => l.at).map((l) => [nets.get(l.at!), l.text]))
   let previous = levels.get(target)!
   for (let t = 0; t <= 8192; t++) {
     const state = devices.map((d) => d.q.toString(16)).join('')
@@ -107,12 +111,22 @@ export function clockChain(
           b = transitions[j + 1] ?? transitions[0] + period
         if (b - a !== divide) throw Error('Для CLK нужен равномерный сигнал с заполнением 50 %')
       }
-      return { hz: hz / divide, divide }
+      const origin = transitions.find((edge) => samples[signals.indexOf(target)][edge] === 1)!
+      const channels = signals.map((wire, i) => {
+        const id = outputs.get(wire) ?? generator.id + '.CLK'
+        return {
+          id,
+          name: labels.has(wire) ? labels.get(wire) + ' · ' + id : id,
+          values: samples[i].slice(start * 2, t * 2),
+        }
+      })
+      return { hz: hz / divide, divide, origin: origin - start * 2, channels }
     }
     states.set(state, t)
     for (const level of [1, 0]) {
       levels.set(source, level)
       settle()
+      for (let i = 0; i < signals.length; i++) samples[i][t * 2 + 1 - level] = levels.get(signals[i])!
       const v = levels.get(target)!
       if (v !== previous) edges.push(t * 2 + 1 - level)
       previous = v

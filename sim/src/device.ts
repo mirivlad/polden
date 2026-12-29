@@ -1,3 +1,4 @@
+import { analyzer, analyzing } from './logic-analyzer'
 import { paintRetro, debugRetro, keyboardControls } from './retro-ui'
 import type { RetroFrame } from './z80'
 import { display, retro, poweredModel } from './catalog'
@@ -138,6 +139,9 @@ export function power(
   const play = field('play'),
     step = field('advance')
   let worker: Worker | undefined, controller: AbortController | undefined
+  const scope = z80
+    ? analyzer(() => worker?.postMessage({ inspect: true, address: probeAddress(), analyze: true }))
+    : undefined
   let paused = false,
     busy = false,
     timer = 0,
@@ -195,6 +199,7 @@ export function power(
     const input = queue.shift()
     if (worker) {
       worker.postMessage({
+        analyze: analyzing(),
         address: z80 ? probeAddress() : undefined,
         input,
         step: single,
@@ -252,6 +257,7 @@ export function power(
   }
   function reset() {
     stop()
+    scope?.clear()
     latest.clear()
     frequency = generator?.params.frequency
     meter.replaceChildren()
@@ -296,7 +302,7 @@ export function power(
     update()
     const thermal = thermalControls(project, enqueue)
     const active = (worker = new Worker(z80 ? 'z80-worker.js' : 'avr-worker.js', { type: 'module' }))
-    const inspect = () => active.postMessage({ inspect: true, address: probeAddress() })
+    const inspect = () => active.postMessage({ analyze: analyzing(), inspect: true, address: probeAddress() })
     active.onerror = (e) => {
       if (active === worker) error(e.message)
     }
@@ -304,6 +310,7 @@ export function power(
       if (active !== worker) return
       if (data.error) return error(data.error)
       const frame: DeviceFrame = data.frame
+      if ('waveform' in frame && frame.waveform) scope?.update(frame.waveform)
       if (data.inspect) {
         if ('terminals' in frame) debugRetro(frame, inspect)
         return
@@ -352,7 +359,12 @@ export function power(
         .join('\n')
       done(frame.cycles / frame.hz)
     }
-    active.postMessage({ address: z80 ? probeAddress() : undefined, project, breakpoint: stopAddress() })
+    active.postMessage({
+      analyze: analyzing(),
+      address: z80 ? probeAddress() : undefined,
+      project,
+      breakpoint: stopAddress(),
+    })
   }
   play.onclick = () => {
     paused = !paused
@@ -367,6 +379,7 @@ export function power(
   el('leave').onclick = () => {
     stop()
     el('debug').hidden = true
+    scope?.dispose()
     tick.hidden = el('z-debug').hidden = true
     field('z-address').oninput = null
     field('z-filter').onchange = null

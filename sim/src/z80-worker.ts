@@ -12,7 +12,7 @@ onmessage = async ({ data }) => {
       board = computer(p, await WebAssembly.compile(await binary.arrayBuffer()))
       stopped = data.breakpoint === 0
     } else if (data.inspect) {
-      postMessage({ frame: board.state(data.address), inspect: true })
+      postMessage({ frame: board.state(data.address, data.analyze), inspect: true })
       return
     } else {
       if (data.input) board.key(data.input.id, data.input.value)
@@ -22,7 +22,7 @@ onmessage = async ({ data }) => {
         data.step && !data.tick,
       )
     }
-    postMessage({ frame: board.state(data.address), stopped })
+    postMessage({ frame: board.state(data.address, data.analyze), stopped })
   } catch (e) {
     postMessage({ error: (e as Error).message })
   }

@@ -50,7 +50,17 @@ export function resolvePinBoard(p: Project, nets: Map<string, string>) {
   let hz = clock?.params.frequency
   const resetCycles = clock?.params.resetCycles
   const dynamic = p.components.some((c) => banked(c) && !isCounter(c.part?.behavior.kind))
-  const result = { issues, owners, selects, report, hz, resetCycles, dynamic }
+  const result = {
+    issues,
+    owners,
+    selects,
+    report,
+    hz,
+    resetCycles,
+    dynamic,
+    probes: undefined as ReturnType<ReturnType<typeof busLogic>['probes']> | undefined,
+    clock: undefined as ReturnType<typeof clockChain> | undefined,
+  }
   const terminals = parts('ZIO')
   if (terminals.length > 1) fail(terminals[1], 'допускается одна консоль')
   for (const c of p.components) {
@@ -75,6 +85,7 @@ export function resolvePinBoard(p: Project, nets: Map<string, string>) {
   if (p.components.some((c) => isCounter(c.part?.behavior.kind))) {
     try {
       const chain = clockChain(p, nets, clock, cpu, high, low)
+      result.clock = chain
       result.hz = hz = chain.hz
       report.push(
         'Генератор ' + clock.params.frequency + ' Гц ÷ ' + chain.divide + ' · делитель без задержек',
@@ -207,6 +218,7 @@ export function resolvePinBoard(p: Project, nets: Map<string, string>) {
     selects.set(c.id, cs.name)
     if (!used) fail(c, cs.name + ' · /CE неактивен во всём адресном пространстве')
   }
+  result.probes = logic.probes()
   if (owners[0]?.model !== 'ROM') fail(cpu, 'по адресу сброса 0000h нет ПЗУ. Проверьте /CE и A15')
   fail(cpu, 'проверка чтения M1 при скважности 2, без расчёта фронтов, нагрузки и времени записи', 'limit')
   return result

@@ -127,3 +127,43 @@ test('two actual counter packages, carry, zero enable and floating lines', async
   labels(p, 'DD3.enp').text = 'FLOATING'
   assert.throws(() => computer(p, wasm), /ENP/)
 })
+test('logic analyzer reads the actual bus without advancing it; block boundaries preserve divider phase', async () => {
+  const p = await open(await readFile('dist/Examples/z80-clock.psim'))
+  const m = computer(p, wasm)
+  const read = () => m.state(0x8000, true).waveform
+  const samples = (id) => read().channels.find((c) => c.id === id).values
+  assert.equal(m.state().waveform, undefined)
+  assert.equal(samples('D')[0], 0x31)
+  assert.equal(samples('DD1.Y0')[0], 0)
+  assert.equal(samples('DD1.Y1')[0], 1)
+  m.advance(1)
+  assert.equal(samples('DD1.Y0').at(-1), 1)
+  assert.equal(samples('DD1.Y1').at(-1), 1)
+  assert.equal(samples('M1')[0], 0)
+  assert.equal(samples('A')[0], 0)
+  m.advance(1)
+  assert.equal(samples('RFSH').at(-1), 0)
+  assert.equal(samples('D').at(-1), -1)
+  assert.equal(samples('D0').at(-1), -1)
+  for (const size of [13, 271, 1, 10006]) m.advance(size)
+  const f = read()
+  assert.deepEqual(read(), f)
+  const other = computer(p, wasm)
+  other.advance(2 + 13 + 271 + 1 + 10006)
+  assert.deepEqual(f, other.state(0x8000, true).waveform)
+  assert.deepEqual(samples('CLK'), samples('DD2.Q1'))
+  for (const [id, hz] of [
+    ['ZGEN1.CLK', 14e6],
+    ['DD2.Q0', 7e6],
+    ['CLK', 3.5e6],
+  ]) {
+    const data = samples(id)
+    const edges = Array.from(data.keys()).filter((i) => data[i] === 1 && data[i - 1] === 0)
+    assert(edges.length > 1)
+    for (let i = 1; i < edges.length; i++)
+      assert.equal(Math.round(1 / ((edges[i] - edges[i - 1]) * f.step)), hz)
+  }
+  m.advance(1)
+  assert.equal(read().end, f.end + 8)
+  for (const c of f.channels) assert.deepEqual(samples(c.id).subarray(0, -8), c.values.subarray(8))
+})

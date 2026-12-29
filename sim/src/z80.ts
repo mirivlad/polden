@@ -1,3 +1,4 @@
+import { logicCapture } from './logic-capture'
 import { memoryBus } from './memory-bus'
 import { resolvePinBoard } from './pin-board'
 import { electricalRules } from './erc'
@@ -170,11 +171,12 @@ function backplane(p: Project) {
     dynamic,
     hz: board?.hz ?? cpu.params.frequency,
     resetCycles: board?.resetCycles ?? 0,
+    capture: logicCapture(p, nets, cpu, board?.clock, board?.probes),
   }
 }
 
 export function computer(p: Project, wasm: WebAssembly.Module) {
-  const { cpu, memory, owners, keyboards, screens, map, hz, resetCycles, dynamic } = backplane(p)
+  const { cpu, memory, owners, keyboards, screens, map, hz, resetCycles, dynamic, capture } = backplane(p)
   const core = new WebAssembly.Instance(wasm).exports as unknown as Core
   core.init()
   let cycles = resetCycles,
@@ -184,15 +186,21 @@ export function computer(p: Project, wasm: WebAssembly.Module) {
   let warning = ''
   const trace: Access[] = []
   let cursor = 0
-  let held = 0
+  let held = 0,
+    driven = false
   function tick() {
     const irq = keyboards.some((k) => k.irq && k.keys.length)
     pins = core.tick(data, Number(irq))
     cycles++
+    transfer()
+    capture.record(cycles, pins, driven ? data : -1, irq)
+  }
+  function transfer() {
     const address = pins & 65535
     if (pins < 0) pc = address
     const ack = (pins & (M1 | IORQ)) === (M1 | IORQ)
     if (!ack && !(pins & (RD | WR))) {
+      driven = false
       held = 0
       return
     }
@@ -248,6 +256,7 @@ export function computer(p: Project, wasm: WebAssembly.Module) {
         }
       }
     }
+    driven = driver !== 'Z'
     if (pins & HALT) return
     if (!warning && (driver === 'Z' || (write && !target) || kind === 'WR!'))
       warning =
@@ -278,10 +287,11 @@ export function computer(p: Project, wasm: WebAssembly.Module) {
       if (instruction) throw Error('Не найдена граница инструкции Z80. Проверьте ПЗУ.')
       return false
     },
-    state(address = 0x8000) {
+    state(address = 0x8000, analyze = false) {
       const probe = dynamic?.inspect(address)
       const regs = new Uint16Array(core.memory.buffer, core.registers(), 13)
       return {
+        waveform: analyze ? capture.read(cycles, resetCycles, hz) : undefined,
         pc,
         cycles,
         hz,
@@ -292,12 +302,7 @@ export function computer(p: Project, wasm: WebAssembly.Module) {
         map: probe ? [...probe.map, ...map] : map,
         warning,
         trace: trace.slice(cursor).concat(trace.slice(0, cursor)),
-        bus:
-          pins & REFRESH
-            ? 'RFSH · D = Z'
-            : pins & (RD | WR) || (pins & (M1 | IORQ)) === (M1 | IORQ)
-              ? 'D = ' + hex(data, 2)
-              : 'D = Z',
+        bus: pins & REFRESH ? 'RFSH · D = Z' : driven ? 'D = ' + hex(data, 2) : 'D = Z',
         terminals: screens.map((t) => ({ id: t.id, lines: t.lines.slice() })),
       }
     },
