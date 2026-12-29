@@ -85,6 +85,8 @@ export const ttlOrders = {
   mux257: 's a0 b0 y0 a1 b1 y1 gnd y2 b2 a2 y3 b3 a3 oe vcc',
   buffer240: 'oe1 a0 y4 a1 y5 a2 y6 a3 y7 gnd a7 y3 a6 y2 a5 y1 a4 y0 oe2 vcc',
   buffer241: 'oe1 a0 y4 a1 y5 a2 y6 a3 y7 gnd a7 y3 a6 y2 a5 y1 a4 y0 oe2 vcc',
+  buffer367: 'oe1 a0 y0 a1 y1 a2 y2 gnd y3 a3 y4 a4 y5 a5 oe2 vcc',
+  decoder155: 'c1 g1 b y3 y2 y1 y0 gnd y4 y5 y6 y7 a g2 c2 vcc',
   buffer244: 'oe1 a0 y4 a1 y5 a2 y6 a3 y7 gnd a7 y3 a6 y2 a5 y1 a4 y0 oe2 vcc',
   dff74: 'clr0 d0 clk0 pre0 q0 nq0 gnd nq1 q1 pre1 clk1 d1 clr1 vcc',
   reg174: 'clr q0 d0 d1 q1 d2 q2 gnd clk q3 d3 q4 d4 d5 q5 vcc',
@@ -94,7 +96,13 @@ export type TTL = keyof typeof ttlOrders
 export const ttlRoles = Object.fromEntries(
   Object.entries(ttlOrders).map(([k, v]) => [k, v.split(' ')]),
 ) as Record<TTL, string[]>
+const fdcPins =
+  'nc1 we cs re a0 a1 d0 d1 d2 d3 d4 d5 d6 d7 step dir early late mr gnd vcc test hlt clk rg rclk raw hld tg43 wg wd ready wf tr00 ip wprt dden drq intrq'.split(
+    ' ',
+  )
 export const roles = {
+  fd1793: [...fdcPins, 'vdd'],
+  mb8877: [...fdcPins, 'nc40'],
   ...ttlRoles,
   flash512x8: [...bus('a', 19), ...bus('d', 8), 'cs', 'oe', 'we', 'vcc', 'gnd'],
   sram512x8: [...bus('a', 19), ...bus('d', 8), 'cs', 'oe', 'we', 'vcc', 'gnd'],
@@ -247,6 +255,14 @@ export function pinDirection(kind: Behavior, role: string): Contact['direction']
   if (role === 'gnd') return 'ground'
   if (role === 'vcc' || role === 'vpp') return 'power'
   if (kind === 'nand2x4' || kind === 'decoder138') return role.startsWith('y') ? 'output' : 'input'
+  if (kind === 'fd1793' || kind === 'mb8877') {
+    if (role.startsWith('nc')) return 'nc'
+    if (role === 'vdd') return 'power'
+    if (/^d[0-7]$/.test(role)) return 'io'
+    return ['step', 'dir', 'early', 'late', 'rg', 'hld', 'tg43', 'wg', 'wd', 'drq', 'intrq'].includes(role)
+      ? 'output'
+      : 'input'
+  }
   if (kind === 'ym2149') {
     if (role.startsWith('nc') || role === 'test') return 'nc'
     if (role.startsWith('out')) return 'output'
@@ -261,7 +277,9 @@ export function pinDirection(kind: Behavior, role: string): Contact['direction']
     if (role.startsWith('nc')) return 'nc'
     if (['co', 'bo', 'rco'].includes(role)) return 'output'
     if (!/^(y|n?q)/.test(role)) return 'input'
-    return ['reg374', 'buffer240', 'buffer241', 'buffer244', 'mux257'].includes(kind) ? 'tristate' : 'output'
+    return ['reg374', 'buffer240', 'buffer241', 'buffer244', 'buffer367', 'mux257'].includes(kind)
+      ? 'tristate'
+      : 'output'
   }
   if (kind.endsWith('512x8'))
     return role.startsWith('d') ? (kind === 'flash512x8' ? 'tristate' : 'io') : 'input'

@@ -1,3 +1,4 @@
+import type { Medium } from '../../components/fdc'
 import { logicCapture } from './logic-capture'
 import { memoryBus } from './memory-bus'
 import { resolvePinBoard } from './pin-board'
@@ -48,7 +49,7 @@ function terminal() {
 }
 
 // Resolve the physical nets once per power cycle. A memory's origin comes from its CS driver.
-function backplane(p: Project) {
+function backplane(p: Project, media: (Medium | undefined)[]) {
   const parts = (model: string) => p.components.filter((c) => c.model === model)
   const nets = networks(p)
   const board = resolvePinBoard(p, nets)
@@ -90,7 +91,16 @@ function backplane(p: Project) {
   const owners: (Component | undefined)[] = board?.owners ?? new Array(65536)
   const map: string[] = []
   const images = new Map<Component, Uint8Array>()
-  const dynamic = board?.dynamic ? memoryBus(p, nets, cpu, supply, board?.clock) : undefined
+  const dynamic = board?.dynamic
+    ? memoryBus(
+        p,
+        nets,
+        cpu,
+        parts('V').find((s) => net(s, 'p') === net(cpu, 'vcc')) ?? supply,
+        board?.clock,
+        media,
+      )
+    : undefined
   if (!dynamic)
     for (const c of [...parts('ROM'), ...parts('RAM')]) {
       let capacity = 32768
@@ -176,9 +186,9 @@ function backplane(p: Project) {
   }
 }
 
-export function computer(p: Project, wasm: WebAssembly.Module) {
+export function computer(p: Project, wasm: WebAssembly.Module, media: (Medium | undefined)[] = []) {
   const { cpu, memory, owners, keyboards, screens, map, hz, resetCycles, dynamic, capture, clock } =
-    backplane(p)
+    backplane(p, media)
   const core = new WebAssembly.Instance(wasm).exports as unknown as Core
   core.init()
   let cycles = resetCycles,
@@ -242,7 +252,7 @@ export function computer(p: Project, wasm: WebAssembly.Module) {
       const port = address & 255
       kind = write ? 'OUT' : 'IN'
       const response = dynamic?.cycle(address, write ? data : undefined, true, false, cycles - resetCycles)
-      if (response && !write && !response.floating) {
+      if (response && !write && response.id) {
         driver = response.id
         data = response.byte
       }
@@ -295,6 +305,7 @@ export function computer(p: Project, wasm: WebAssembly.Module) {
       const probe = dynamic?.inspect(address)
       const regs = new Uint16Array(core.memory.buffer, core.registers(), 13)
       return {
+        disk: dynamic?.disk?.state(cycles - resetCycles),
         audio: dynamic?.audio(cycles - resetCycles),
         picture: dynamic?.display
           ? dynamic.display.picture()

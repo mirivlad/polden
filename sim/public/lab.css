@@ -855,3 +855,10 @@ body:not(.powered) #on-air { display:none }
 #sheet [data-contact][aria-pressed=true] rect {fill:#83dfca}
 #inputs .tone-meter {margin:8px 0;display:grid;gap:4px}
 #inputs .tone-meter output {font:12px/1.5 monospace}
+#inputs .drive {display:grid;gap:8px;margin-bottom:12px;overflow-wrap:anywhere}
+#inputs .drive :is(button,label) {margin:0}
+#inputs .drive label {display:flex;align-items:center;gap:6px}
+#inputs .drive input[type=checkbox] {width:auto;flex-shrink:0;accent-color:var(--teal)}
+#inputs .drive button {padding:8px 4px}
+#inputs .drive output {font:12px/1.6 monospace;white-space:pre-line}
+#inputs .drive select {width:auto;min-width:0;flex:1}

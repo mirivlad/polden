@@ -293,6 +293,8 @@ export const pinBoard = [
   'MATRIX',
   'KEMP',
   'AUDIO',
+  'FDC',
+  'FLOPPY',
   'PSG',
   'SCAN',
   'TTL',
@@ -308,6 +310,30 @@ catalog.Z80 = {
   defaults: { frequency: 2000000 },
   unit: 'Гц',
   symbol: chip + 'M-9 -10H9L-9 10H9',
+}
+catalog.FLOPPY = {
+  name: 'Дисководы A…D · TRD',
+  pins: [
+    'sel0',
+    'sel1',
+    'sel2',
+    'sel3',
+    'side',
+    'step',
+    'dir',
+    'wg',
+    'wd',
+    'hld',
+    'ip',
+    'tr00',
+    'wprt',
+    'raw',
+    'rclk',
+    'clk',
+  ],
+  defaults: {},
+  unit: '',
+  symbol: chip,
 }
 catalog.SCAN = {
   name: 'Развёртка 256 × 192 · атрибуты',
@@ -416,6 +442,7 @@ export function retroSize(model: string) {
   if (model === 'MATRIX') return [220, 170]
   if (model === 'KEMP') return [180, 100]
   if (model === 'AUDIO') return [150, 64]
+  if (model === 'FLOPPY') return [160, 150]
   if (model === 'SCAN') return [160, 200]
   if (model === 'RGB') return [200, 160]
   if (model === 'ZIO') return [220, 220]
@@ -427,6 +454,7 @@ for (const [key, name] of Object.entries({
   TTL: 'Логика шины',
   REF: 'Справочная деталь',
   ZCPU: 'Процессор Z80',
+  FDC: 'Контроллер дисковода',
   PSG: 'Звуковой генератор',
   DEC138: 'Дешифратор 3 → 8',
   NAND4: '4 × И-НЕ',

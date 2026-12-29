@@ -46,7 +46,38 @@ export function resolvePinBoard(p: Project, nets: Map<string, string>) {
   }
   const cpu = one('ZCPU', 'процессор Z80 с отдельными выводами')
   const clock = one('ZGEN', 'генератор CLK и /RESET')
-  const supply = one('V', 'источник постоянного напряжения')
+  const disk = parts('FDC')[0]
+  const dualSupply = disk?.part?.behavior.ports.vdd
+  const supply = dualSupply
+    ? parts('V').find((s) => net(s, 'p') === net(disk, 'vcc'))
+    : one('V', 'источник постоянного напряжения')
+  if (dualSupply) {
+    const aux = parts('V').find((s) => net(s, 'p') === net(disk, 'vdd'))
+    if (
+      !supply ||
+      !aux ||
+      parts('V').length !== 2 ||
+      aux === supply ||
+      aux.params.value !== 12 ||
+      net(aux, 'n') !== net(supply, 'n') ||
+      net(aux, 'p') === net(supply, 'n')
+    )
+      fail(disk, 'подключите отдельные VCC 5 В и VDD 12 В с общей землёй')
+    else if ([...nets.values()].filter((w) => w === net(aux, 'p')).length !== 2)
+      fail(disk, 'подключите 12 В только к VDD')
+  }
+  if (disk || parts('FLOPPY').length) {
+    one('FDC', 'контроллер дисковода')
+    one('FLOPPY', 'стенд дисководов')
+    if (disk)
+      for (const pin of ['nc1', 'nc40']) {
+        if (
+          disk.part?.behavior.ports[pin] &&
+          [...nets.values()].filter((w) => w === net(disk, pin)).length > 1
+        )
+          fail(disk, 'оставьте ' + pin.toUpperCase() + ' свободным')
+      }
+  }
   let hz = clock?.params.frequency
   const resetCycles = clock?.params.resetCycles
   const dynamic = p.components.some((c) => banked(c) && !isCounter(c.part?.behavior.kind))

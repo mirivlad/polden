@@ -20,7 +20,9 @@ export function retroPart(c: Component, p: Project, selected: boolean) {
   const a = c.params
   const id = c.id
   let face = ''
-  if (c.model === 'SCAN')
+  if (c.model === 'FLOPPY')
+    face = `<text class="name" text-anchor="middle" y="-35">${id}</text><text text-anchor="middle" y="-12">TRD · A–D</text><text class="disk-position" text-anchor="middle" y="12"></text><text class="disk-activity" text-anchor="middle" y="36"></text>`
+  else if (c.model === 'SCAN')
     face = `<text class="name" text-anchor="middle" y="-10">${id}</text><text text-anchor="middle" y="12">256 × 192</text>`
   else if (c.model === 'MATRIX' || c.model === 'KEMP') face = contactFace(id, c.model)
   else if (c.model === 'AUDIO')
@@ -101,6 +103,15 @@ function paintMonitor(frame: RetroFrame) {
 }
 export function paintRetro(frame: RetroFrame) {
   paintMonitor(frame)
+  if (frame.disk) {
+    const { unit, track, side, sector, read, written } = frame.disk
+    const station = document.querySelector('[data-id="' + frame.disk.id + '"]')
+    if (station) {
+      station.querySelector('.disk-position')!.textContent =
+        (unit < 0 ? '—' : 'ABCD'[unit]) + ' · ' + track + '/' + side + '/' + sector
+      station.querySelector('.disk-activity')!.textContent = 'Чт ' + read + ' · Зп ' + written
+    }
+  }
   const pc = document.querySelector('[data-pc]')
   if (pc) pc.textContent = 'PC ' + hex(frame.pc)
   for (const t of frame.terminals) {

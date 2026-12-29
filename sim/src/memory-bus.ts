@@ -1,3 +1,4 @@
+import { diskController, type Medium } from '../../components/fdc'
 import { scanner } from './scan'
 import { ym2149 } from '../../components/ym2149'
 import type { clockChain } from './clock-chain'
@@ -8,7 +9,7 @@ import { decode } from './resources'
 import type { Project, Component } from './project'
 
 export const banked = (c: Component) =>
-  ['TTL', 'MATRIX', 'KEMP', 'PSG', 'AUDIO', 'SCAN'].includes(c.model) ||
+  ['FDC', 'FLOPPY', 'TTL', 'MATRIX', 'KEMP', 'PSG', 'AUDIO', 'SCAN'].includes(c.model) ||
   c.part?.behavior.kind.endsWith('512x8')
 type Line = { v: number; key: string; driver: string }
 type Input = (key: string) => Line
@@ -32,6 +33,7 @@ export function memoryBus(
   cpu: Component,
   supply: Component,
   clock?: ReturnType<typeof clockChain>,
+  media: (Medium | undefined)[] = [],
 ) {
   const lines = new Map<string, Line>()
   const pin =
@@ -145,6 +147,13 @@ export function memoryBus(
         gate('y' + i, ['a', 'b', 'c', 'g1', 'g2a', 'g2b'], (a, b, c, g, u, v) =>
           Number(decode138(a, b, c, g, u, v) !== i),
         )
+    } else if (kind === 'decoder155') {
+      for (let j = 0; j < 8; j++) {
+        const side = j < 4 ? '1' : '2'
+        gate('y' + j, ['a', 'b', 'g' + side, 'c' + side], (a, b, g, c) =>
+          Number(!!g || c !== Number(j < 4) || (a | (b << 1)) !== (j & 3)),
+        )
+      }
     } else if (kind === 'mux257') {
       for (let i = 0; i < 4; i++) gate('y' + i, ['oe', 's', 'a' + i, 'b' + i], multiplex, true)
     } else if (c.model === 'MATRIX') {
@@ -174,8 +183,8 @@ export function memoryBus(
           contact.v = Number(!value)
         })
       })
-    } else if (kind === 'buffer244' || kind === 'buffer240' || kind === 'buffer241') {
-      for (let i = 0; i < 8; i++) {
+    } else if (kind === 'buffer367' || kind === 'buffer244' || kind === 'buffer240' || kind === 'buffer241') {
+      for (let i = 0; i < (kind === 'buffer367' ? 6 : 8); i++) {
         const from = at('a' + i),
           to = at('y' + i)
         shared.add(to)
@@ -226,6 +235,20 @@ export function memoryBus(
     } else if (c.model === 'NOT') gate('b', ['a'], (a) => 1 ^ a)
     else if (['AND', 'OR', 'XOR'].includes(c.model))
       gate('y', ['a', 'b'], (a, b) => (c.model === 'AND' ? a & b : c.model === 'OR' ? a | b : a ^ b))
+  }
+  const controller = p.components.find((c) => c.model === 'FDC')
+  const drives = p.components.find((c) => c.model === 'FLOPPY')
+  if (controller && drives) {
+    for (const [part, keys] of [
+      [controller, ['drq', 'intrq', 'hld', 'step', 'dir', 'wg', 'wd']],
+      [drives, ['ip', 'tr00', 'wprt', 'raw', 'rclk', 'clk']],
+    ] as const)
+      for (const key of keys) {
+        const l = pin(part)(key)
+        own(l, part.id + '.' + key)
+        sources.add(l)
+        l.v = 0
+      }
   }
   const scan = p.components.find((c) => c.model === 'SCAN')
   const video = scan && pin(scan)
@@ -311,6 +334,75 @@ export function memoryBus(
         state: (cycle: number) => ({ id: c.id, ...model.snapshot(time(cycle)) }),
       }
     })
+  function connectDisk(c: Component, station: Component) {
+    const at = pin(c),
+      slot = pin(station)
+    const hz = clock?.hz ?? generator!.params.frequency
+    const unitSelect = bus(slot, 'sel', 4)
+    const side = slot('side')
+    const [cs, we, re, mr, dden, hlt, ready] = ['cs', 'we', 're', 'mr', 'dden', 'hlt', 'ready'].map(at)
+    const address = bus(at, 'a', 2),
+      pins = bus(at, 'd', 8)
+    const names = pins.map((_, j) => c.id + '.D' + j)
+    const drq = at('drq'),
+      irq = at('intrq'),
+      head = at('hld')
+    const model = diskController(media)
+    for (const role of ['step', 'dir', 'wg', 'wd', 'hld', 'clk', 'rclk', 'raw', 'ip', 'tr00', 'wprt']) {
+      const src = slot(role),
+        dest = at(role)
+      if (
+        src !== dest &&
+        !buffers.some((b) => b.from === src && b.to === dest && !b.invert && b.oe === minus && !b.enable)
+      )
+        throw Error(station.id + ' · проверьте ' + role.toUpperCase() + ' у ' + c.id)
+    }
+    if (at('test') !== plus) throw Error(c.id + ' · подключите /TEST к VCC')
+    for (const l of [...unitSelect, side, cs, we, re, mr, dden, hlt, ready, ...address]) {
+      visit(l)
+      if (!sources.has(l)) throw Error(l.key + ' · нет источника сигнала дисковода')
+    }
+    function inputs() {
+      const selected = read(unitSelect) ^ 15
+      if (selected & (selected - 1)) throw Error(station.id + ' · одновременно выбраны несколько приводов')
+      const unit = selected ? Math.log2(selected) : -1
+      return { unit, side: side.v, ready: !!(ready.v && hlt.v && mr.v), double: dden.v === 0 }
+    }
+    function update() {
+      drq.v = Number(model.drq)
+      irq.v = Number(model.irq)
+    }
+    function sync(tick: number) {
+      if (!mr.v) {
+        model.reset()
+        head.v = 0
+      }
+      const now = Math.floor((tick * 1e6) / hz)
+      const drive = inputs()
+      model.sync(now, drive)
+      update()
+      return { drive, now }
+    }
+    return {
+      run(tick: number) {
+        if (!cs.v && (!we.v || !re.v)) {
+          if (!we.v && !re.v) throw Error(c.id + ' · одновременно /WE и /RE')
+          if (!we.v && read(address) === 0) head.v = 1
+        }
+        const { now, drive } = sync(tick)
+        if (cs.v || !mr.v || (we.v && re.v)) return ''
+        const result = model.access(read(address), we.v ? undefined : read(pins), now, drive)
+        if (result !== undefined) driveByte(pins, result, names)
+        update()
+        return c.id
+      },
+      state(tick: number) {
+        const { drive } = sync(tick)
+        return { id: station.id, ...model.state(drive) }
+      },
+    }
+  }
+  const disk = controller && drives && connectDisk(controller, drives)
   const meters = p.components
     .filter((c) => c.model === 'AUDIO')
     .map((c) => {
@@ -539,8 +631,8 @@ export function memoryBus(
         offset = location
       }
     }
+    let peripheral = port && disk ? disk.run(tick) : ''
     driveBuffers()
-    let peripheral = ''
     if (port) for (const chip of sound) peripheral = chip.run(tick) || peripheral
     let target = capture() || peripheral
     if (pending) {
@@ -624,6 +716,7 @@ export function memoryBus(
   }
   return {
     display,
+    disk,
     cycle,
     inspect,
     key(id: string, pressed: boolean) {

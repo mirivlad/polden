@@ -1,5 +1,6 @@
 import { portControls } from './port-ui'
 import { analyzer, analyzing } from './logic-analyzer'
+import type { diskSession } from './disk-ui'
 import { paintRetro, debugRetro, keyboardControls } from './retro-ui'
 import type { RetroFrame } from './z80'
 import { display, retro, poweredModel } from './catalog'
@@ -121,6 +122,7 @@ export function paintDevice(frame: DeviceFrame) {
 
 export function power(
   project: Project,
+  disks: ReturnType<typeof diskSession>,
   plot: (data?: Data, frame?: DeviceFrame) => void,
   status: (s: string, error?: boolean) => void,
   leave: () => void,
@@ -143,6 +145,8 @@ export function power(
   const scope = z80
     ? analyzer(() => worker?.postMessage({ inspect: true, address: probeAddress(), analyze: true }))
     : undefined
+  const drives = project.components.some((c) => c.model === 'FLOPPY')
+  let disk: ReturnType<typeof disks.controls> | undefined
   let ports: ReturnType<typeof portControls> | undefined
   let paused = false,
     busy = false,
@@ -273,6 +277,7 @@ export function power(
     if (z80) {
       field('z-break').oninput = () => field('z-break').reportValidity()
       keyboardControls(project, enqueue)
+      if (drives) disk = disks.controls(reset)
       controller = new AbortController()
       ports = portControls(project, controller.signal)
       for (const id of ['z-warning', 'z-trace', 'z-reg', 'z-memory']) el(id).textContent = ''
@@ -328,6 +333,7 @@ export function power(
       plot(undefined, frame)
       if ('terminals' in frame) {
         debugRetro(frame, inspect)
+        disk?.(frame.disk, data.patches)
         ports?.paint(frame.audio)
         done(frame.cycles / frame.hz)
         return
@@ -370,6 +376,7 @@ export function power(
       analyze: analyzing(),
       address: z80 ? probeAddress() : undefined,
       project,
+      media: drives ? disks.media : undefined,
       breakpoint: stopAddress(),
     })
   }

@@ -18,6 +18,7 @@ import {
 } from './routes'
 import { retroPart } from './retro-ui'
 import { binaryROM, firmware } from './firmware'
+import { diskSession } from './disk-ui'
 import { power, paintDevice } from './device'
 import type { DeviceFrame } from './device'
 import { operate, wireButton } from './live'
@@ -176,8 +177,11 @@ function edit(action: (p: Project) => void) {
     fail(err)
   }
 }
-function replace(p: Project) {
-  if (dirty && !confirm('Заменить текущий проект и потерять несохранённые изменения?')) return
+const disks = diskSession(download)
+function replace(p: Project, discardChanges = false) {
+  if (!discardChanges && dirty && !confirm('Заменить текущий проект и потерять несохранённые изменения?'))
+    return
+  if (!disks.discard()) return
   projects.close()
   handle = undefined
   detach()
@@ -729,7 +733,15 @@ function render() {
         'Подключите генератор к счётчику, а один из выходов к CLK процессора. Входы управления задайте через VCC, GND или логический вход.',
       )
   }
-  if (c?.model === 'SCAN')
+  if (c?.model === 'FLOPPY')
+    el('properties').append(
+      'Выберите дискету в панели управления после включения. SEL0…3 активны при нуле. Соедините одноимённые линии с контроллером и подайте SIDE.',
+    )
+  else if (c?.model === 'FDC')
+    el('properties').append(
+      'Подключите шину данных, адреса регистров, выбор, чтение, запись, сброс и стенд дисководов. Проверьте назначение вывода 40 по карточке микросхемы.',
+    )
+  else if (c?.model === 'SCAN')
     el('properties').append(
       'Функциональный модуль. PCLK = 2 × CLK, /RESET, /INT, питание. SEL и /REQ выбирают видеочтение по V0…V12. Подведите D0…D7, BORDER0…2 и подключите RGBI.',
     )
@@ -1617,6 +1629,7 @@ el('power').onclick = () => {
   powered = snapshot
   power(
     snapshot,
+    disks,
     (data, view) => {
       result = data ? { ...data, lines: data.lines.filter((l) => !l.id.startsWith('@')) } : undefined
       frame = view
@@ -1719,9 +1732,7 @@ el('browse').onclick = async () => {
 const closing = el('closing') as HTMLDialogElement
 function closeProject() {
   closing.close()
-  dirty = false
-  replace(blank())
-  chooser()
+  if (replace(blank(), true)) chooser()
 }
 el('close').onclick = () => (dirty ? closing.showModal() : closeProject())
 el('stay').onclick = () => closing.close()

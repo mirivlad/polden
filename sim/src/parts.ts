@@ -32,6 +32,10 @@ export const binding: Record<Behavior, string> = {
   buffer240: 'TTL',
   buffer241: 'TTL',
   ym2149: 'PSG',
+  decoder155: 'TTL',
+  buffer367: 'TTL',
+  fd1793: 'FDC',
+  mb8877: 'FDC',
   reg374: 'TTL',
   reg174: 'TTL',
   dff74: 'TTL',
@@ -128,26 +132,28 @@ export function passportRows(p: Part) {
     ['Модель', p.behavior.kind],
     [
       'Область расчёта',
-      p.behavior.kind === 'ym2149'
-        ? 'Шина, регистры и тоны A/B/C · без шума, огибающей и портов'
-        : p.behavior.kind === 'reference'
-          ? 'Только справка'
-          : Object.hasOwn(gateModels, p.behavior.kind)
-            ? r.riseNs && r.fallNs
-              ? 'Логика и задержки · на шине без задержек'
-              : 'Логика шины · задержки не заданы'
-            : binding[p.behavior.kind] === 'TTL' ||
-                p.behavior.kind.endsWith('512x8') ||
-                (p.behavior.kind === 'z80cpu' && !p.ratings.maxHz) ||
-                (p.behavior.kind === 'decoder138' && !p.ratings.selectNs)
-              ? 'Логика шины · без задержек'
-              : p.behavior.kind === 'nand2x4'
-                ? 'Логика и задержки'
-                : p.behavior.kind === 'z80cpu' ||
-                    p.behavior.kind === 'decoder138' ||
-                    p.behavior.kind.endsWith('32x8')
-                  ? 'Логика шины и проверка M1'
-                  : 'Электрическая · ngspice',
+      binding[p.behavior.kind] === 'FDC'
+        ? 'Секторы TRD · без записи потока дорожки'
+        : p.behavior.kind === 'ym2149'
+          ? 'Шина, регистры и тоны A/B/C · без шума, огибающей и портов'
+          : p.behavior.kind === 'reference'
+            ? 'Только справка'
+            : Object.hasOwn(gateModels, p.behavior.kind)
+              ? r.riseNs && r.fallNs
+                ? 'Логика и задержки · на шине без задержек'
+                : 'Логика шины · задержки не заданы'
+              : binding[p.behavior.kind] === 'TTL' ||
+                  p.behavior.kind.endsWith('512x8') ||
+                  (p.behavior.kind === 'z80cpu' && !p.ratings.maxHz) ||
+                  (p.behavior.kind === 'decoder138' && !p.ratings.selectNs)
+                ? 'Логика шины · без задержек'
+                : p.behavior.kind === 'nand2x4'
+                  ? 'Логика и задержки'
+                  : p.behavior.kind === 'z80cpu' ||
+                      p.behavior.kind === 'decoder138' ||
+                      p.behavior.kind.endsWith('32x8')
+                    ? 'Логика шины и проверка M1'
+                    : 'Электрическая · ngspice',
     ],
     ['Версия', p.revision],
     ...(entries as [string, string][]),

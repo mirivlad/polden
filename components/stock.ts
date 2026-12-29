@@ -1,4 +1,5 @@
 import {
+  roles,
   ttlOrders,
   type TTL,
   pinDirection,
@@ -49,7 +50,8 @@ function stock(
             'm1',
             'rfsh',
           ].includes(key)
-        : (kind === 'decoder138' && (key.startsWith('y') || key.startsWith('g2'))) ||
+        : (kind === 'decoder155' && (key.startsWith('y') || ['g1', 'g2', 'c2'].includes(key))) ||
+          (kind === 'decoder138' && (key.startsWith('y') || key.startsWith('g2'))) ||
           (kind === 'mux153' && key.startsWith('g')) ||
           (!(kind === 'buffer241' && key === 'oe2') && /^(pre|clr|nq|oe[12]|load|co$|bo$)/.test(key))
     return {
@@ -63,15 +65,17 @@ function stock(
   const caption =
     kind === 'z80cpu'
       ? 'Z80'
-      : kind === 'ym2149'
-        ? 'SSG'
-        : kind === 'decoder138'
-          ? '3 → 8'
-          : kind.endsWith('512x8')
-            ? '512K × 8'
-            : Object.hasOwn(ttlOrders, kind)
-              ? ''
-              : '32K × 8'
+      : kind === 'fd1793' || kind === 'mb8877'
+        ? 'FDC'
+        : kind === 'ym2149'
+          ? 'SSG'
+          : kind === 'decoder138'
+            ? '3 → 8'
+            : kind.endsWith('512x8')
+              ? '512K × 8'
+              : Object.hasOwn(ttlOrders, kind)
+                ? ''
+                : '32K × 8'
   const sections: Section[] = gate
     ? [1, 2, 3, 4].map((i) => ({
         name: String(i),
@@ -160,6 +164,8 @@ const purpose: Record<TTL, string> = {
   mux257: 'Мультиплексор 4 × 2:1, выход Z',
   buffer240: 'Инвертирующий шинный буфер 2 × 4, выход Z',
   buffer241: 'Шинный буфер 2 × 4, разрешение /OE1 и OE2',
+  decoder155: 'Два дешифратора 2 → 4, общие адресные входы',
+  buffer367: 'Шинный буфер 4 + 2, выход Z',
   buffer244: 'Шинный буфер 2 × 4, выход Z',
   dff74: 'Два D-триггера с установкой и сбросом',
   reg175: 'Регистр 4 D с инверсными выходами',
@@ -181,6 +187,8 @@ const ls: [TTL, string, number, number, string, number?][] = [
   ['mux257', '257B', 21, 24, 'выбор → Y'],
   ['buffer240', '240', 14, 18, 'A → Y'],
   ['buffer241', '241', 18, 18, 'A → Y'],
+  ['decoder155', '155A', 26, 30, 'A/B → Y, три уровня логики'],
+  ['buffer367', '367A', 16, 22, 'A → Y'],
   ['buffer244', '244', 18, 18, 'A → Y'],
   ['dff74', '74A', 25, 40, 'CLK → Q', 25],
   ['reg174', '174', 30, 30, 'CLK → Q', 30],
@@ -207,6 +215,8 @@ const domestic: [TTL, string, string, string, number?, number?][] = [
   ['reg175', 'К555ТМ8', '238.16-1', 'CLK → Q', 30, 30],
   ['buffer240', 'К555АП3', '2140.20-1', 'D → Y', 14, 18],
   ['buffer240', 'КР1533АП3', '2140.20-8', 'D → Y, 5 В, 50 пФ, 0,5 кОм', 9, 9],
+  ['decoder155', 'К555ИД4', '238.16-2', 'адрес → Y, максимум', 32, 32],
+  ['buffer367', 'К155ЛП11', '238.16-2', 'функция и цоколёвка, время не задано'],
   ['buffer244', 'К555АП5', '2140.20-1', 'вход → Y', 18, 18],
   ['mux153', 'К555КП2', '238.16-2', 'выбор → Y', 29, 38],
   ['mux257', 'К555КП11', '238.16-2', 'выбор → Y', 21, 21],
@@ -279,6 +289,23 @@ function allianceRam(family: 'AS6C4008' | 'AS6C62256', suffix: string, pkg: stri
   )
 }
 
+const controllerPins = {
+  cs: '/CS',
+  we: '/WE',
+  re: '/RE',
+  mr: '/MR',
+  test: '/TEST',
+  dden: '/DDEN',
+  wprt: '/WPRT',
+  tr00: '/TR00',
+  ip: '/IP',
+  wf: '/WF',
+  raw: '/RAW READ',
+  dir: 'DIRC',
+  vdd: 'VDD +12V',
+}
+const controllerSource =
+  'https://bitsavers.trailing-edge.com/components/westernDigital/FD179X-01_Data_Sheet_Oct1979.pdf'
 export const stockParts = [
   stock(
     'AT27C256R-45PU',
@@ -470,6 +497,39 @@ export const stockParts = [
     ),
   ),
   stock(
+    'КР1818ВГ93',
+    'Не указан',
+    'Контроллер НГМД · секторный обмен',
+    'Pentagon 1024 ZP CE V3 · UR4QBP, DD90 · BOM и iBOM. Команды по ' + controllerSource,
+    'fd1793',
+    roles.fd1793.join(' '),
+    { ...nominal, conditions: 'VCC 5 В и VDD 12 В по DD90. Функциональный режим MFM 1 МГц.' },
+    'DIP-40',
+    controllerPins,
+  ),
+  stock(
+    'FD1793-01',
+    'Western Digital',
+    'Контроллер НГМД · секторный обмен',
+    controllerSource,
+    'fd1793',
+    roles.fd1793.join(' '),
+    { minV: 4.75, maxV: 5.25, conditions: 'VDD 12 В. MFM, такт 1 МГц, без потоковой записи дорожки.' },
+    'DIP-40',
+    controllerPins,
+  ),
+  stock(
+    'MB8877A',
+    'Fujitsu',
+    'Контроллер НГМД · секторный обмен',
+    'https://map.grauw.nl/resources/disk/fujitsu_mb8876a.pdf',
+    'mb8877',
+    roles.mb8877.join(' '),
+    { ...nominal, conditions: 'Питание 5 В. Выводы 1 и 40 NC. Функциональный режим MFM 1 МГц.' },
+    'DIP-40',
+    controllerPins,
+  ),
+  stock(
     'YM2149F',
     'Yamaha',
     'Программируемый генератор звука, 3 канала',
@@ -517,7 +577,7 @@ export const stockParts = [
   }),
   ...ls.map(([kind, code, riseNs, fallNs, path, mhz]) => {
     const order = ttlOrders[kind]
-    const load = ['mux257', 'buffer240', 'buffer241', 'buffer244', 'reg374'].includes(kind)
+    const load = ['mux257', 'buffer240', 'buffer241', 'buffer244', 'buffer367', 'reg374'].includes(kind)
       ? '667 Ом, 45 пФ'
       : '2 кОм, 15 пФ'
     return stock(
