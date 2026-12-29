@@ -18,6 +18,7 @@ const define = {
       .update(hash('src/pin-board.ts'))
       .update(hash('src/clock-chain.ts'))
       .update(hash('src/rgb.ts'))
+      .update(hash('src/scan.ts'))
       .update(hash('src/logic-capture.ts'))
       .update(hash('src/bus-logic.ts'))
       .update(hash('src/memory-bus.ts'))

@@ -84,7 +84,9 @@ export function resolvePinBoard(p: Project, nets: Map<string, string>) {
   }
   const monitors = parts('RGB')
   if (monitors.length > 1) fail(monitors[1], 'допускается один RGB-монитор')
-  if (monitors.length || p.components.some((c) => isCounter(c.part?.behavior.kind))) {
+  const scans = parts('SCAN')
+  if (scans.length > 1) fail(scans[1], 'допускается один контроллер развёртки')
+  if (scans.length || monitors.length || p.components.some((c) => isCounter(c.part?.behavior.kind))) {
     try {
       const chain = clockChain(p, nets, clock, cpu, high, low)
       result.clock = chain
@@ -120,7 +122,15 @@ export function resolvePinBoard(p: Project, nets: Map<string, string>) {
   }
   unique(clock, 'clk')
   unique(clock, 'reset')
-  if (!terminals.length) expect(cpu, 'int', high, 'VCC или /INT консоли')
+  if (scans.length) {
+    const scan = scans[0]
+    expect(scan, 'vcc', high, 'VCC')
+    expect(scan, 'gnd', low, 'GND')
+    expect(scan, 'reset', net(clock, 'reset'), '/RESET')
+    expect(cpu, 'int', net(scan, 'int'), '/INT от ' + scan.id)
+    unique(scan, 'int')
+    if (terminals.length) fail(scan, 'конфликт /INT консоли и развёртки')
+  } else if (!terminals.length) expect(cpu, 'int', high, 'VCC или /INT консоли')
   for (const io of terminals) {
     for (const k of catalog.ZIO.pins) expect(io, k, net(cpu, k), cpu.id + '.' + k.toUpperCase())
     unique(io, 'int')

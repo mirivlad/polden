@@ -729,7 +729,11 @@ function render() {
         'Подключите генератор к счётчику, а один из выходов к CLK процессора. Входы управления задайте через VCC, GND или логический вход.',
       )
   }
-  if (c?.model === 'MATRIX')
+  if (c?.model === 'SCAN')
+    el('properties').append(
+      'Функциональный модуль. PCLK = 2 × CLK, /RESET, /INT, питание. SEL и /REQ выбирают видеочтение по V0…V12. Подведите D0…D7, BORDER0…2 и подключите RGBI.',
+    )
+  else if (c?.model === 'MATRIX')
     el('properties').append(
       'Входы KA0…KA7 выбирают строки нулём. Пять выходов KD0…KD4 с подтяжкой подайте на буфер с третьим состоянием.',
     )
@@ -740,10 +744,12 @@ function render() {
       'Подключите CLOCK, /RESET, SEL, A8, A9, BDIR, BC2, BC1 и шину DA. Поддерживаются три тона с фиксированной громкостью. Прибор для выхода OUT находится в лаборатории.',
     )
   else if (c?.model === 'AUDIO')
-    el('properties').append('Соедините SIGNAL с OUT A, B или C микросхемы YM2149F.')
+    el('properties').append(
+      'Подключите SIGNAL к OUT A, B, C микросхемы YM2149F или к выходу Q регистра порта без /OE.',
+    )
   else if (c?.model === 'RGB') {
     el('properties').append(
-      'Подайте пиксельный такт PCLK, строчную HS и кадровую VS синхронизацию, цвет R, G, B и яркость I. Низкий уровень HS или VS гасит луч. Источники — генератор, делители, постоянные уровни.',
+      'Подайте пиксельный такт PCLK, строчную HS и кадровую VS синхронизацию, цвет R, G, B и яркость I. Низкий уровень HS или VS гасит луч. Источники — модуль развёртки, генератор, делители и постоянные уровни.',
     )
   } else if (c && c.model !== 'TTL' && retro.includes(c.model)) {
     const buses = document.createElement('button')

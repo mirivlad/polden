@@ -505,7 +505,10 @@ export function pinPositions(c: Component, p: Project) {
       x = side ? -60 : 60
       y = ((side ? index : index - left) - ((side ? left : pins.length - left) - 1) / 2) * 40
     }
-    if (c.model === 'MATRIX' || c.model === 'KEMP' || c.model === 'AUDIO') {
+    if (c.model === 'SCAN') {
+      x = index < 18 ? -160 : 160
+      y = index < 18 ? (2 * index - 17) * 10 : (index - 27) * 20
+    } else if (c.model === 'MATRIX' || c.model === 'KEMP' || c.model === 'AUDIO') {
       x = -retroSize(c.model)[0]
       y = (2 * index + 1 - pins.length) * 10
     } else if (c.model === 'RGB') {

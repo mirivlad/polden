@@ -1,3 +1,4 @@
+import { scanPins } from './scan'
 import { rgbPins } from './rgb'
 import type { Component } from './project'
 import { memoryLines } from '../../components/part'
@@ -283,7 +284,19 @@ Object.assign(params, {
 })
 
 // A, D and CTRL are grouped connectors. Individual selects and INT remain explicit.
-export const pinBoard = ['ZCPU', 'DEC138', 'ZGEN', 'ZIO', 'RGB', 'MATRIX', 'KEMP', 'AUDIO', 'PSG', 'TTL']
+export const pinBoard = [
+  'ZCPU',
+  'DEC138',
+  'ZGEN',
+  'ZIO',
+  'RGB',
+  'MATRIX',
+  'KEMP',
+  'AUDIO',
+  'PSG',
+  'SCAN',
+  'TTL',
+]
 export const retro = [...pinBoard, 'Z80', 'DEC', 'ROM', 'RAM', 'KEY', 'TTY', 'TAP']
 export const poweredModel = (c: Component) =>
   (retro.includes(c.model) && !standaloneGate(c)) || ['AVR', 'LCD', 'HEAT'].includes(c.model)
@@ -295,6 +308,13 @@ catalog.Z80 = {
   defaults: { frequency: 2000000 },
   unit: 'Гц',
   symbol: chip + 'M-9 -10H9L-9 10H9',
+}
+catalog.SCAN = {
+  name: 'Развёртка 256 × 192 · атрибуты',
+  pins: scanPins,
+  defaults: {},
+  unit: '',
+  symbol: chip,
 }
 catalog.MATRIX = {
   name: 'Матричная клавиатура 8 × 5',
@@ -395,6 +415,7 @@ export function retroSize(model: string) {
   if (model === 'MATRIX') return [220, 170]
   if (model === 'KEMP') return [180, 100]
   if (model === 'AUDIO') return [150, 64]
+  if (model === 'SCAN') return [160, 200]
   if (model === 'RGB') return [200, 160]
   if (model === 'ZIO') return [220, 220]
   if (model === 'TAP') return [100, 262]

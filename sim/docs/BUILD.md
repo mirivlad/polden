@@ -111,6 +111,9 @@ SIM_URL=http://127.0.0.1:18744 node tests/rgb.mjs
 z80asm -o /tmp/ports.bin tests/z80/ports.asm
 Z80_PORTS=/tmp/ports.bin node --test tests/ports.test.mjs
 SIM_URL=http://127.0.0.1:18744 node tests/ports.mjs
+z80asm -o /tmp/screen.bin tests/z80/screen.asm
+Z80_SCREEN=/tmp/screen.bin node --test tests/screen.test.mjs
+SIM_URL=http://127.0.0.1:18744 node tests/screen.mjs
 SIM_URL=http://127.0.0.1:18744 node tests/semiconductors.mjs
 ```
 

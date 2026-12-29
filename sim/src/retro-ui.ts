@@ -11,14 +11,18 @@ export function retroPart(c: Component, p: Project, selected: boolean) {
   const w = width - 14
   const legs = pinPositions({ ...c, turn: 0, x: 0, y: 0 }, p)
     .map(({ x, y }, i) => {
-      const label = catalog[c.model].pins[i].toUpperCase()
+      const role = catalog[c.model].pins[i]
+      const label =
+        (c.model === 'SCAN' && ['reset', 'int', 'req'].includes(role) ? '/' : '') + role.toUpperCase()
       return `<path d="M${x} ${y}h${x < 0 ? 14 : -14}" stroke="currentColor"/><text class="chip-pin" x="${x < 0 ? 6 - w : w - 6}" y="${y + 4}" text-anchor="${x < 0 ? 'start' : 'end'}">${label}</text>`
     })
     .join('')
   const a = c.params
   const id = c.id
   let face = ''
-  if (c.model === 'MATRIX' || c.model === 'KEMP') face = contactFace(id, c.model)
+  if (c.model === 'SCAN')
+    face = `<text class="name" text-anchor="middle" y="-10">${id}</text><text text-anchor="middle" y="12">256 × 192</text>`
+  else if (c.model === 'MATRIX' || c.model === 'KEMP') face = contactFace(id, c.model)
   else if (c.model === 'AUDIO')
     face = `<text class="name" x="16" y="-9" text-anchor="middle">${id}</text><text class="tone-value" x="16" y="16" text-anchor="middle">Измеритель тона</text>`
   else if (c.model === 'RGB') {
@@ -70,13 +74,13 @@ function paintMonitor(frame: RetroFrame) {
   const screen = document.querySelector<HTMLCanvasElement>('#sheet .rgb-screen')
   const status = document.querySelector('.rgb-status')
   const picture = frame.picture
-  if (!picture || !screen || !status || screen.dataset.ready) return
+  if (!picture || !screen || !status || screen.dataset.ready === String(picture.serial ?? 0)) return
   const { pixels, width, height, message, horizontal, vertical } = picture
   const frequency = 'HS ' + display(horizontal, 'Гц') + ' · VS ' + display(vertical, 'Гц')
   const title = message || width + ' × ' + height + ' · ' + frequency
   panel.querySelector('output')!.textContent = title
   status.textContent = title
-  screen.dataset.ready = 'true'
+  screen.dataset.ready = String(picture.serial ?? 0)
   if (message) return
   screen.width = width
   screen.height = height

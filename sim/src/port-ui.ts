@@ -236,11 +236,12 @@ export function portControls(project: Project, signal: AbortSignal) {
       }
       for (const meter of audio.meters) {
         const chip = audio.chips.find((c) => c.id === meter.chip)!
-        const tone = chip.channels[meter.channel]
+        const tone = meter.tone ?? chip.channels[meter.channel]
         const value = tone.unsupported
           ? tone.unsupported + ' вне модели'
           : display(tone.hz, 'Гц') + ' · ' + tone.peak + '/15'
-        sounds.get(meter.id)!.textContent = chip.id + ' · ' + 'ABC'[meter.channel] + ' · ' + value
+        sounds.get(meter.id)!.textContent =
+          meter.chip + ' · ' + (meter.tone ? 'Q' + meter.channel : 'ABC'[meter.channel]) + ' · ' + value
         const caption = document.querySelector('[data-id="' + meter.id + '"] .tone-value')
         if (caption) caption.textContent = value
         if (playing === meter.id && gain && oscillator && !paused) {

@@ -118,6 +118,7 @@ export function labelBuses(p: Project) {
   for (const key of ['rd', 'wr', ...memoryLines]) busNames.add(key.toUpperCase())
   for (const c of p.components.filter((c) => retro.includes(c.model))) {
     if (
+      c.model === 'SCAN' ||
       c.model === 'RGB' ||
       c.model === 'DEC138' ||
       c.model === 'TTL' ||

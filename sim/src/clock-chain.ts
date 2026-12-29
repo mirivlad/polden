@@ -48,7 +48,11 @@ export function clockChain(
     const set = (key: string, value: number) => levels.set(pins.get(key)!, value)
     return [{ c, kind, input, set, q: 0, prev: -1 }]
   })
-  const audioClocks = new Set(p.components.filter((c) => c.model === 'PSG').map((c) => c.id + '.clk'))
+  const clockInputs = new Set(
+    p.components
+      .filter((c) => c.model === 'PSG' || c.model === 'SCAN')
+      .map((c) => c.id + (c.model === 'SCAN' ? '.pclk' : '.clk')),
+  )
   const monitor = p.components.find((c) => c.model === 'RGB')
   if (target !== source && !outputs.has(target)) throw Error('Подключите CLK процессора к выходу делителя')
   for (const c of p.components) {
@@ -60,7 +64,7 @@ export function clockChain(
   for (const [key, wire] of nets) {
     if (
       !outputs.has(wire) ||
-      audioClocks.has(key) ||
+      clockInputs.has(key) ||
       key === cpu.id + '.clk' ||
       (monitor && key.startsWith(monitor.id + '.'))
     )
@@ -131,16 +135,17 @@ export function clockChain(
         }
       })
       const video =
-        monitor &&
-        rgbPins.map((pin) => {
-          const wire = net(monitor, pin)
-          const signal = channels[signals.indexOf(wire)]
-          const id = monitor.id + '.' + pin.toUpperCase()
-          const values = signal
-            ? Int8Array.from(signal.values)
-            : new Int8Array(period).fill(levels.get(wire) ?? -1)
-          return { id, name: labels.has(wire) ? id + ' · ' + labels.get(wire) : id, values }
-        })
+        monitor && !p.components.some((c) => c.model === 'SCAN')
+          ? rgbPins.map((pin) => {
+              const wire = net(monitor, pin)
+              const signal = channels[signals.indexOf(wire)]
+              const id = monitor.id + '.' + pin.toUpperCase()
+              const values = signal
+                ? Int8Array.from(signal.values)
+                : new Int8Array(period).fill(levels.get(wire) ?? -1)
+              return { id, name: labels.has(wire) ? id + ' · ' + labels.get(wire) : id, values }
+            })
+          : undefined
       const picture =
         monitor &&
         video &&

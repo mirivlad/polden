@@ -172,7 +172,7 @@ function backplane(p: Project) {
     hz: board?.hz ?? cpu.params.frequency,
     resetCycles: board?.resetCycles ?? 0,
     clock: board?.clock,
-    capture: logicCapture(p, nets, cpu, board?.clock, board?.probes),
+    capture: logicCapture(p, nets, cpu, board?.clock, board?.probes, dynamic?.display?.monitor),
   }
 }
 
@@ -191,7 +191,7 @@ export function computer(p: Project, wasm: WebAssembly.Module) {
   let held = 0,
     driven = false
   function tick() {
-    const irq = keyboards.some((k) => k.irq && k.keys.length)
+    const irq = dynamic?.display?.tick() || keyboards.some((k) => k.irq && k.keys.length)
     pins = core.tick(data, Number(irq))
     cycles++
     transfer()
@@ -261,7 +261,7 @@ export function computer(p: Project, wasm: WebAssembly.Module) {
     }
     driven = driver !== 'Z'
     if (pins & HALT) return
-    if (!warning && (driver === 'Z' || (write && !target) || kind === 'WR!'))
+    if (!warning && !(ack && dynamic?.display) && (driver === 'Z' || (write && !target) || kind === 'WR!'))
       warning =
         'PC ' +
         hex(pc) +
@@ -296,8 +296,9 @@ export function computer(p: Project, wasm: WebAssembly.Module) {
       const regs = new Uint16Array(core.memory.buffer, core.registers(), 13)
       return {
         audio: dynamic?.audio(cycles - resetCycles),
-        picture:
-          clock?.picture && (cycles - resetCycles) * clock.divide >= clock.channels[0].values.length
+        picture: dynamic?.display
+          ? dynamic.display.picture()
+          : clock?.picture && (cycles - resetCycles) * clock.divide >= clock.channels[0].values.length
             ? clock.picture
             : undefined,
         waveform: analyze ? capture.read(cycles, resetCycles, hz) : undefined,

@@ -1,3 +1,4 @@
+import { scanner } from './scan'
 import { ym2149 } from '../../components/ym2149'
 import type { clockChain } from './clock-chain'
 import { catalog } from './catalog'
@@ -7,7 +8,8 @@ import { decode } from './resources'
 import type { Project, Component } from './project'
 
 export const banked = (c: Component) =>
-  ['TTL', 'MATRIX', 'KEMP', 'PSG', 'AUDIO'].includes(c.model) || c.part?.behavior.kind.endsWith('512x8')
+  ['TTL', 'MATRIX', 'KEMP', 'PSG', 'AUDIO', 'SCAN'].includes(c.model) ||
+  c.part?.behavior.kind.endsWith('512x8')
 type Line = { v: number; key: string; driver: string }
 type Input = (key: string) => Line
 const bus = (n: Input, key: string, width: number) => Array.from({ length: width }, (_, i) => n(key + i))
@@ -225,6 +227,16 @@ export function memoryBus(
     else if (['AND', 'OR', 'XOR'].includes(c.model))
       gate('y', ['a', 'b'], (a, b) => (c.model === 'AND' ? a & b : c.model === 'OR' ? a | b : a ^ b))
   }
+  const scan = p.components.find((c) => c.model === 'SCAN')
+  const video = scan && pin(scan)
+  if (video && scan) {
+    for (const role of catalog.SCAN.pins.slice(15)) {
+      const l = video(role)
+      own(l, scan.id + '.' + role)
+      sources.add(l)
+      l.v = Number(role === 'req' || role === 'int')
+    }
+  }
   for (const l of shared)
     if (sources.has(l) || outputs.has(l)) throw Error('Замыкание шины данных · ' + l.key)
   const steps: (() => void)[] = [],
@@ -245,6 +257,11 @@ export function memoryBus(
   for (const b of buffers) {
     visit(b.oe)
     visit(b.from)
+  }
+  const border = video ? bus(video, 'border', 3) : []
+  for (const l of border) {
+    visit(l)
+    if (!sources.has(l)) throw Error(l.key + ' · подключите вход цвета рамки')
   }
   const generator = p.components.find((c) => c.model === 'ZGEN')
   const sound = p.components
@@ -299,8 +316,37 @@ export function memoryBus(
     .map((c) => {
       const source = pin(c)('signal')
       const chip = sound.find((s) => s.channels.includes(source))
-      if (!chip) throw Error(c.id + ' · подключите SIGNAL к OUT A, B или C')
-      return { id: c.id, chip: chip.id, channel: chip.channels.indexOf(source) }
+      if (chip)
+        return {
+          id: c.id,
+          chip: chip.id,
+          channel: chip.channels.indexOf(source),
+          sample: undefined,
+          tone: undefined,
+        }
+      const latch = registers.find((r) => !r.oe && r.q === source)
+      if (!latch) throw Error(c.id + ' · подключите SIGNAL к OUT A, B, C или Q регистра без /OE')
+      const [id, q] = latch.name.split('.')
+      const rate = clock?.hz ?? generator!.params.frequency
+      let level = latch.value,
+        rise = -1,
+        period = 0
+      return {
+        id: c.id,
+        chip: id,
+        channel: Number(q.slice(1)),
+        sample(tick: number) {
+          if (level === 0 && latch.value === 1) {
+            if (rise >= 0) period = tick - rise
+            rise = tick
+          }
+          level = latch.value
+        },
+        tone(tick: number) {
+          const hz = period > 0 && tick - rise < 2 * period ? rate / period : 0
+          return { hz, level, peak: hz ? 15 : 0, unsupported: '' }
+        },
+      }
     })
   function settle() {
     for (const r of registers) {
@@ -373,6 +419,79 @@ export function memoryBus(
     latched: c.d.some((l) => latchInputs.has(l)),
     viaWrite: c.d.some((l) => writer.has(l)),
   }))
+  function connectVideo(scan: Component, at: Input) {
+    const wire = nets.get(scan.id + '.pclk')
+    const pixel = clock?.channels.find((c) => c.wire === wire)
+    if (
+      !pixel ||
+      !clock ||
+      clock.divide % 2 ||
+      pixel.values.some((v, i) => {
+        const other = (i + clock.divide / 2) % pixel.values.length
+        return v === pixel.values[other]
+      }) ||
+      pixel.values.filter((v, i) => v !== pixel.values[(i + 1) % pixel.values.length]).length *
+        clock.divide !==
+        2 * pixel.values.length
+    )
+      throw Error(scan.id + ' · нужен PCLK удвоенной частоты CPU')
+    const monitor = p.components.find((c) => c.model === 'RGB')
+    if (monitor && pin(monitor)('pclk') !== at('pclk'))
+      throw Error(monitor.id + ' · проверьте PCLK от делителя')
+    const select = at('sel'),
+      request = at('req'),
+      address = bus(at, 'v', 13),
+      input = bus(at, 'd', 8)
+    // Remember the physical pins sampled on the last video read at each address.
+    // Debugging never issues extra video cycles or changes the page register.
+    const device = new Array<string>(8192)
+    const location = new Uint32Array(8192)
+    const bytes = new Uint8Array(8192)
+    function probe(a: number) {
+      const offset = a & 8191
+      if (!device[offset]) return
+      return (
+        scan.id +
+        ' · V ' +
+        hex(offset) +
+        ' → ' +
+        device[offset] +
+        ':' +
+        hex(location[offset], 5) +
+        ' = ' +
+        hex(bytes[offset], 2)
+      )
+    }
+    function fetchVideo(offset: number) {
+      select.v = 1
+      request.v = 0
+      for (let j = 0; j < 13; j++) address[j].v = (offset >> j) & 1
+      clear()
+      settle()
+      for (const chip of memory) {
+        if (chip.cs.v !== 0) continue
+        if (chip.we.v !== 1) throw Error(chip.id + ' · /WE при видеочтении')
+        if (chip.oe.v === 0) {
+          device[offset] = chip.id
+          location[offset] = read(chip.a)
+          driveByte(chip.d, chip.bytes[location[offset]], chip.names)
+        }
+      }
+      driveBuffers()
+      output()
+      const value = read(input)
+      bytes[offset] = value
+      select.v = 0
+      request.v = 1
+      clear()
+      return value
+    }
+    return {
+      probe,
+      ...scanner(at, border, fetchVideo, 2 * clock.hz, monitor && { id: monitor.id, input: pin(monitor) }),
+    }
+  }
+  const display = scan && video && connectVideo(scan, video)
   let last = ''
   function cycle(a: number, byte?: number, port = false, fetch = false, tick = 0) {
     const writing = byte !== undefined
@@ -428,15 +547,19 @@ export function memoryBus(
     if (!pending) output()
     const floating = !writing && data.some((l) => l.v === Z)
     const value = writing ? byte : read(data, true)
+    rd.v = wr.v = io.v = req.v = m1.v = clk.v = 1
+    settle()
+    target = capture() || target
+    if (port && writing) {
+      settle()
+      for (const meter of meters) meter.sample?.(tick)
+    }
     const id = port
       ? writing
         ? target
         : (data.find((l) => l.driver)?.driver.split('.')[0] ?? '')
       : (selected?.id ?? '')
     if (port && target) last = hex(a) + 'h ← ' + hex(value, 2) + 'h · ' + target
-    rd.v = wr.v = io.v = req.v = m1.v = clk.v = 1
-    settle()
-    capture()
     clear()
     return { id, offset, byte: value, floating, ram: selected?.ram }
   }
@@ -488,9 +611,12 @@ export function memoryBus(
       if (!i) map.push('Щуп ' + hex(base) + ' → ' + (r.floating ? 'Z' : r.id + ':' + hex(r.offset, 5)))
     }
     settle()
+    const videoRead = display?.probe(base)
+    if (videoRead) map.push(videoRead)
     return { block, map }
   }
   return {
+    display,
     cycle,
     inspect,
     key(id: string, pressed: boolean) {
@@ -499,6 +625,9 @@ export function memoryBus(
       change(pressed)
       return true
     },
-    audio: (tick: number) => ({ chips: sound.map((chip) => chip.state(tick)), meters }),
+    audio: (tick: number) => ({
+      chips: sound.map((chip) => chip.state(tick)),
+      meters: meters.map(({ id, chip, channel, tone }) => ({ id, chip, channel, tone: tone?.(tick) })),
+    }),
   }
 }

@@ -1,3 +1,4 @@
+import { rgbPins } from './rgb'
 import type { Component, Project } from './project'
 import type { resolvePinBoard } from './pin-board'
 type Board = NonNullable<ReturnType<typeof resolvePinBoard>>
@@ -22,6 +23,7 @@ export function logicCapture(
   cpu: Component,
   clock?: Board['clock'],
   probes?: Board['probes'],
+  monitor?: { id: string; history: Int8Array[] },
 ) {
   const words = new Int32Array(capacity),
     bytes = new Int16Array(capacity),
@@ -67,6 +69,18 @@ export function logicCapture(
             values[i] = c.values[(clock.origin + end - size + i) % c.values.length]
           channels.push({ id: c.id, name: c.name, values, digits: 0 })
         }
+      if (monitor && clock) {
+        rgbPins.forEach((role, j) => {
+          const id = monitor.id + '.' + role.toUpperCase()
+          const label = labels.get(nets.get(monitor.id + '.' + role))
+          const source = clock.channels.find((c) => c.wire === nets.get(monitor.id + '.pclk'))!
+          add(id, label ? id + ' · ' + label : id, (_, t) =>
+            j
+              ? monitor.history[j][Math.floor(t / divide) & 255]
+              : source.values[(t + clock.origin) % source.values.length],
+          )
+        })
+      }
       if (probes) {
         const lines = probes.outputs.map(([wire, node]) => {
           const values = new Int32Array(length)

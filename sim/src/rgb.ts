@@ -2,6 +2,7 @@
 // RGBI is latched at a rising pixel clock. /HS and /VS blank the raster while low.
 export const rgbPins = ['pclk', 'hs', 'vs', 'r', 'g', 'b', 'i']
 export type Picture = {
+  serial?: number
   id: string
   message: string
   horizontal: number
@@ -11,7 +12,7 @@ export type Picture = {
   pixels: Uint8Array
 }
 
-export function raster(id: string, signals: Int8Array[], rate: number): Picture {
+export function raster(id: string, signals: Int8Array[], rate: number, latched = false): Picture {
   const [clk, h, v, r, g, b, i] = signals
   const n = clk.length
   const result = {
@@ -45,7 +46,7 @@ export function raster(id: string, signals: Int8Array[], rate: number): Picture 
   if (!fields) return lost('VS')
   result.vertical = rate / fields.period
   if (fields.period % lines.period || fields.period <= lines.period) return lost('HS / VS')
-  if (!edges(clk)) return lost('PCLK')
+  if (!latched && !edges(clk)) return lost('PCLK')
   const rows: number[][] = []
   let row: number[] | undefined
   for (let offset = 0; offset < fields.period; offset++) {
@@ -60,9 +61,11 @@ export function raster(id: string, signals: Int8Array[], rate: number): Picture 
       row = []
       rows.push(row)
     }
-    if (rising(clk, t)) row.push(b[t] | (r[t] << 1) | (g[t] << 2) | (i[t] << 3))
+    if (latched || rising(clk, t)) row.push(b[t] | (r[t] << 1) | (g[t] << 2) | (i[t] << 3))
   }
   const width = rows[0]?.length
   if (!width || rows.some((line) => line.length !== width)) return lost('PCLK / HS')
-  return { ...result, width, height: rows.length, pixels: Uint8Array.from(rows.flat()) }
+  const pixels = new Uint8Array(width * rows.length)
+  rows.forEach((row, i) => pixels.set(row, i * width))
+  return { ...result, width, height: rows.length, pixels }
 }
