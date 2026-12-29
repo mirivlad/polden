@@ -729,7 +729,11 @@ function render() {
         'Подключите генератор к счётчику, а один из выходов к CLK процессора. Входы управления задайте через VCC, GND или логический вход.',
       )
   }
-  if (c && c.model !== 'TTL' && retro.includes(c.model)) {
+  if (c?.model === 'RGB') {
+    el('properties').append(
+      'Подайте пиксельный такт PCLK, строчную HS и кадровую VS синхронизацию, цвет R, G, B и яркость I. Низкий уровень HS или VS гасит луч. Источники — генератор, делители, постоянные уровни.',
+    )
+  } else if (c && c.model !== 'TTL' && retro.includes(c.model)) {
     const buses = document.createElement('button')
     buses.id = 'z-buses'
     buses.textContent = 'Соединить шины'
@@ -1470,7 +1474,7 @@ try {
   if (count) el('drafts').textContent += ' (' + count + ')'
 } catch {}
 for (const [model, part] of Object.entries(catalog)) {
-  if (part.requiresPart || ['ZIO', 'ZGEN'].includes(model)) continue
+  if (part.requiresPart || ['ZIO', 'ZGEN', 'RGB'].includes(model)) continue
   const b = document.createElement('button')
   b.dataset.model = model
   b.innerHTML = `<svg viewBox="-45 -25 90 55"><path stroke="currentColor" stroke-width="4" fill="none" d="${part.symbol}"/></svg>${part.name}`

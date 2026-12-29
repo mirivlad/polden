@@ -843,3 +843,7 @@ body:not(.powered) #on-air { display:none }
 #logic-time {margin-right:auto}
 #logic-results {color:#ffd7bd}
 #logic-hint,#logic-rate {color:#b4cdd7}
+.rgb-screen {display:block;width:100%;height:100%;background:#0b2028;image-rendering:pixelated;pointer-events:none}
+#rgb-panel {display:grid;gap:6px;margin-bottom:14px}
+#rgb-panel .rgb-screen {height:auto;aspect-ratio:4/3}
+#rgb-panel output {font:12px/1.5 monospace}

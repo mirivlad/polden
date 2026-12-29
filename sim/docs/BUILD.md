@@ -107,6 +107,7 @@ SIM_URL=http://127.0.0.1:18744 Z80_MONITOR=/tmp/monitor.bin node tests/z80.mjs
 SIM_URL=http://127.0.0.1:18744 Z80_MONITOR=/tmp/monitor.bin node tests/pin-board.mjs
 SIM_URL=http://127.0.0.1:18744 node tests/parts.mjs
 SIM_URL=http://127.0.0.1:18744 node tests/ttl.mjs
+SIM_URL=http://127.0.0.1:18744 node tests/rgb.mjs
 SIM_URL=http://127.0.0.1:18744 node tests/semiconductors.mjs
 ```
 

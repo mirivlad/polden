@@ -1,3 +1,4 @@
+import { rgbPins } from './rgb'
 import type { Component } from './project'
 import { memoryLines } from '../../components/part'
 // Named pins remain stable when an instance moves or rotates.
@@ -282,7 +283,7 @@ Object.assign(params, {
 })
 
 // A, D and CTRL are grouped connectors. Individual selects and INT remain explicit.
-export const pinBoard = ['ZCPU', 'DEC138', 'ZGEN', 'ZIO', 'TTL']
+export const pinBoard = ['ZCPU', 'DEC138', 'ZGEN', 'ZIO', 'RGB', 'TTL']
 export const retro = [...pinBoard, 'Z80', 'DEC', 'ROM', 'RAM', 'KEY', 'TTY', 'TAP']
 export const poweredModel = (c: Component) =>
   (retro.includes(c.model) && !standaloneGate(c)) || ['AVR', 'LCD', 'HEAT'].includes(c.model)
@@ -294,6 +295,13 @@ catalog.Z80 = {
   defaults: { frequency: 2000000 },
   unit: 'Гц',
   symbol: chip + 'M-9 -10H9L-9 10H9',
+}
+catalog.RGB = {
+  name: 'Монитор RGBI',
+  pins: rgbPins,
+  defaults: {},
+  unit: '',
+  symbol: chip,
 }
 catalog.ZGEN = {
   name: 'Генератор и сброс',
@@ -369,6 +377,7 @@ Object.assign(params, {
   resetCycles: ['Сброс, тактов', ''],
 })
 export function retroSize(model: string) {
+  if (model === 'RGB') return [200, 160]
   if (model === 'ZIO') return [220, 220]
   if (model === 'TAP') return [100, 262]
   return model === 'TTY' ? [180, 110] : [100, model === 'ROM' || model === 'RAM' ? 82 : 64]

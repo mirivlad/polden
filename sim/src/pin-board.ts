@@ -82,7 +82,9 @@ export function resolvePinBoard(p: Project, nets: Map<string, string>) {
     const pin = c.part?.package.pins.find((q) => q.number === n)
     fail(c, (pin ? '№' + n + ' ' + pin.label : role.toUpperCase()) + ' → подключите ' + signal)
   }
-  if (p.components.some((c) => isCounter(c.part?.behavior.kind))) {
+  const monitors = parts('RGB')
+  if (monitors.length > 1) fail(monitors[1], 'допускается один RGB-монитор')
+  if (monitors.length || p.components.some((c) => isCounter(c.part?.behavior.kind))) {
     try {
       const chain = clockChain(p, nets, clock, cpu, high, low)
       result.clock = chain

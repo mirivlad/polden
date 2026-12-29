@@ -505,7 +505,10 @@ export function pinPositions(c: Component, p: Project) {
       x = side ? -60 : 60
       y = ((side ? index : index - left) - ((side ? left : pins.length - left) - 1) / 2) * 40
     }
-    if (c.model === 'ZGEN' || c.model === 'ZIO') {
+    if (c.model === 'RGB') {
+      x = -200
+      y = index * 40 - 120
+    } else if (c.model === 'ZGEN' || c.model === 'ZIO') {
       x = c.model === 'ZGEN' ? 100 : -220
       y = c.model === 'ZGEN' ? index * 40 - 20 : index * 20 - 200
     } else if (c.model === 'TAP') {

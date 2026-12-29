@@ -16,7 +16,8 @@ export function analyzer(inspect: () => void) {
   let frame: Waveform | undefined
   let a = 16,
     b = 0
-  const length = () => Math.min(Number(scale.value), frame?.channels[0].values.length ?? 0)
+  const length = () =>
+    Math.min(Number(scale.value), frame ? Math.max(...frame.channels.map((c) => c.values.length)) : 0)
   function draw() {
     const n = length(),
       width = canvas.clientWidth
@@ -56,14 +57,16 @@ export function analyzer(inspect: () => void) {
         if (last >= 0) period = j - last
         last = j
       }
+      const point = data.length - 1 - right
       results.children[index].textContent =
-        fmt(data[n - 1 - right]) + (period && !c.digits ? ' · ' + display(1 / (step * period), 'Гц') : '')
+        (point >= 0 ? fmt(data[point]) : '—') +
+        (period && !c.digits ? ' · ' + display(1 / (step * period), 'Гц') : '')
       ctx.beginPath()
-      for (let i = 0; i < n;) {
+      for (let i = 0; i < data.length;) {
         const v = data[i]
         let j = i + 1
-        while (j < n && data[j] === v) j++
-        const x = i * dx,
+        while (j < data.length && data[j] === v) j++
+        const x = (n - data.length + i) * dx,
           w = (j - i) * dx
         if (c.digits && v >= 0) {
           const bevel = Math.min(4, w / 3)
@@ -104,8 +107,13 @@ export function analyzer(inspect: () => void) {
   function update(data: Waveform) {
     if (!analyzing()) return
     if (!selectors.length) {
-      const ids =
-        data.divide > 1
+      if (data.video) {
+        scale.add(new Option('Развёртка RGB', '32768'))
+        scale.value = '32768'
+      }
+      const ids = data.video
+        ? data.video.slice(1)
+        : data.divide > 1
           ? [
               data.channels[1].id,
               data.channels.find((c) => c.id.endsWith('.Q0'))?.id ?? data.channels[2].id,
@@ -164,6 +172,7 @@ export function analyzer(inspect: () => void) {
     results.replaceChildren()
     rows.replaceChildren()
     selectors.length = 0
+    scale.querySelector('option[value="32768"]')?.remove()
     el('logic-time').textContent = el('logic-rate').textContent = ''
   }
   return {

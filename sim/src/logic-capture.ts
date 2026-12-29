@@ -4,8 +4,15 @@ type Board = NonNullable<ReturnType<typeof resolvePinBoard>>
 
 const capacity = 128
 const controls = ['M1', 'MREQ', 'IORQ', 'RD', 'WR', 'HALT', 'RFSH']
-export type Channel = { id: string; name: string; values: Int32Array; digits: number }
-export type Waveform = { channels: Channel[]; step: number; end: number; cycles: number; divide: number }
+export type Channel = { id: string; name: string; values: Int32Array | Int8Array; digits: number }
+export type Waveform = {
+  channels: Channel[]
+  video?: string[]
+  step: number
+  end: number
+  cycles: number
+  divide: number
+}
 
 // CPU bus pins are sampled once per T-state. The separate divider is resolved
 // on both generator edges. No memory probes or extra core ticks during readout.
@@ -50,6 +57,16 @@ export function logicCapture(
       if (clock)
         for (const c of clock.channels)
           add(c.id, c.name, (_, t) => c.values[(clock.origin + t) % c.values.length])
+      // A video frame is longer than the CPU history. Preserve two complete
+      // divider periods on the seven monitor inputs for sync measurements.
+      if (clock?.video)
+        for (const c of clock.video) {
+          const size = Math.min(end, 2 * c.values.length)
+          const values = new Int8Array(size)
+          for (let i = 0; i < size; i++)
+            values[i] = c.values[(clock.origin + end - size + i) % c.values.length]
+          channels.push({ id: c.id, name: c.name, values, digits: 0 })
+        }
       if (probes) {
         const lines = probes.outputs.map(([wire, node]) => {
           const values = new Int32Array(length)
@@ -73,7 +90,14 @@ export function logicCapture(
       for (let n = 0; n < 16; n++) add('A' + n, name('A' + n), (i) => (words[i] >>> n) & 1)
       for (let n = 0; n < 8; n++)
         add('D' + n, name('D' + n), (i) => (bytes[i] < 0 ? -1 : (bytes[i] >>> n) & 1))
-      return { channels, step: 1 / (hz * perTick), end: cycles * perTick, cycles, divide }
+      return {
+        channels,
+        video: clock?.video?.map((c) => c.id),
+        step: 1 / (hz * perTick),
+        end: cycles * perTick,
+        cycles,
+        divide,
+      }
     },
   }
 }

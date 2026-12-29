@@ -17,7 +17,12 @@ export function retroPart(c: Component, p: Project, selected: boolean) {
   const a = c.params
   const id = c.id
   let face = ''
-  if (c.model === 'ZGEN') {
+  if (c.model === 'RGB') {
+    face = `<rect x="-128" y="-132" width="290" height="218" rx="6" fill="#0b2028"/>
+      <foreignObject x="-124" y="-128" width="282" height="210"><canvas xmlns="http://www.w3.org/1999/xhtml" class="rgb-screen"></canvas></foreignObject>
+      <text class="name" x="16" y="110" text-anchor="middle">${id} · RGBI</text>
+      <text class="rgb-status" x="16" y="132" text-anchor="middle">PCLK ↑ · HS и VS активны при 0</text>`
+  } else if (c.model === 'ZGEN') {
     face =
       '<text text-anchor="middle" class="name" x="-14" y="-10">' +
       id +
@@ -55,7 +60,39 @@ export function retroPart(c: Component, p: Project, selected: boolean) {
    <rect class="chip" x="${-w}" y="${-h}" width="${2 * w}" height="${2 * h}" rx="7"/>${legs}${face}</g>`
 }
 
+function paintMonitor(frame: RetroFrame) {
+  const panel = el('rgb-panel')
+  if (!panel) return
+  const screen = document.querySelector<HTMLCanvasElement>('#sheet .rgb-screen')
+  const status = document.querySelector('.rgb-status')
+  const picture = frame.picture
+  if (!picture || !screen || !status || screen.dataset.ready) return
+  const { pixels, width, height, message, horizontal, vertical } = picture
+  const frequency = 'HS ' + display(horizontal, 'Гц') + ' · VS ' + display(vertical, 'Гц')
+  const title = message || width + ' × ' + height + ' · ' + frequency
+  panel.querySelector('output')!.textContent = title
+  status.textContent = title
+  screen.dataset.ready = 'true'
+  if (message) return
+  screen.width = width
+  screen.height = height
+  const ctx = screen.getContext('2d')!
+  const image = ctx.createImageData(width, height)
+  for (const [j, color] of pixels.entries()) {
+    const level = color & 8 ? 255 : 200
+    image.data[4 * j] = color & 2 ? level : 0
+    image.data[4 * j + 1] = color & 4 ? level : 0
+    image.data[4 * j + 2] = color & 1 ? level : 0
+    image.data[4 * j + 3] = 255
+  }
+  ctx.putImageData(image, 0, 0)
+  const copy = panel.querySelector('canvas')!
+  copy.width = width
+  copy.height = height
+  copy.getContext('2d')!.putImageData(image, 0, 0)
+}
 export function paintRetro(frame: RetroFrame) {
+  paintMonitor(frame)
   const pc = document.querySelector('[data-pc]')
   if (pc) pc.textContent = 'PC ' + hex(frame.pc)
   for (const t of frame.terminals) {
@@ -108,6 +145,13 @@ export function keyboardControls(p: Project, enqueue: (input: { id: string; valu
   const help = document.createElement('p')
   help.textContent = 'Щёлкните клавиатуру на схеме или поле ввода. Цифры и буквы поступают в порт сразу.'
   if (panel.childElementCount) panel.append(help)
+  if (p.components.some((c) => c.model === 'RGB')) {
+    const monitor = document.createElement('div')
+    monitor.id = 'rgb-panel'
+    monitor.innerHTML =
+      '<strong>RGBI</strong><canvas class="rgb-screen" aria-label="Изображение RGBI"></canvas><output>Ожидание синхронизации</output>'
+    panel.prepend(monitor)
+  }
   const map = document.createElement('pre')
   map.id = 'z-map'
   panel.append(map)

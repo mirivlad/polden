@@ -171,12 +171,14 @@ function backplane(p: Project) {
     dynamic,
     hz: board?.hz ?? cpu.params.frequency,
     resetCycles: board?.resetCycles ?? 0,
+    clock: board?.clock,
     capture: logicCapture(p, nets, cpu, board?.clock, board?.probes),
   }
 }
 
 export function computer(p: Project, wasm: WebAssembly.Module) {
-  const { cpu, memory, owners, keyboards, screens, map, hz, resetCycles, dynamic, capture } = backplane(p)
+  const { cpu, memory, owners, keyboards, screens, map, hz, resetCycles, dynamic, capture, clock } =
+    backplane(p)
   const core = new WebAssembly.Instance(wasm).exports as unknown as Core
   core.init()
   let cycles = resetCycles,
@@ -291,6 +293,10 @@ export function computer(p: Project, wasm: WebAssembly.Module) {
       const probe = dynamic?.inspect(address)
       const regs = new Uint16Array(core.memory.buffer, core.registers(), 13)
       return {
+        picture:
+          clock?.picture && (cycles - resetCycles) * clock.divide >= clock.channels[0].values.length
+            ? clock.picture
+            : undefined,
         waveform: analyze ? capture.read(cycles, resetCycles, hz) : undefined,
         pc,
         cycles,

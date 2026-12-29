@@ -117,7 +117,13 @@ export function labelBuses(p: Project) {
   )
   for (const key of ['rd', 'wr', ...memoryLines]) busNames.add(key.toUpperCase())
   for (const c of p.components.filter((c) => retro.includes(c.model))) {
-    if (c.model === 'DEC138' || c.model === 'TTL' || c.part?.behavior.kind.endsWith('512x8')) continue
+    if (
+      c.model === 'RGB' ||
+      c.model === 'DEC138' ||
+      c.model === 'TTL' ||
+      c.part?.behavior.kind.endsWith('512x8')
+    )
+      continue
     for (const { key, x, y } of pinPositions(c, p)) {
       const pin = key.split('.')[1]
       const text =
