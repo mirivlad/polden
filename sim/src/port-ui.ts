@@ -174,8 +174,16 @@ export function portControls(project: Project, signal: AbortSignal) {
         oscillator.connect(gain).connect(context.destination)
         oscillator.start()
       }
-      void context.resume()
       playing = playing === c.id ? undefined : c.id
+      if (playing && context.state !== 'running')
+        void context.resume().catch(() => {
+          // A reset may close this context while resume is pending.
+          if (signal.aborted || playing !== c.id) return
+          playing = undefined
+          mute()
+          button.setAttribute('aria-pressed', 'false')
+          button.textContent = 'Звук недоступен · повторить'
+        })
       for (const [id, b] of listen) {
         b.setAttribute('aria-pressed', String(id === playing))
         b.textContent = id === playing ? 'Выключить звук' : 'Слушать'

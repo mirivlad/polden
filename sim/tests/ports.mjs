@@ -54,6 +54,22 @@ for (const type of [chromium, firefox]) {
     await click('reset')
     await expect('8008  00 0C')
     assert.equal(await listen.getAttribute('aria-pressed'), 'false')
+    // Keep resume pending until close, even on hosts where audio starts instantly.
+    await page.evaluate(() => {
+      const audio = AudioContext.prototype
+      Object.defineProperty(audio, 'state', { get: () => 'suspended', configurable: true })
+      const close = audio.close
+      let rejectResume
+      audio.resume = () => new Promise((_, reject) => (rejectResume = reject))
+      audio.close = function () {
+        rejectResume(new Error('Closed before resume completed'))
+        return close.call(this)
+      }
+    })
+    await listen.click()
+    await click('reset')
+    await expect('8008  00 0C')
+    assert.deepEqual(errors, [])
     await click('leave')
     const pending = page.waitForEvent('download')
     await click('download')
