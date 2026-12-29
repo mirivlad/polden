@@ -87,3 +87,26 @@ test('shared bus: Z reads, release, mirror, contention and illegal writes', asyn
   at(p, 'ROM1.cs').text = 'VCC'
   assert.match(bus(p).inspect(0x4000).map.join(), /зеркало 0000/)
 })
+
+test('large-sheet zoom uses v11 only below the previous limit', async () => {
+  const p = await example()
+  p.view.zoom = 0.01
+  const saved = serialize(p)
+  assert.equal(JSON.parse(saved).schemaVersion, 11)
+  assert.equal(serialize(await open(Buffer.from(saved))), saved)
+  assert.throws(() => check({ ...p, schemaVersion: 10 }), /view.zoom/)
+  p.view.zoom = 0.009
+  assert.throws(() => check(p), /view.zoom/)
+  p.view.zoom = 0.25
+  assert.equal(JSON.parse(serialize(p)).schemaVersion, 10)
+})
+
+test('bus contention during a ROM write reports the instruction and target address', async () => {
+  const p = await example()
+  const image = await binaryROM(new File([Uint8Array.of(0x32, 0x34, 0x12)], 'probe.bin'))
+  p.resources = [image]
+  p.components.find((c) => c.model === 'ROM').firmware = image.id
+  at(p, 'ROM1.oe').text = 'GND'
+  const m = computer(p, wasm)
+  assert.throws(() => m.advance(20), /PC 0000 · WR 1234 · Конфликт выходов CPU1.D0 и ROM1.D0/)
+})

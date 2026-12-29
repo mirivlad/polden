@@ -280,6 +280,12 @@ export function power(
       if (drives) disk = disks.controls(reset)
       controller = new AbortController()
       ports = portControls(project, controller.signal)
+      const monitor = el('rgb-panel')
+      if (monitor) {
+        const panel = el('inputs')
+        panel.querySelector('section')!.prepend(monitor)
+        panel.scrollTop = 0
+      }
       for (const id of ['z-warning', 'z-trace', 'z-reg', 'z-memory']) el(id).textContent = ''
     } else controls(project, enqueue)
     if (

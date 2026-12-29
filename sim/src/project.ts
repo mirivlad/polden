@@ -120,7 +120,13 @@ const formatV10 = formatV9.extend({
     .max(500),
 })
 export const schemaV10 = z.toJSONSchema(formatV10)
-export type Project = z.infer<typeof formatV10>
+export const minZoom = 0.01
+const formatV11 = formatV10.extend({
+  schemaVersion: z.literal(11),
+  view: formatV10.shape.view.extend({ zoom: z.number().min(minZoom).max(4) }),
+})
+export const schemaV11 = z.toJSONSchema(formatV11)
+export type Project = z.infer<typeof formatV11>
 export type Component = Project['components'][number]
 export type Point = { x: number; y: number }
 export class Problem extends Error {
@@ -134,7 +140,7 @@ export class Problem extends Error {
 }
 export function blank(title = 'Без названия'): Project {
   return {
-    schemaVersion: 10,
+    schemaVersion: 11,
     resources: [],
     title,
     models: { ...build },
@@ -173,6 +179,7 @@ export function check(data: unknown): Project {
     formatV8,
     formatV9,
     formatV10,
+    formatV11,
   ]
   if (
     !data ||
@@ -205,7 +212,7 @@ export function check(data: unknown): Project {
   }
   const p: Project = {
     ...parsed.data,
-    schemaVersion: 10,
+    schemaVersion: 11,
     resources: parsed.data.schemaVersion === 1 ? [] : parsed.data.resources,
   }
   const files = new Set<string>()
@@ -456,6 +463,7 @@ function needsV10(c: Component) {
   return c.model === 'TTL' || c.part?.behavior.kind.endsWith('512x8')
 }
 export function fileVersion(p: Project) {
+  if (p.view.zoom < 0.25) return 11
   if (p.components.some(needsV10)) return 10
   if (p.labels.length > 200) return 9
   if (p.components.some(needsV8)) return 8

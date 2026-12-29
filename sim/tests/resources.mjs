@@ -109,7 +109,7 @@ for (const type of [chromium, firefox]) {
     for (const [change, match] of [
       [(doc) => (doc.resources[1].data = 'AAAAAAA='), 'SHA-256'],
       [(doc) => doc.resources.shift(), 'D1'],
-      [(doc) => (doc.schemaVersion = 11), 'Версия'],
+      [(doc) => (doc.schemaVersion = 12), 'Версия'],
     ]) {
       const doc = JSON.parse(portable)
       change(doc)

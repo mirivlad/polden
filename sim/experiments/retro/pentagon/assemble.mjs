@@ -2,6 +2,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { blank, serialize, pinPositions } from '../../../dist/project.js'
 import { stockParts, offsets, binding } from '../../../dist/parts.js'
+import { machineLevels, peripherals, machinePassport } from './machine.mjs'
 import { binaryROM } from '../../../dist/firmware.js'
 
 // Extra arguments select the XP9 strap and the diagnostic assembled from tests/z80/banks.asm.
@@ -11,11 +12,14 @@ if (
   (![128, 1024].includes(size) || !process.argv[5] || process.argv[2] === '--compact')
 )
   throw Error('assemble.mjs board.json out.psim [128|1024 banks.bin]')
+const machine = process.argv[6] === '--machine'
+if (machine && size !== 1024) throw Error('Для --machine нужен режим 1024')
 const full = process.argv[2] !== '--compact'
 const p = blank(full ? 'Pentagon 1024 ZP CE V3 · узел памяти' : 'Банковая память · Z80 и 2 × AS6C4008')
 function add(id, mark, x, y, connections) {
   const part = stockParts.find((item) => item.marking === mark)
-  if (!part && !['ZGEN', 'V', 'SCAN', 'RGB', 'MATRIX'].includes(mark)) throw Error(mark)
+  if (!part && !['ZGEN', 'V', 'SCAN', 'RGB', 'MATRIX', 'FLOPPY', 'KEMP', 'AUDIO'].includes(mark))
+    throw Error(mark)
   const model = part ? binding[part.behavior.kind] : mark
   const c = {
     id,
@@ -33,7 +37,7 @@ function add(id, mark, x, y, connections) {
             : {},
   }
   if (part) Object.assign(c, { part, offsets: offsets(part) })
-  else if (['V', 'ZGEN', 'RGB'].includes(mark)) c.lab = true
+  else if (['V', 'ZGEN', 'RGB', 'AUDIO'].includes(mark)) c.lab = true
   p.components.push(c)
   for (const point of pinPositions(c, p)) {
     const role = point.key.split('.')[1]
@@ -91,6 +95,10 @@ if (full) {
     [1, 33, 49, 50, 51, 85],
   ]
   if (size) rows.push([44, 43])
+  if (machine) {
+    Object.assign(levels, machineLevels)
+    rows.push([75, 76, 77, 88, 89, 90], [91, 98, 106, 104, 32, 20], [110, 111])
+  }
   const drives = new Set()
   for (const num of rows.flat()) {
     const source = table['DD' + num]
@@ -105,6 +113,17 @@ if (full) {
         source = table[id],
         mark = source.value.split('(')[0]
       const pins = source.pins.map((key, i) => {
+        if (machine) {
+          // CLK on DD76.1 is the FDD clock circuit, separate from CPU CLK.
+          if (num === 76 && [1, 2, 4, 5].includes(i)) return i < 3 ? 'GND' : ''
+          if (num === 20 && i === 10) return 'GND'
+          if (num === 85 && i === 7) return ''
+          if (num === 90 && [0, 16, 17, 24, 32].includes(i)) return ''
+          if (num === 110 || num === 111) {
+            if (i === 25) return 'VCC'
+            if ((i >= 5 && i <= 20) || i === 38 || i === 1 || i === 4) return ''
+          }
+        }
         if (size) {
           // The functional raster supplies B18 and /INT in place of DD51.8 and DD51.10.
           if (num === 51 && i === 7) return ''
@@ -130,21 +149,22 @@ if (full) {
       if (num === 36) rom = c
     }
   }
-  rom.imageOffset = 32768
+  if (!machine) rom.imageOffset = 32768
   add('ZGEN1', 'ZGEN', 1240, -940, { clk: size ? 'MASTER' : 'CLK', reset: 'RESET' })
   if (size) {
     p.title = 'Pentagon ZP CE V3 · ' + size + ' КиБ'
     // The test divider supplies CPU CLK, RAS and PCLK. DD8.4 strobes the border latch.
-    add('DD2', 'К555ИЕ5', 0, 2760, {
+    add('DD2', 'К555ИЕ5', 0, machine ? 4500 : 2760, {
       ...power,
       cka: 'MASTER',
       ckb: 'PCLK',
       q0: 'PCLK',
       q1: 'CLK',
+      ...(machine ? { q2: 'F1.75' } : {}),
       r1: 'GND',
       r2: 'GND',
     })
-    add('DD8', 'К555ЛЕ1', 680, 2760, {
+    add('DD8', 'К555ЛЕ1', 680, machine ? 4500 : 2760, {
       ...power,
       a2: 'DD51_12',
       b2: 'WR/',
@@ -156,8 +176,9 @@ if (full) {
       a4: 'GND',
       b4: 'GND',
     })
+    const bottom = machine ? 5080 : 3340
     const rgb = { pclk: 'PCLK', hs: 'HS', vs: 'VS', r: 'R', g: 'G', b: 'B', i: 'I' }
-    add('SCAN1', 'SCAN', 0, 3340, {
+    add('SCAN1', 'SCAN', 0, bottom, {
       ...power,
       ...rgb,
       reset: 'RESET',
@@ -169,14 +190,19 @@ if (full) {
       ...Object.fromEntries(videoLines.map((name, i) => ['v' + i, name])),
       ...Object.fromEntries(Array.from({ length: 8 }, (_, i) => ['d' + i, 'Q' + i])),
     })
-    add('RGB1', 'RGB', 680, 3340, rgb)
-    add('MATRIX1', 'MATRIX', -1000, 3340, {
+    add('RGB1', 'RGB', 680, bottom, rgb)
+    add('MATRIX1', 'MATRIX', -1000, bottom, {
       ...bus('kd', 5),
       ...Object.fromEntries(Array.from({ length: 8 }, (_, i) => ['ka' + i, 'A' + (8 + i)])),
     })
   }
+  if (machine) peripherals(add, power)
   add('V1', 'V', 1240, -700, { p: 'VCC', n: 'GND' })
-  p.view = size ? { x: 0, y: 3000, zoom: 0.38 } : { x: 0, y: -560, zoom: 0.39 }
+  p.view = machine
+    ? { x: 0, y: 4990, zoom: 0.39 }
+    : size
+      ? { x: 0, y: 3000, zoom: 0.38 }
+      : { x: 0, y: -560, zoom: 0.39 }
 } else {
   // A separate minimal, direct-address circuit for manual assembly.
   add('CPU1', 'Z84C0008PEG', -1040, 0, {
@@ -279,15 +305,24 @@ for (let i = 63; i >= 0; i--) {
 select(63)
 bytes.push(0x3e, 0xa5, 0x76)
 const image = size ? readFileSync(process.argv[5]) : Uint8Array.from(bytes)
-if (size) {
+if (machine) {
+  if (image.length !== 65536) throw Error('Ожидается machine.bin на 64 КиБ')
+} else if (size) {
   if (image.length !== 0x4080 || image[4] !== 64) throw Error('Ожидается banks.bin из tests/z80/banks.asm')
   image[4] = size / 16
 }
 const file = await binaryROM(
-  new File([image], size ? 'banks.bin' : full ? 'pages-7ffd.bin' : 'pages-linear.bin'),
+  new File(
+    [image],
+    machine ? 'machine.bin' : size ? 'banks.bin' : full ? 'pages-7ffd.bin' : 'pages-linear.bin',
+  ),
 )
 file.license = 'GPL-3.0-or-later'
-file.source = size ? 'Полдень-СИМ · tests/z80/banks.asm' : 'Полдень · эксперименты · assemble.mjs'
+file.source = machine
+  ? 'Полдень-СИМ · tests/z80/machine.asm'
+  : size
+    ? 'Полдень-СИМ · tests/z80/banks.asm'
+    : 'Полдень · эксперименты · assemble.mjs'
 p.resources.push(file)
 rom.firmware = file.id
 p.passport = {
@@ -319,4 +354,8 @@ if (size)
       'A5 — успех, EE — ошибка. Далее счётчик кадров, клавиши, 5A от второй страницы ПЗУ и число банков. После X по 8005h ожидается ' +
       (size === 128 ? '40h. Блокировка держится до сброса.' : '41h. Запись разрешена.'),
   }
+if (machine) {
+  p.title = 'Pentagon 1024 ZP CE V3 · диагностика'
+  p.passport = machinePassport
+}
 writeFileSync(process.argv[3], serialize(p))

@@ -204,7 +204,12 @@ export function computer(p: Project, wasm: WebAssembly.Module, media: (Medium | 
     const irq = dynamic?.display?.tick() || keyboards.some((k) => k.irq && k.keys.length)
     pins = core.tick(data, Number(irq))
     cycles++
-    transfer()
+    try {
+      transfer()
+    } catch (error) {
+      const op = pins & IORQ ? (pins & WR ? 'OUT' : 'IN') : pins & WR ? 'WR' : pins & M1 ? 'M1' : 'RD'
+      throw Error('PC ' + hex(pc) + ' · ' + op + ' ' + hex(pins & 65535) + ' · ' + (error as Error).message)
+    }
     capture.record(cycles, pins, driven ? data : -1, irq)
   }
   function transfer() {

@@ -56,6 +56,7 @@ import {
   selectMode,
   withVariant,
   fileVersion,
+  minZoom,
   type Variant,
   Problem,
   maxBytes,
@@ -620,11 +621,14 @@ function prop(
   label.append(input)
   el(parent).append(label)
 }
+function revisionLabel() {
+  const version = fileVersion(project)
+  el('rev').textContent = (version > 1 ? '.psim v' + version + ' · ' : '') + 'Ред. ' + revision
+}
 function render() {
   field('title').value = project.title
   field('mode').value = project.experiments[0].mode
-  const version = fileVersion(project)
-  el('rev').textContent = (version > 1 ? '.psim v' + version + ' · ' : '') + 'Ред. ' + revision
+  revisionLabel()
   el('variants').textContent =
     'Варианты…' + (project.variants?.length ? ' (' + project.variants.length + ')' : '')
   el('files').textContent =
@@ -1286,10 +1290,12 @@ sheet.onwheel = (e) => {
   e.preventDefault()
   const rect = sheet.getBoundingClientRect(),
     v = powered ? (deviceView ??= fittedView()) : project.view
-  const z = Math.min(4, Math.max(0.25, v.zoom * (e.deltaY > 0 ? 0.8 : 1.25)))
+  const z = Math.min(4, Math.max(minZoom, v.zoom * (e.deltaY > 0 ? 0.8 : 1.25)))
   v.x = bounded(v.x + (e.clientX - rect.left - rect.width / 2) * (1 / v.zoom - 1 / z))
   v.y = bounded(v.y + (e.clientY - rect.top - rect.height / 2) * (1 / v.zoom - 1 / z))
+  const versionChanged = !powered && (v.zoom < 0.25) !== (z < 0.25)
   v.zoom = z
+  if (versionChanged) revisionLabel()
   viewport(v)
 }
 sheet.ondragover = (e) => e.preventDefault()
@@ -1574,7 +1580,7 @@ function fittedView() {
         x: (l + r) / 2,
         y: (t + b) / 2,
         zoom: Math.max(
-          0.25,
+          minZoom,
           Math.min(1, sheet.clientWidth / (r - l + 180), sheet.clientHeight / (b - t + 140)),
         ),
       }
@@ -1586,8 +1592,9 @@ for (const [key, factor] of [
   ['fit', 0],
 ] as const)
   el(key).onclick = () => {
-    if (factor) project.view.zoom = Math.min(4, Math.max(0.25, project.view.zoom * factor))
+    if (factor) project.view.zoom = Math.min(4, Math.max(minZoom, project.view.zoom * factor))
     else project.view = fittedView()
+    revisionLabel()
     viewport()
   }
 el('mode').onchange = () => {

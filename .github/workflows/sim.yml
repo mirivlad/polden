@@ -93,6 +93,8 @@ jobs:
           Z80_BANKS=/tmp/banks.bin node --test tests/banks.test.mjs
           z80asm -o /tmp/disk.bin tests/z80/disk.asm
           Z80_DISK=/tmp/disk.bin node --test tests/disk.test.mjs
+          z80asm -o /tmp/machine.bin tests/z80/machine.asm
+          test "$(stat -c %s /tmp/machine.bin)" -eq 65536
           Z80_MONITOR=/tmp/monitor.bin node tests/z80.mjs
           Z80_MONITOR=/tmp/monitor.bin node tests/pin-board.mjs
           node tests/pages.mjs
