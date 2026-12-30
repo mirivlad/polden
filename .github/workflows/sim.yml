@@ -71,6 +71,7 @@ jobs:
           node tests/devices.mjs
           node tests/kicad.mjs
           node tests/supplier.mjs
+          node tests/ibis.mjs
           node tests/ttl.mjs
           node tests/rgb.mjs
           node tests/ports.mjs

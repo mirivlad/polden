@@ -1,3 +1,5 @@
+import { readIbis } from '../../components/ibis'
+export { readIbis }
 import { bindCard, readCard, readRatings } from '../../components/supplier'
 import { roles, validatePart } from '../../components/part'
 export { bindCard, readCard, readRatings }
@@ -167,9 +169,14 @@ export function setupSupplier(selected: () => Part | undefined, save: (part: Par
       const spice = input('model').files?.[0],
         csv = input('data').files?.[0]
       if (!spice && !csv) throw Error('Выберите модель или таблицу')
-      if ([spice, csv].some((f) => f && f.size > 65536)) throw Error('До 64 КиБ на файл')
+      const ibis = csv?.name.toLowerCase().endsWith('.ibs')
+      if (ibis && spice) throw Error('Для импорта IBIS оставьте поле SPICE пустым')
+      if (ibis && csv && csv.size > 2 * 1024 * 1024) throw Error('Размер IBIS превышает 2 МиБ')
+      if (!ibis && [spice, csv].some((f) => f && f.size > 65536)) throw Error('До 64 КиБ на файл')
       const card = spice ? readCard(await readFile(spice)) : undefined
-      const table = csv ? readRatings(await readFile(csv), p) : undefined
+      const buffer = csv ? await readFile(csv) : ''
+      const io = ibis ? readIbis(buffer, p) : undefined
+      const table = io ?? (csv ? readRatings(buffer, p) : undefined)
       if (version !== current) return
       const copy = structuredClone(p)
       copy.source += ' · ' + input('source').value.trim()
@@ -188,11 +195,19 @@ export function setupSupplier(selected: () => Part | undefined, save: (part: Par
         }
         preview.append('Сверены номера и имена всех выводов. ' + table.data.conditions + '\n')
         for (const key of Object.keys(ratingNames) as (keyof typeof ratingNames)[]) {
-          if (table.data[key] !== undefined)
+          if (copy.ratings[key] !== undefined && Object.hasOwn(table.data, key))
             preview.append(
-              ratingNames[key] + ' · ' + (p.ratings[key] ?? '—') + ' → ' + table.data[key] + '\n',
+              ratingNames[key] + ' · ' + (p.ratings[key] ?? '—') + ' → ' + copy.ratings[key] + '\n',
             )
         }
+      }
+      if (io) {
+        preview.append('ERC использует общие пороги входов. Ramp не меняет задержки и выходные уровни.\n')
+        const detail = document.createElement('details')
+        const summary = document.createElement('summary')
+        summary.textContent = 'Выводы и модели IBIS · ' + io.lines.length
+        detail.append(summary, io.lines.join('\n'))
+        preview.append(detail)
       }
       const ports: Record<string, number> = {}
       if (card) {
