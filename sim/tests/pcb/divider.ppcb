@@ -1,0 +1,209 @@
+{
+  "format": "polden.pcb/3",
+  "title": "Делитель напряжения",
+  "width": 115,
+  "height": 80,
+  "parts": [
+    {
+      "ref": "V1",
+      "marking": "Источник напряжения",
+      "footprint": "PinHeader_1x02_P2.54mm_Vertical",
+      "pins": [
+        {
+          "role": "p",
+          "label": "p",
+          "number": 1,
+          "pad": "1",
+          "net": 1
+        },
+        {
+          "role": "n",
+          "label": "n",
+          "number": 2,
+          "pad": "2",
+          "net": 2
+        }
+      ],
+      "x": 20,
+      "y": 40,
+      "layout": [
+        {
+          "pad": "1",
+          "x": 0,
+          "y": -1.27
+        },
+        {
+          "pad": "2",
+          "x": 0,
+          "y": 1.27
+        }
+      ]
+    },
+    {
+      "ref": "R1",
+      "marking": "Резистор",
+      "footprint": "R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal",
+      "pins": [
+        {
+          "role": "a",
+          "label": "a",
+          "number": 1,
+          "pad": "1",
+          "net": 1
+        },
+        {
+          "role": "b",
+          "label": "b",
+          "number": 2,
+          "pad": "2",
+          "net": 3
+        }
+      ],
+      "x": 60,
+      "y": 20,
+      "layout": [
+        {
+          "pad": "1",
+          "x": -5.08,
+          "y": 0
+        },
+        {
+          "pad": "2",
+          "x": 5.08,
+          "y": 0
+        }
+      ]
+    },
+    {
+      "ref": "R2",
+      "marking": "Резистор",
+      "footprint": "R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal",
+      "pins": [
+        {
+          "role": "a",
+          "label": "a",
+          "number": 1,
+          "pad": "1",
+          "net": 3
+        },
+        {
+          "role": "b",
+          "label": "b",
+          "number": 2,
+          "pad": "2",
+          "net": 2
+        }
+      ],
+      "x": 65,
+      "y": 60,
+      "layout": [
+        {
+          "pad": "1",
+          "x": 5.08,
+          "y": 0
+        },
+        {
+          "pad": "2",
+          "x": -5.08,
+          "y": 0
+        }
+      ]
+    }
+  ],
+  "nets": [
+    {
+      "names": [],
+      "external": false
+    },
+    {
+      "names": [
+        "GND"
+      ],
+      "external": false
+    },
+    {
+      "names": [],
+      "external": false
+    }
+  ],
+  "mechanics": {
+    "thickness": 1.6,
+    "holes": [
+      {
+        "x": 6,
+        "y": 6,
+        "diameter": 3.2
+      }
+    ],
+    "connectors": []
+  },
+  "rules": {
+    "drill": 0.8,
+    "diameter": 1.6,
+    "clearance": 0.2
+  },
+  "tracks": [
+    {
+      "from": {
+        "ref": "V1",
+        "pad": "1"
+      },
+      "to": {
+        "ref": "R1",
+        "pad": "1"
+      },
+      "layer": "F.Cu",
+      "width": 0.4,
+      "bends": [
+        {
+          "x": 20,
+          "y": 20
+        }
+      ]
+    },
+    {
+      "from": {
+        "ref": "R1",
+        "pad": "2"
+      },
+      "to": {
+        "ref": "R2",
+        "pad": "1"
+      },
+      "layer": "F.Cu",
+      "width": 0.4,
+      "bends": [
+        {
+          "x": 85,
+          "y": 20
+        },
+        {
+          "x": 85,
+          "y": 60
+        }
+      ]
+    },
+    {
+      "from": {
+        "ref": "R2",
+        "pad": "2"
+      },
+      "to": {
+        "ref": "V1",
+        "pad": "2"
+      },
+      "layer": "B.Cu",
+      "width": 0.4,
+      "bends": [
+        {
+          "x": 65,
+          "y": 70
+        },
+        {
+          "x": 20,
+          "y": 70
+        }
+      ]
+    }
+  ]
+}

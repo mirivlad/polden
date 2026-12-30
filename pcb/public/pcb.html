@@ -29,6 +29,13 @@
 <div id="violations" role="status"></div>
 </section>
 <aside>
+<details id="exchange">
+<summary>Обмен с KiCad 9</summary>
+<p>Прямоугольная плата, круглые сквозные площадки, два слоя. Перед загрузкой изменений сохраните исходный .ppcb.</p>
+<button id="to-kicad">Выгрузить .kicad_pcb</button>
+<label>Принять размещение и дорожки<input id="from-kicad" type="file" accept=".kicad_pcb"></label>
+<p id="exchange-error" role="alert"></p>
+</details>
 <details id="copper">
 <summary>Дорожки и зазоры</summary>
 <p>Сквозные круглые площадки по всей плате. Размеры в мм. Уточните по чертежам деталей.</p>

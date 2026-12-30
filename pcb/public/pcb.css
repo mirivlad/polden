@@ -55,3 +55,6 @@ summary{font-weight:600;cursor:pointer}
 #violations{max-height:105px;overflow:auto;color:#8c3d21;white-space:pre-line}
 #route-info{margin:6px 0}
 #violations.clean{color:#086351}
+#exchange{margin-bottom:10px}
+#exchange label{margin-top:10px}
+#exchange-error{color:#982d20}

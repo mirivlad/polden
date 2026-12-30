@@ -1,8 +1,8 @@
 import { validatePart, type Part, type Contact, type Section } from './part'
 
 // Read data only. No path, URL, environment variable or model reference is resolved.
-type List = (List | string)[]
-function parse(text: string, root: string): List {
+export type List = (List | string)[]
+export function parse(text: string, root: string): List {
   if (text.length > 8 * 1024 * 1024) throw Error('Размер файла превышает 8 МиБ')
   const rows: List = []
   const stack = [rows]
@@ -28,14 +28,14 @@ function parse(text: string, root: string): List {
     throw Error('Ожидается ' + root)
   return doc
 }
-function all(row: List, key: string) {
+export function all(row: List, key: string) {
   return row.filter((v): v is List => Array.isArray(v) && v[0] === key)
 }
-function atom(row: List, index = 1) {
+export function atom(row: List, index = 1) {
   if (typeof row[index] !== 'string') throw Error('Проверьте значение поля KiCad')
   return row[index]
 }
-function field(row: List, key: string) {
+export function field(row: List, key: string) {
   const found = all(row, key)
   if (found.length !== 1) throw Error('Требуется одно поле ' + key)
   return atom(found[0])

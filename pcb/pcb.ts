@@ -1,3 +1,4 @@
+import { exportBoard, readRouting } from './kicad'
 import { contactGroup } from './copper'
 import { routing } from './routing'
 import { geometry, housingModel } from './mechanical'
@@ -453,6 +454,7 @@ function load(data: unknown) {
   const next = checkBoard(data)
   if (!next.parts.length) throw Error('Нет позиций устройства для передачи на плату')
   board = next
+  el('exchange-error').textContent = ''
   router.load()
   el('title').textContent = board.title
   ref.replaceChildren(...board.parts.map((c) => new Option(c.ref + ' · ' + c.marking, c.ref)))
@@ -512,6 +514,46 @@ function save(text: string, extension: string) {
   a.click()
   a.remove()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+function readyForExchange() {
+  if (field('save').disabled || router.active())
+    throw Error('Проверьте размеры и завершите прокладку дорожки')
+}
+el('to-kicad').onclick = () => {
+  try {
+    readyForExchange()
+    save(exportBoard(board), '.kicad_pcb')
+    el('exchange-error').textContent = ''
+  } catch (e) {
+    el('exchange-error').textContent = (e as Error).message
+  }
+}
+field('from-kicad').onchange = async () => {
+  const input = field('from-kicad'),
+    file = input.files?.[0]
+  if (!file) return
+  input.value = ''
+  try {
+    readyForExchange()
+    if (file.size > 8 * 1024 * 1024) throw Error('Файл больше 8 МиБ')
+    const target = board,
+      before = JSON.stringify(board)
+    const text = await file.text()
+    if (board !== target || before !== JSON.stringify(board))
+      throw Error('Плата изменилась. Выберите файл заново.')
+    readyForExchange()
+    const next = readRouting(board, text)
+    if (next.format !== 'polden.pcb/3') throw Error('Нет данных о разводке')
+    const message =
+      'Заменить размещение и дорожки текущей платы? Получено позиций ' +
+      next.parts.length +
+      ', дорожек ' +
+      next.tracks.length +
+      '. Схема и сети сохранятся. Графика и 3D-модели KiCad не переносятся.'
+    if (confirm(message)) load(next)
+  } catch (e) {
+    el('exchange-error').textContent = (e as Error).message
+  }
 }
 el('save').onclick = () => save(JSON.stringify(checkBoard(board)), '.ppcb')
 el('bom').onclick = () => save(bom(board), '.csv')
