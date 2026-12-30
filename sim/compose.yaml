@@ -1,6 +1,6 @@
 services:
   polden-sim:
-    image: ghcr.io/mirivlad/polden-sim:v1.26.0
+    image: ghcr.io/mirivlad/polden-sim:v1.27.0
     ports:
       - "${SIM_PORT:-18744}:8080"
     restart: unless-stopped
