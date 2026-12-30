@@ -296,9 +296,24 @@
       </div>
       <div class="part-body"><div id="part-list"></div><div>
         <div class="part-row"><button id="part-place">На схему</button><button id="part-compare">Сравнить с…</button>
-          <button id="part-replace" hidden>Заменить</button><button id="part-copy">Изменить копию</button><button id="part-export">JSON ↓</button></div>
+          <button id="part-replace" hidden>Заменить</button><button id="part-copy">Изменить копию</button><button id="sup-open">Модель и паспорт…</button><button id="part-export">JSON ↓</button></div>
         <p id="part-note" role="status"></p><div id="part-detail"></div>
       </div></div>
+    </dialog>
+    <dialog id="sup-dialog" aria-labelledby="sup-title">
+      <div class="part-row"><h2 id="sup-title">Модель и паспорт</h2><button id="sup-close">Закрыть</button></div>
+      <p id="sup-base"></p>
+      <form id="sup-form">
+        <label>Модель SPICE (.model)<input type="file" id="sup-model" accept=".lib,.mod,.cir,.sp,.txt"></label>
+        <label>Параметры производителя (.csv)<input type="file" id="sup-data" accept=".csv"></label>
+        <label>Источник новых данных<input id="sup-source" maxlength="256" required></label>
+        <label>Лицензия новых данных<input id="sup-license" maxlength="100" required></label>
+        <label>Ревизия копии<input id="sup-revision" maxlength="24" required></label>
+        <button>Сопоставить</button>
+      </form>
+      <div id="sup-preview"></div>
+      <div id="sup-error" role="alert"></div>
+      <button id="sup-save" hidden>Сохранить копию в личной библиотеке</button>
     </dialog>
     <dialog id="ki-dialog" aria-labelledby="ki-title">
       <div class="part-row"><h2 id="ki-title">Импорт из KiCad</h2><button id="ki-close">Закрыть</button></div>

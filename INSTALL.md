@@ -19,7 +19,7 @@ docker compose up -d --wait
 docker run --rm -p 127.0.0.1:8086:8080 ghcr.io/mirivlad/polden:v0.8.2
 
 # Только СИМ
-docker run --rm -p 127.0.0.1:18744:8080 ghcr.io/mirivlad/polden-sim:v1.18.0
+docker run --rm -p 127.0.0.1:18744:8080 ghcr.io/mirivlad/polden-sim:v1.19.0
 ```
 
 Прежний путь `webcad/compose.yaml` для САПР сохранён. Для СИМ используйте `sim/compose.yaml` из опубликованного тега `sim-vX.Y.Z`.

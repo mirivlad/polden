@@ -1,4 +1,4 @@
-import { setupKiCad } from './import-parts'
+import { setupKiCad,setupSupplier } from './import-parts'
 import { coefficientNames, coefficients, type Part, type Contact, type Behavior } from '../../components/part'
 import {
   stockParts,
@@ -39,13 +39,23 @@ function compare(list: Part[]) {
       if (new Set(cells).size > 1) row.className = 'difference'
       for (const value of cells) {
         const td = row.insertCell()
-        if (key === 'Источник' && /^https:\/\//.test(value)) {
+        if (key !== 'Источник') {
+          td.textContent = value
+          continue
+        }
+        for (const source of value.split(' · ')) {
+          if (td.childNodes.length) td.append(' · ')
+          if (!/^https:\/\/[^\s]+$/.test(source)) {
+            td.append(source)
+            continue
+          }
           const a = node('a', 'Открыть источник ↗')
-          a.href = value
+          a.href = source
+          a.title = source
           a.target = '_blank'
           a.rel = 'noopener noreferrer'
           td.append(a)
-        } else td.textContent = value
+        }
       }
     }
   }
@@ -139,7 +149,7 @@ export function initParts(
       list.append(btn)
     }
     if (!selected) list.textContent = 'Нет подходящих деталей. Измените фильтры.'
-    for (const id of ['part-place', 'part-copy', 'part-export', 'part-compare'])
+    for (const id of ['part-place', 'part-copy', 'part-export', 'part-compare','sup-open'])
       field(id).disabled = !selected && !(baseline && id === 'part-compare')
     el('part-compare').textContent = baseline ? 'Завершить сравнение' : 'Сравнить с…'
     note.textContent = baseline
@@ -212,6 +222,7 @@ export function initParts(
   el('part-export').onclick = () => download(JSON.stringify(selected, null, 2), selected!.marking + '.json')
   el('part-close').onclick = () => dialog.close()
   setupKiCad(save)
+  setupSupplier(()=>selected,save)
   el('part-new').onclick = () => design(save)
   el('part-copy').onclick = () => design(save, selected)
   el('part-import').onclick = () => field('part-json').click()

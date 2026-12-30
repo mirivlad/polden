@@ -872,13 +872,19 @@ body:not(.powered) #on-air { display:none }
 #sheet .net-routes:has(.net-focus) path:not(.net-focus) { opacity:.15 }
 #sheet .net-focus { stroke:#d4510b; stroke-width:5 }
 #sheet .net-label.focused { fill:#bd4200; font-weight:800 }
-#ki-dialog {width:min(780px,94vw);max-height:92vh}
-#ki-form {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px;align-items:end;margin:16px 0}
-#ki-form label {display:grid;gap:4px;min-width:0}
-#ki-form :is(input,select) {min-width:0;width:100%}
+#ki-dialog,#sup-dialog {width:min(780px,94vw);max-height:92vh}
+:is(#ki-form,#sup-form) {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px;align-items:end;margin:16px 0}
+:is(#ki-form,#sup-form) label {display:grid;gap:4px;min-width:0}
+:is(#ki-form,#sup-form) :is(input,select) {min-width:0;width:100%}
 #ki-result {white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;max-height:37vh;overflow:auto;margin-bottom:12px}
 #ki-result summary {cursor:pointer;color:var(--blue)}
 .ki-section {display:grid;grid-template-columns:min(38%,230px) 1fr;gap:12px;align-items:center;margin-top:8px;padding:8px;border-top:1px solid #dce5eb}
 .ki-section svg {width:100%;max-height:430px}
 .ki-section .chip {fill:#f4f8fa;stroke:currentColor}
 .ki-section .chip-pin {font:12px monospace}
+
+#sup-preview {white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}
+#sup-preview label {display:flex;align-items:center;gap:12px;margin:6px 0}
+#sup-preview select {width:auto}
+#sup-error {margin:8px 0;color:#a52a21}
+#sup-preview input[type="checkbox"] {width:auto;flex:none}

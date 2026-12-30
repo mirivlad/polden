@@ -13,6 +13,7 @@ const define = {
       .update(hash('public/z80.wasm'))
       .update(hash('src/z80.ts'))
       .update(hash('../components/part.ts'))
+      .update(hash('../components/supplier.ts'))
       .update(hash('src/parts.ts'))
       .update(hash('src/erc.ts'))
       .update(hash('src/pin-board.ts'))

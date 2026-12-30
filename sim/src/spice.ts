@@ -1,3 +1,4 @@
+import { spiceNumber } from '../../components/supplier'
 import { z } from 'zod'
 
 // Store topology and numbers only. No source text is passed to the solver.
@@ -42,23 +43,9 @@ export function validateBlock(block: Subcircuit) {
   if (reached.size !== counts.size) throw Error('Подсхема содержит изолированную цепь.')
 }
 
-const factors = new Map(
-  Object.entries({
-    t: 1e12,
-    g: 1e9,
-    meg: 1e6,
-    k: 1e3,
-    m: 1e-3,
-    u: 1e-6,
-    n: 1e-9,
-    p: 1e-12,
-    f: 1e-15,
-  }),
-)
 function value(token: string) {
-  const match = /^((?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(meg|[tgkmunpf])?$/i.exec(token)
-  if (!match) throw Error('Ожидается числовой номинал SPICE.')
-  const n = Number(match[1]) * (factors.get(match[2]?.toLowerCase()) ?? 1)
+  if (/^[+-]/.test(token)) throw Error('Ожидается числовой номинал SPICE.')
+  const n = spiceNumber(token)
   if (!(n > 0 && n <= 1e12)) throw Error('Номинал вне диапазона.')
   return n
 }
