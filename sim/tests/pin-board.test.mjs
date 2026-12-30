@@ -275,3 +275,29 @@ test('discrete inverter and OR gates decode active-low memory selects', async ()
   assert.deepEqual(errors(p), [])
   bootAndType(p)
 })
+
+test('Zilog PDIP speed grades keep pin numbers and check the CPU limit separately from memory', async () => {
+  for (const [mhz, timing] of [
+    [6, [90, 70, 80, 30]],
+    [8, [80, 60, 70, 30]],
+    [10, [65, 55, 65, 25]],
+    [20, [57, 40, 40, 12]],
+  ]) {
+    const p = await board()
+    const cpu = device(p, 'CPU1')
+    const mark = 'Z84C00' + String(mhz).padStart(2, '0') + 'PEG'
+    const part = stockParts.find((p) => p.marking === mark)
+    assert.deepEqual(part.behavior.ports, cpu.part.behavior.ports)
+    const r = part.ratings
+    assert.deepEqual([r.addressNs, r.mreqNs, r.readNs, r.setupNs], timing)
+    cpu.part = structuredClone(part)
+    const m = run(await open(Buffer.from(serialize(p))))
+    m.advance(4000)
+    assert.match(m.state().terminals[0].lines.join(''), /POLDEN/)
+    const clk = device(p, 'ZGEN1')
+    clk.params.frequency = mhz * 1e6
+    assert.throws(() => run(p), /запас/)
+    clk.params.frequency++
+    assert.throws(() => run(p), /частот/)
+  }
+})

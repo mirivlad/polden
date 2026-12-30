@@ -75,7 +75,7 @@ jobs:
           node tests/disk.mjs
           node tests/semiconductors.mjs
           sudo apt-get update -qq
-          sudo apt-get install -y gcc-avr avr-libc libsimavr-dev z80asm libz80ex-dev clang lld
+          sudo apt-get install -y gcc-avr avr-libc libsimavr-dev z80asm libz80ex-dev clang lld iverilog
           bash tests/avr/build.sh
           gcc -I/usr/include/simavr tests/avr/reference.c -lsimavr -o /tmp/sim-reference
           node tests/avr/check.mjs /tmp/sim-reference
@@ -84,6 +84,7 @@ jobs:
           bash scripts/build-z80.sh /tmp/z80.wasm
           gcc tests/z80/reference.c -lz80ex -o /tmp/z80-reference
           Z80_WASM=/tmp/z80.wasm Z80_REFERENCE=/tmp/z80-reference node --test tests/z80.test.mjs
+          bash experiments/retro/check.sh
           z80asm -o /tmp/monitor.bin tests/z80/monitor.asm
           z80asm -o /tmp/ports.bin tests/z80/ports.asm
           Z80_PORTS=/tmp/ports.bin node --test tests/ports.test.mjs

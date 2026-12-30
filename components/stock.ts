@@ -264,6 +264,38 @@ function passport(marking: string) {
 }
 const cpuOrder =
   'a11 a12 a13 a14 a15 clk d4 d3 d5 d6 vcc d2 d7 d0 d1 int nmi halt mreq iorq rd wr busack wait busreq reset m1 rfsh gnd a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10'
+function zilog(
+  mhz: number,
+  period: number,
+  addressNs: number,
+  mreqNs: number,
+  readNs: number,
+  setupNs: number,
+) {
+  const code = 'Z84C00' + String(mhz).padStart(2, '0')
+  return stock(
+    code + 'PEG',
+    'Zilog',
+    `Процессор Z80 · CMOS · ${mhz} МГц`,
+    'https://www.sm0vpo.com/_pdf/Z/Z84C00_Z80-CPU_zilog.pdf',
+    'z80cpu',
+    cpuOrder,
+    {
+      ...supply,
+      maxHz: mhz * 1e6,
+      addressNs,
+      mreqNs,
+      readNs,
+      setupNs,
+      lowInV: 0.8,
+      highInV: 2.2,
+      lowOutV: 0.4,
+      highOutV: 2.4,
+      conditions: `${code} · PS017801-0602 · CLK ${period} нс мин. · AC №6, 8, 13, 15 · обычные входы, кроме CLK`,
+    },
+    'PDIP-40',
+  )
+}
 function allianceRam(family: 'AS6C4008' | 'AS6C62256', suffix: string, pkg: string, order: string) {
   const large = family === 'AS6C4008'
   const temperature = suffix.endsWith('IN') ? '−40…+85 °C' : '0…+70 °C'
@@ -375,28 +407,11 @@ export const stockParts = [
     'PDIP-14',
   ),
 
-  stock(
-    'Z84C0008PEG',
-    'Zilog',
-    'Процессор Z80 · CMOS · 8 МГц',
-    'https://www.sm0vpo.com/_pdf/Z/Z84C00_Z80-CPU_zilog.pdf',
-    'z80cpu',
-    cpuOrder,
-    {
-      ...supply,
-      maxHz: 8000000,
-      addressNs: 80,
-      mreqNs: 60,
-      readNs: 70,
-      setupNs: 30,
-      lowInV: 0.8,
-      highInV: 2.2,
-      lowOutV: 0.4,
-      highOutV: 2.4,
-      conditions: 'Z84C0008 · PS017801-0602 · CLK 125 нс мин. · AC №6, 8, 13, 15 · обычные входы, кроме CLK',
-    },
-    'PDIP-40',
-  ),
+  // MHz, minimum T, clock to address, /MREQ, /RD, data setup (ns).
+  zilog(8, 125, 80, 60, 70, 30),
+  zilog(6, 162, 90, 70, 80, 30),
+  zilog(10, 100, 65, 55, 65, 25),
+  zilog(20, 50, 57, 40, 40, 12),
   stock(
     'SN74HCT138N',
     'Texas Instruments',
