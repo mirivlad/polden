@@ -1,3 +1,4 @@
+import { setupKiCad } from './import-parts'
 import { coefficientNames, coefficients, type Part, type Contact, type Behavior } from '../../components/part'
 import {
   stockParts,
@@ -210,6 +211,7 @@ export function initParts(
   }
   el('part-export').onclick = () => download(JSON.stringify(selected, null, 2), selected!.marking + '.json')
   el('part-close').onclick = () => dialog.close()
+  setupKiCad(save)
   el('part-new').onclick = () => design(save)
   el('part-copy').onclick = () => design(save, selected)
   el('part-import').onclick = () => field('part-json').click()

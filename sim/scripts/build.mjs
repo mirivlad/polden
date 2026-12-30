@@ -46,6 +46,7 @@ await build({
 await build({
   entryPoints: [
     'parts',
+    'import-parts',
     'hdl',
     'pin-board',
     'memory-bus',

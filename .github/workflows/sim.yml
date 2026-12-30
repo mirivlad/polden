@@ -69,6 +69,7 @@ jobs:
           node tests/workshop.mjs
           node tests/parts.mjs
           node tests/devices.mjs
+          node tests/kicad.mjs
           node tests/ttl.mjs
           node tests/rgb.mjs
           node tests/ports.mjs

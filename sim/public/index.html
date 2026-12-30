@@ -284,6 +284,7 @@
     <dialog id="catalog" aria-labelledby="catalog-title">
       <div class="part-row"><h2 id="catalog-title">Элементная база Полдня</h2>
         <button id="part-new">Создать деталь</button><button id="part-import">Импорт JSON</button>
+        <button id="part-kicad">Из KiCad…</button>
         <input hidden type="file" id="part-json" accept=".json"><button id="part-close">Закрыть</button></div>
       <div id="part-filters">
         <label>Маркировка, назначение, корпус<input id="part-query" type="search" placeholder="КР1533ЛА3, EEPROM…"></label>
@@ -298,6 +299,19 @@
           <button id="part-replace" hidden>Заменить</button><button id="part-copy">Изменить копию</button><button id="part-export">JSON ↓</button></div>
         <p id="part-note" role="status"></p><div id="part-detail"></div>
       </div></div>
+    </dialog>
+    <dialog id="ki-dialog" aria-labelledby="ki-title">
+      <div class="part-row"><h2 id="ki-title">Импорт из KiCad</h2><button id="ki-close">Закрыть</button></div>
+      <form id="ki-form">
+        <label>Библиотека символов<input type="file" id="ki-library" accept=".kicad_sym" required></label>
+        <label>Символ<select id="ki-choice" required></select></label>
+        <label>Посадочное место для сверки (необязательно)<input type="file" id="ki-package" accept=".kicad_mod"></label>
+        <label>Источник<input id="ki-source" maxlength="512" required></label>
+        <label>Лицензия<input id="ki-license" maxlength="160" placeholder="Укажите условия использования" required></label>
+        <button>Проверить выводы</button>
+      </form>
+      <div id="ki-result" role="status"></div>
+      <button id="ki-save" hidden>Добавить в личную библиотеку</button>
     </dialog>
     <dialog id="designer" aria-label="Конструктор компонентов">
       <div class="part-row"><h2>Конструктор компонентов</h2><button id="part-save">В личную библиотеку</button><button id="part-cancel">Отмена</button></div>
