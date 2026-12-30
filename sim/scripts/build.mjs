@@ -77,7 +77,7 @@ await build({
     'scope',
     'resources',
     'spice',
-  ].map((name) => 'src/' + name + '.ts').concat(['../pcb/pcb.ts','../pcb/board.ts','../pcb/mechanical.ts']),
+  ].map((name) => 'src/' + name + '.ts').concat(['../components/footprints.ts','../pcb/pcb.ts','../pcb/board.ts','../pcb/mechanical.ts']),
   outbase: '..',
   entryNames: '[name]',
   tsconfig: 'tsconfig.json',

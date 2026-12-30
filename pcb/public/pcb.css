@@ -33,3 +33,13 @@ summary{font-weight:600;cursor:pointer}
 .sizes button{grid-column:span 3;padding:3px}
 #add-port{margin-top:6px}
 #mechanical-error{color:#982d20}
+#catalog{margin:0 0 14px;padding:10px 0;border-block:1px solid #d5e0e5}
+#catalog summary{color:#05685d}
+#catalog[open] summary{margin-bottom:10px}
+#patterns{width:100%;padding:0}
+#patterns option{padding:5px}
+#pattern-info{font-size:13px}
+#preview{height:150px;min-height:0;border-radius:4px;background:#19443e}
+#pin-map{margin-top:8px;max-height:180px;overflow:auto;overflow-wrap:anywhere}
+#pin-map select{flex:0 0 75px;margin-left:auto}
+#place-error{color:#982d20;margin-bottom:0}

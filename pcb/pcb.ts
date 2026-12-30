@@ -1,5 +1,6 @@
 import { geometry, housingModel } from './mechanical'
-import { assign, bom, checkBoard, netName, type Board } from './board'
+import { footprints } from '../components/footprints'
+import { manualPads, place, type Item, assign, bom, checkBoard, netName, type Board } from './board'
 import { readPads } from '../components/kicad'
 const el = (id: string) => document.getElementById(id)!
 const field = (id: string) => el(id) as HTMLInputElement
@@ -13,7 +14,117 @@ function svg(tag: string, attrs: Record<string, string | number>, parent: Elemen
   parent.append(node)
   return node
 }
+const patterns = el('patterns') as HTMLSelectElement
+let inspected: Item | undefined
+function choices() {
+  const item = selected(),
+    query = field('pattern').value.toLowerCase().replace(',', '.')
+  const required = manualPads(item) && item.layout ? undefined : item.footprint?.split(':').at(-1)
+  const grouped = new Map<string, HTMLOptGroupElement>()
+  patterns.replaceChildren()
+  for (const f of footprints) {
+    if (
+      f.pads.length !== item.pins.length ||
+      (required && required !== f.name) ||
+      !(f.family + ' ' + f.name).toLowerCase().includes(query)
+    )
+      continue
+    let group = grouped.get(f.family)
+    if (!group) {
+      group = document.createElement('optgroup')
+      group.label = f.family
+      grouped.set(f.family, group)
+      patterns.append(group)
+    }
+    const option = new Option(f.name, f.name)
+    option.title = f.name
+    group.append(option)
+  }
+  const prev = item.footprint?.split(':').at(-1)
+  if (prev) patterns.value = prev
+  if (patterns.length === 1) patterns.selectedIndex = 0
+  preview()
+}
+function preview() {
+  const f = footprints.find((f) => f.name === patterns.value)
+  const scene = el('preview')
+  scene.replaceChildren()
+  scene.toggleAttribute('hidden', !f)
+  field('place').disabled = !f
+  el('place-error').textContent = ''
+  if (!f) {
+    el('pattern-info').textContent = patterns.length
+      ? 'Выберите посадочное место. Сверьте нумерацию и шаг по чертежу.'
+      : 'Нет совпадений по фильтру, числу контактов и заданному посадочному месту.'
+    return
+  }
+  const xs = f.pads.map((p) => p.x),
+    ys = f.pads.map((p) => p.y)
+  const width = Math.max(...xs) - Math.min(...xs),
+    height = Math.max(...ys) - Math.min(...ys)
+  el('pattern-info').textContent =
+    f.name +
+    ' · ' +
+    f.pads.length +
+    ' конт. · между крайними центрами ' +
+    +width.toFixed(3) +
+    ' × ' +
+    +height.toFixed(3) +
+    ' мм. Проверьте по чертежу детали.'
+  scene.setAttribute(
+    'viewBox',
+    [Math.min(...xs) - 1.5, Math.min(...ys) - 1.5, width + 3, height + 3].join(' '),
+  )
+  const radius = f.name.includes('P1.00mm') || f.name.includes('P1.27mm') ? 0.44 : 0.62
+  for (const { pad, x, y } of f.pads) {
+    svg('circle', { cx: x, cy: y, r: radius, fill: pad === '1' ? '#ffcd43' : '#c3d6c9' }, scene)
+    svg(
+      'text',
+      { x, y: y + radius * 0.3, fill: '#143b36', 'font-size': radius * 0.93, 'text-anchor': 'middle' },
+      scene,
+    ).textContent = pad
+  }
+}
+function inspect(item: Item) {
+  inspected = item
+  field('pattern').value = ''
+  const map = el('pin-map')
+  map.replaceChildren()
+  if (manualPads(item)) {
+    for (const p of item.pins) {
+      const label = document.createElement('label')
+      label.textContent = p.label + ' · ' + netName(board, p.net)
+      const select = document.createElement('select')
+      select.append(new Option('№', ''), ...item.pins.map((_, i) => new Option(String(i + 1), String(i + 1))))
+      select.value = p.pad ?? ''
+      label.append(select)
+      map.append(label)
+    }
+  }
+  choices()
+}
+el('catalog').addEventListener('toggle', () => {
+  if (el('catalog').hasAttribute('open') && inspected !== selected()) inspect(selected())
+})
+field('pattern').oninput = choices
+patterns.onchange = preview
+el('place').onclick = () => {
+  const f = footprints.find((f) => f.name === patterns.value)
+  if (!f) return
+  const item = selected()
+  try {
+    const mapping = Array.from(el('pin-map').querySelectorAll('select'), (s) => Number(s.value))
+    place(item, f, mapping.length ? mapping : undefined)
+    inspected = undefined
+    draw()
+    el('status').textContent = item.ref + ' · ' + f.name + ' · сверено площадок ' + f.pads.length
+  } catch (e) {
+    el('place-error').textContent = (e as Error).message
+  }
+}
+
 function draw() {
+  if (el('catalog').hasAttribute('open') && inspected !== selected()) inspect(selected())
   const scene = el('board'),
     active = Number(net.value)
   scene.replaceChildren()
@@ -309,6 +420,7 @@ for (const id of ['file', 'footprint'])
       if (id === 'file') load(JSON.parse(text))
       else if (target === selected()) {
         assign(target, readPads(text))
+        inspected = undefined
         draw()
       }
     } catch (e) {

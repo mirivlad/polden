@@ -181,3 +181,28 @@ export function assign(item: Item, footprint: { name: string; pads: NonNullable<
   item.footprint ??= footprint.name
   item.layout = layout
 }
+
+// A schematic without a package has logical roles only. Never infer their numbering from array order.
+export function manualPads(item: Item) {
+  return !item.package && !item.revision && (item.pins.every((p) => !p.number) || !!item.layout)
+}
+export function place(
+  item: Item,
+  footprint: { name: string; pads: NonNullable<Item['layout']> },
+  mapping?: number[],
+) {
+  const copy = { ...item }
+  if (mapping) {
+    if (
+      !manualPads(item) ||
+      mapping.length !== item.pins.length ||
+      mapping.some((n) => !Number.isInteger(n) || n < 1 || n > item.pins.length)
+    )
+      throw Error('Укажите номер площадки для каждого вывода')
+    if (new Set(mapping).size !== mapping.length) throw Error('Каждому выводу нужна отдельная площадка')
+    copy.pins = item.pins.map((pin, i) => ({ ...pin, number: mapping[i], pad: String(mapping[i]) }))
+    if (item.layout) delete copy.footprint
+  }
+  assign(copy, footprint)
+  Object.assign(item, copy)
+}
