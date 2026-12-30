@@ -1,8 +1,7 @@
-import { checkBoard, type Board, type Mechanics } from './board'
+import { checkBoard, type Board } from './board'
 
-export function geometry(board: Board): Mechanics {
-  return board.format === 'polden.pcb/2' ? board.mechanics : { thickness: 1.6, holes: [], connectors: [] }
-}
+import { geometry } from './copper'
+export { geometry }
 
 // Top is the component side, z=0. Convert the sheet's downward Y to the CAD plane once.
 export function housingModel(data: Board) {

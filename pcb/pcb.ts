@@ -1,3 +1,5 @@
+import { contactGroup } from './copper'
+import { routing } from './routing'
 import { geometry, housingModel } from './mechanical'
 import { footprints } from '../components/footprints'
 import { manualPads, place, type Item, assign, bom, checkBoard, netName, type Board } from './board'
@@ -7,6 +9,25 @@ const field = (id: string) => el(id) as HTMLInputElement
 const ref = el('ref') as HTMLSelectElement,
   net = el('net') as HTMLSelectElement
 let board: Board
+const router = routing(
+  () => board,
+  (b) => {
+    board = b
+    draw()
+  },
+  draw,
+)
+function editFootprint(item: Item, change: (copy: Item) => void) {
+  if (
+    router.active() ||
+    (board.format === 'polden.pcb/3' &&
+      board.tracks.some((t) => t.from.ref === item.ref || t.to.ref === item.ref))
+  )
+    throw Error('Перед сменой посадочного места завершите прокладку и удалите дорожки этой позиции')
+  const copy = structuredClone(item)
+  change(copy)
+  Object.assign(item, copy)
+}
 const selected = () => board.parts[ref.selectedIndex]
 function svg(tag: string, attrs: Record<string, string | number>, parent: Element = el('board')) {
   const node = document.createElementNS('http://www.w3.org/2000/svg', tag)
@@ -114,7 +135,7 @@ el('place').onclick = () => {
   const item = selected()
   try {
     const mapping = Array.from(el('pin-map').querySelectorAll('select'), (s) => Number(s.value))
-    place(item, f, mapping.length ? mapping : undefined)
+    editFootprint(item, (copy) => place(copy, f, mapping.length ? mapping : undefined))
     inspected = undefined
     draw()
     el('status').textContent = item.ref + ' · ' + f.name + ' · сверено площадок ' + f.pads.length
@@ -130,6 +151,9 @@ function draw() {
   scene.replaceChildren()
   svg('rect', { width: board.width, height: board.height, rx: 1, fill: '#165c4f' })
   const points: { x: number; y: number; exit: number }[] = []
+  const root = contactGroup(board),
+    visited = new Set<string>()
+  let contacts = 0
   const boxes: { x: number; y: number; dx: number; dy: number; ref: string }[] = []
   const warnings: string[] = []
   const paths = svg('g', { 'pointer-events': 'none' })
@@ -166,10 +190,17 @@ function draw() {
     )
     svg(
       'text',
-      { x: 0, y: 0.75, 'text-anchor': 'middle', fill: 'white', 'font-size': 2.1 },
+      {
+        x: 0,
+        y: layout && dx < 3.6 ? -dy - 0.6 : 0.75,
+        'text-anchor': 'middle',
+        fill: 'white',
+        'font-size': 2.1,
+      },
       group,
     ).textContent = part.ref
     group.onclick = () => {
+      if (router.active()) return
       ref.value = part.ref
       draw()
     }
@@ -180,15 +211,49 @@ function draw() {
         y: (((i % half) + 0.5) / half - 0.5) * dy * 2,
       }
       const hot = pin.net === active
-      if (hot) points.push({ x: x + pos.x, y: y + pos.y, exit: x + (pos.x < 0 ? -1 : 1) * (dx + 1.2) })
-      const shape =
-        pin.number === 1
-          ? svg('rect', { x: pos.x - 0.65, y: pos.y - 0.65, width: 1.3, height: 1.3 }, group)
-          : svg('circle', { cx: pos.x, cy: pos.y, r: hot ? 0.84 : 0.55 }, group)
+      if (hot) {
+        contacts++
+        const key = root(part.ref + '.' + (pin.pad ?? pin.role))
+        if (!visited.has(key))
+          points.push({ x: x + pos.x, y: y + pos.y, exit: x + (pos.x < 0 ? -1 : 1) * (dx + 1.2) })
+        visited.add(key)
+      }
+      const contact = svg('g', { 'data-pad': part.ref + '.' + (pin.pad ?? pin.role) }, group)
+      const physical = board.format === 'polden.pcb/3' && layout ? board.rules : null
+      const shape = physical
+        ? svg('circle', { cx: pos.x, cy: pos.y, r: physical.diameter / 2 }, contact)
+        : pin.number === 1
+          ? svg('rect', { x: pos.x - 0.65, y: pos.y - 0.65, width: 1.3, height: 1.3 }, contact)
+          : svg('circle', { cx: pos.x, cy: pos.y, r: hot ? 0.84 : 0.55 }, contact)
       shape.setAttribute('fill', hot ? '#ffcd43' : '#c3d6c9')
-      svg('title', {}, shape).textContent = part.ref + ' · ' + pin.label + ' · ' + netName(board, pin.net)
-      shape.onclick = () => {
+      if (physical) {
+        svg('circle', { cx: pos.x, cy: pos.y, r: physical.drill / 2, fill: '#192e37' }, contact)
+        if (pin.number === 1)
+          svg(
+            'rect',
+            {
+              x: pos.x - physical.diameter / 2,
+              y: pos.y - physical.diameter / 2,
+              width: physical.diameter,
+              height: physical.diameter,
+              fill: 'none',
+              stroke: '#fff',
+              'stroke-width': 0.1,
+            },
+            contact,
+          )
+      }
+      svg('title', {}, contact).textContent = part.ref + ' · ' + pin.label + ' · ' + netName(board, pin.net)
+      contact.onclick = (event) => {
+        event.stopPropagation()
+        if (router.active()) {
+          if (pin.pad && layout) router.pin({ ref: part.ref, pad: pin.pad })
+          else el('route-info').textContent = 'Выберите посадочное место для ' + part.ref
+          return
+        }
+        ref.value = part.ref
         net.value = String(pin.net)
+        draw()
       }
     })
   }
@@ -213,6 +278,7 @@ function draw() {
       paths,
     )
   }
+  if (router.active() || board.format === 'polden.pcb/3') paths.setAttribute('opacity', '0.27')
   scene.append(paths)
   const mechanical = geometry(board)
   for (const h of mechanical.holes) {
@@ -260,9 +326,11 @@ function draw() {
     ' × ' +
     board.height +
     ' мм · Выводов в сети ' +
-    points.length +
+    contacts +
     (board.nets[active - 1]?.external ? ' · Есть связь со стендом' : '')
   const item = selected()
+  field('turn').disabled = !item.layout
+  router.paint()
   el('package').textContent = [
     item.marking,
     item.package ?? 'Корпус не задан',
@@ -347,7 +415,7 @@ function applyGeometry() {
   try {
     board = checkBoard({
       ...board,
-      format: 'polden.pcb/2',
+      format: board.format === 'polden.pcb/3' ? board.format : 'polden.pcb/2',
       width: field('width').valueAsNumber,
       height: field('height').valueAsNumber,
       mechanics: {
@@ -385,6 +453,7 @@ function load(data: unknown) {
   const next = checkBoard(data)
   if (!next.parts.length) throw Error('Нет позиций устройства для передачи на плату')
   board = next
+  router.load()
   el('title').textContent = board.title
   ref.replaceChildren(...board.parts.map((c) => new Option(c.ref + ' · ' + c.marking, c.ref)))
   net.replaceChildren(
@@ -406,6 +475,11 @@ for (const k of ['x', 'y'] as const)
     if (Number.isFinite(v) && Math.abs(v) <= 2000) selected()[k] = v
     draw()
   }
+el('turn').onclick = () => {
+  const item = selected()
+  item.layout = item.layout?.map(({ pad, x, y }) => ({ pad, x: -y, y: x }))
+  draw()
+}
 ref.onchange = net.onchange = draw
 el('open').onclick = () => field('file').click()
 for (const id of ['file', 'footprint'])
@@ -419,7 +493,7 @@ for (const id of ['file', 'footprint'])
       const text = await file.text()
       if (id === 'file') load(JSON.parse(text))
       else if (target === selected()) {
-        assign(target, readPads(text))
+        editFootprint(target, (copy) => assign(copy, readPads(text)))
         inspected = undefined
         draw()
       }

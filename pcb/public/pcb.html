@@ -16,10 +16,31 @@
 <main hidden>
 <section>
 <label>Сеть <select id="net"></select></label>
+<div id="routebar">
+<button id="trace" aria-pressed="false">Дорожка</button>
+<select id="layer" aria-label="Слой"><option value="F.Cu">Верх · F.Cu</option><option value="B.Cu">Низ · B.Cu</option></select>
+<label>Ширина, мм<input id="trace-width" type="number" step="0.05" min="0.05" max="10" value="0.4"></label>
+<button id="back" disabled>Убрать точку</button>
+<button id="cancel" disabled>Отмена</button>
+<button id="check-copper">Проверить</button>
+</div>
 <svg id="board" aria-label="Расположение компонентов и выбранная сеть"></svg>
-<p>Линии показывают связи до трассировки. Квадратом отмечена площадка 1. Пунктиром показаны условные корпуса без посадочного места.</p>
+<p id="route-info" role="status">Жёлтым показаны выводы выбранной сети и недостающие связи. Квадрат отмечает вывод 1. Пунктиром обозначены позиции без посадочного места.</p>
+<div id="violations" role="status"></div>
 </section>
 <aside>
+<details id="copper">
+<summary>Дорожки и зазоры</summary>
+<p>Сквозные круглые площадки по всей плате. Размеры в мм. Уточните по чертежам деталей.</p>
+<div class="sizes">
+<label>Площадка Ø<input type="number" id="diameter" min="0.2" max="12" step="0.05"></label>
+<label>Сверло Ø<input type="number" id="drill" min="0.1" max="10" step="0.05"></label>
+<label>Зазор<input type="number" id="clearance" min="0.05" max="10" step="0.05"></label>
+</div>
+<button id="rules">Применить размеры</button>
+<label>Дорожка <select id="tracks"></select></label>
+<button id="retrace">Переложить</button> <button id="remove-track">Удалить</button>
+</details>
 <details id="mechanics">
 <summary>Плата, крепления и разъёмы</summary>
 <p>Размеры в мм. X и Y отсчитываются до центра от левого верхнего угла.</p>
@@ -38,6 +59,7 @@
 <div id="coords">
 <label>X, мм<input id="x" type="number" step="0.1"></label>
 <label>Y, мм<input id="y" type="number" step="0.1"></label>
+<button id="turn" title="Повернуть на 90° по часовой стрелке">↻ 90°</button>
 </div>
 <details id="catalog">
 <summary>Выбрать посадочное место</summary>

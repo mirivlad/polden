@@ -43,3 +43,15 @@ summary{font-weight:600;cursor:pointer}
 #pin-map{margin-top:8px;max-height:180px;overflow:auto;overflow-wrap:anywhere}
 #pin-map select{flex:0 0 75px;margin-left:auto}
 #place-error{color:#982d20;margin-bottom:0}
+#routebar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+#routebar select{flex:0 1 auto}
+#routebar label{margin:0}
+#trace-width{width:72px}
+#trace[aria-pressed=true]{color:white;background:#9c4a22}
+#copper{padding-bottom:10px}
+#copper label{margin:10px 0}
+#board{height:calc(100vh - 306px);touch-action:none}
+#board.routing,#board.routing *{cursor:crosshair}
+#violations{max-height:105px;overflow:auto;color:#8c3d21;white-space:pre-line}
+#route-info{margin:6px 0}
+#violations.clean{color:#086351}

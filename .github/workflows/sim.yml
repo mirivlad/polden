@@ -73,6 +73,7 @@ jobs:
           node tests/parts.mjs
           node tests/pcb.mjs
           node tests/footprints.mjs
+          node tests/copper.mjs
           node tests/mechanical.mjs
           node tests/devices.mjs
           node tests/kicad.mjs

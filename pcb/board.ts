@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { resolveTracks } from './copper'
 
 // The PCB workspace only needs package contacts, nets and positions in millimetres.
 const name = z.string().min(1).max(256)
@@ -47,14 +48,31 @@ const mechanics = z.strictObject({
 export type Mechanics = z.infer<typeof mechanics>
 const boardV2 = boardFormat.extend({ format: z.literal('polden.pcb/2'), mechanics })
 export const mechanicalSchema = z.toJSONSchema(boardV2)
-const versions = z.discriminatedUnion('format', [boardFormat, boardV2])
+const end = z.strictObject({ ref: part.shape.ref, pad: name })
+const track = z.strictObject({
+  from: end,
+  to: end,
+  layer: z.enum(['F.Cu', 'B.Cu']),
+  width: z.number().min(0.05).max(10),
+  bends: z.array(z.strictObject(point)).max(128),
+})
+const rules = z.strictObject({
+  drill: z.number().min(0.1).max(10),
+  diameter: z.number().min(0.2).max(12),
+  clearance: z.number().min(0.05).max(10),
+})
+const boardV3 = boardV2.extend({ format: z.literal('polden.pcb/3'), rules, tracks: z.array(track).max(4096) })
+export const copperSchema = z.toJSONSchema(boardV3)
+export type Track = z.infer<typeof track>
+export type Routed = z.infer<typeof boardV3>
+const versions = z.discriminatedUnion('format', [boardFormat, boardV2, boardV3])
 export type Board = z.infer<typeof versions>
 export type Item = Board['parts'][number]
 export function checkBoard(data: unknown) {
   const result = versions.safeParse(data)
-  if (!result.success) throw Error('Ожидается проект Полдень-ПП версии 1 или 2')
+  if (!result.success) throw Error('Ожидается проект Полдень-ПП версии 1, 2 или 3')
   const board = result.data
-  if (board.format === 'polden.pcb/2') {
+  if (board.format !== 'polden.pcb/1') {
     const { holes, connectors } = board.mechanics
     holes.forEach(({ x, y, diameter }, i) => {
       if (Math.min(x, y, board.width - x, board.height - y) <= diameter / 2)
@@ -121,6 +139,13 @@ export function checkBoard(data: unknown) {
     }
   }
   if (used.size !== board.nets.length) throw Error('Обнаружена сеть без выводов')
+  if (board.format === 'polden.pcb/3') {
+    if (board.rules.drill >= board.rules.diameter)
+      throw Error('Диаметр площадки должен превышать диаметр сверла')
+    if (board.tracks.reduce((n, t) => n + t.bends.length + 1, 0) > 16000)
+      throw Error('Больше 16 000 сегментов')
+    resolveTracks(board)
+  }
   return board
 }
 export function netName(board: Board, id: number) {
