@@ -718,6 +718,7 @@ body:not(.operating) :is(#inputs, #journal, #session),
 #sheet .lab .name { fill:#935008;font-size:12px; }
 #sheet .lcd-line { font: 18px monospace;fill:#22391e;white-space:pre; }
 #sheet .chip-pin {font:12px monospace;}
+#sheet [data-unit] .chip-pin {paint-order:stroke;stroke:#f6fafc;stroke-width:3px;}
 #sheet .chip {fill:#f4f8fa;stroke:currentColor;stroke-width:1.6}
 #sheet .selected .chip {fill:#d3eeea}
 #sheet .lamp {fill:#d8e3df;stroke:#506b62}

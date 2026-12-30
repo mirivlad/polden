@@ -165,3 +165,23 @@ test('Alliance SRAM ordering options share timing, but package pin numbers diffe
     }
   }
 })
+
+test('КТ grades are searchable and different transistor packages cannot silently swap leads', () => {
+  const grades = stockParts.filter((p) => /^КТ(315|361|3102|3107)/.test(p.marking))
+  assert.equal(grades.length, 43)
+  for (const p of grades) validatePart(p)
+  for (const [query, marking] of [
+    ['KT315G', 'КТ315Г'],
+    ['кт-315ж1', 'КТ315Ж1'],
+    ['KT3102BM', 'КТ3102БМ'],
+    ['KT3107ZH', 'КТ3107Ж'],
+  ]) assert(matches(part(marking), query, NaN, NaN, NaN, NaN))
+  const flat = part('КТ315Г')
+  const round = part('КТ315Г1')
+  assert.deepEqual(flat.behavior.ports, { e: 1, c: 2, b: 3 })
+  assert.deepEqual(round.behavior.ports, { b: 1, c: 2, e: 3 })
+  assert.deepEqual(part('КТ3102БМ').behavior.ports, { e: 1, b: 2, c: 3 })
+  assert.equal(samePinout(flat, round), false)
+  assert.equal(samePinout(flat, part('КТ361Г')), false)
+  assert.equal(samePinout(flat, part('КТ315Б')), true)
+})

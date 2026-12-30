@@ -338,6 +338,69 @@ const controllerPins = {
 }
 const controllerSource =
   'https://bitsavers.trailing-edge.com/components/westernDigital/FD179X-01_Data_Sheet_Oct1979.pdf'
+// Device variants use the lead order of the specific package. The diagram and
+// the simulator use c/b/e roles, independent of the order on the package.
+function bipolar(
+  family: 'КТ315' | 'КТ361' | 'КТ3102' | 'КТ3107',
+  order: 'e c b' | 'b c e' | 'e b c',
+  grades: [string, number, number | null][],
+) {
+  const pnp = family === 'КТ361' || family === 'КТ3107'
+  const flat = order === 'e c b'
+  const conditions =
+    family === 'КТ315' && flat
+      ? 'UКЭ = 10 В, IК = 1 мА'
+      : family === 'КТ361'
+        ? 'UКБ = 10 В, IК = 1 мА, 25 °C'
+        : family === 'КТ315'
+          ? 'UКБ = 10 В, IЭ = 1 мА'
+          : 'UКБ = 5 В, IЭ = 2 мА'
+  const positions: Record<string, number[]> = { c: [80, -40], b: [-80, 0], e: [80, 40] }
+  const lines = [
+    [-80, 0, -20, 0],
+    [-20, -30, -20, 30],
+    [-20, -10, 20, -40],
+    [20, -40, 80, -40],
+    [-20, 10, 20, 40],
+    [20, 40, 80, 40],
+    ...(pnp
+      ? [
+          [-20, 10, 0, 10],
+          [-20, 10, -10, 30],
+        ]
+      : [
+          [20, 40, 0, 40],
+          [20, 40, 10, 20],
+        ]),
+  ]
+  return grades.map(([suffix, low, high]) =>
+    discrete(
+      family + suffix,
+      flat ? 'СССР · несколько изготовителей' : 'ИНТЕГРАЛ',
+      pnp ? 'Транзистор PNP' : 'Транзистор NPN',
+      flat ? 'Плоский · шаг 2,5 мм' : 'КТ-26 (TO-92)',
+      'https://doc.platan.ru/pdf/datasheets/russia/KT' +
+        family.slice(2) +
+        '.pdf' +
+        (flat && !pnp ? '#page=3' : ''),
+      pnp ? 'pnp' : 'npn',
+      { Is: 1e-14, Bf: high === null ? low : (low + high) / 2 },
+      'h21Э ' +
+        (high === null ? '≥ ' + low : low + '…' + high) +
+        ' при ' +
+        conditions +
+        '. ' +
+        (flat ? 'Нумерация условная, слева направо по рисунку в справочнике. ' : '') +
+        'Bf — ' +
+        (high === null ? 'нижняя граница' : 'середина интервала') +
+        ', Is оценочный. Без ВЧ и пробоя.',
+      order.split(' ').map((role) => positions[role]),
+      order,
+      lines,
+    ),
+  )
+}
+
 export const stockParts = [
   stock(
     'AT27C256R-45PU',
@@ -731,6 +794,59 @@ export const stockParts = [
       [-30, 60, -80, 60],
     ],
   ),
+  ...bipolar('КТ315', 'e c b', [
+    ['А', 30, 120],
+    ['Б', 50, 350],
+    ['В', 30, 120],
+    ['Г', 50, 350],
+    ['Д', 20, 90],
+    ['Е', 50, 350],
+    ['Ж', 30, 250],
+    ['И', 30, null],
+    ['Р', 150, 350],
+  ]),
+  ...bipolar('КТ361', 'e c b', [
+    ['А', 20, 90],
+    ['Б', 50, 350],
+    ['В', 40, 160],
+    ['Г', 50, 350],
+    ['Д', 20, 90],
+    ['Е', 50, 350],
+  ]),
+  ...bipolar('КТ315', 'b c e', [
+    ['А1', 30, 120],
+    ['Б1', 50, 350],
+    ['В1', 30, 120],
+    ['Г1', 50, 350],
+    ['Д1', 20, 90],
+    ['Е1', 50, 350],
+    ['Ж1', 30, 250],
+    ['И1', 30, null],
+    ['Н1', 50, 350],
+    ['Р1', 150, 350],
+  ]),
+  ...bipolar('КТ3102', 'e b c', [
+    ['АМ', 100, 250],
+    ['БМ', 200, 500],
+    ['ВМ', 200, 500],
+    ['ГМ', 400, 1000],
+    ['ДМ', 200, 500],
+    ['ЕМ', 400, 1000],
+    ['ЖМ', 100, 250],
+    ['ИМ', 200, 500],
+    ['КМ', 200, 500],
+  ]),
+  ...bipolar('КТ3107', 'e b c', [
+    ['А', 70, 140],
+    ['Б', 120, 220],
+    ['В', 70, 140],
+    ['Г', 120, 220],
+    ['Д', 180, 460],
+    ['Е', 120, 220],
+    ['Ж', 180, 460],
+    ['И', 180, 460],
+    ['К', 380, 800],
+  ]),
 ]
 function discrete(
   marking: string,

@@ -330,6 +330,44 @@ for (const type of [chromium, firefox]) {
     const custom = JSON.parse(await saved()).components.find((c) => c.model === 'R')
     assert.deepEqual(custom.part.behavior.ports, { a: 1, b: 2 })
     assert.equal(custom.part.sections[0].graphics.length, 1)
+    // Fit the symbol drawn above to the lower arm of a portable divider.
+    const divider = await page.evaluate(async ({ bytes, custom }) => {
+      const { open, serialize } = await import('/project.js')
+      const p = await open(new Uint8Array(bytes))
+      const arm = p.components.find((c) => c.id === 'R2')
+      Object.assign(arm, { part: custom.part, offsets: custom.offsets })
+      return serialize(p)
+    }, { bytes: Array.from(await readFile('Examples/divider.psim')), custom })
+    await page.close()
+    await fresh()
+    await click('offline')
+    await page.waitForFunction(() => navigator.serviceWorker.controller)
+    await page.context().setOffline(true)
+    await page.reload()
+    await page.setInputFiles('#file', file('custom.psim', Buffer.from(divider)))
+    await page.waitForSelector('[data-id=R2]')
+    await click('run')
+    await page.waitForFunction(() => document.querySelector('#values strong')?.textContent === '2,5 В')
+    const measured = await page.evaluate(async bytes => {
+      const { open, check } = await import('/project.js')
+      const { simulate } = await import('/run.js')
+      const p = await open(new Uint8Array(bytes))
+      const arm = p.components.find((c) => c.id === 'R2')
+      const broken = structuredClone(p)
+      broken.components.find((c) => c.id === 'R2').part.sections[0].pins[1].number = 3
+      let rejected = ''
+      try {
+        check(broken)
+      } catch (error) {
+        rejected = error.message
+      }
+      arm.params.value = 100
+      const data = await simulate(p, 1, new AbortController().signal)
+      return [arm.part.marking, data.lines[0].values[0], rejected]
+    }, Array.from(await saved()))
+    assert.match(measured[2], /вывод №3/)
+    assert.equal(measured[0], 'Свой резистор')
+    assert(Math.abs(measured[1] - 5 / 11) < 1e-5)
     await click('choose')
     await page.click('[data-example="z80-memory.psim"]')
     await page.waitForSelector('[data-id=ROM1]')

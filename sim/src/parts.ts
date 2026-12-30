@@ -165,9 +165,27 @@ export function passportRows(p: Part) {
     ['3D', p.package.model3d ?? '—'],
   ])
 }
+const ktSuffix: Record<string, string> = {
+  а: 'a',
+  б: 'b',
+  в: 'v',
+  г: 'g',
+  д: 'd',
+  е: 'e',
+  ж: 'zh',
+  и: 'i',
+  к: 'k',
+  н: 'n',
+  р: 'r',
+  м: 'm',
+}
 export function normalize(text: string) {
   return text
     .toLowerCase()
+    .replace(
+      /(?:кт|kt)[- ]?(\d+)([абвгдежикнрм]*)/g,
+      (_, digits, suffix: string) => 'kt' + digits + [...suffix].map((c) => ktSuffix[c]).join(''),
+    )
     .replace(/кр/g, 'kr')
     .replace(/кф/g, 'kf')
     .replace(/ид/g, 'id')
