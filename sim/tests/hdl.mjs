@@ -70,13 +70,81 @@ for (const type of [chromium, firefox]) {
     await fresh.click('[data-id=HDL1]')
     assert.equal(await fresh.inputValue('#hdl-source'), changed)
     await fresh.click('#run')
-    await fresh.waitForFunction(() =>
-      document.querySelector('#status').textContent.includes('Готово ·'),
-    )
+    await fresh.waitForFunction(() => document.querySelector('#status').textContent.includes('Готово ·'))
     const vals = await fresh.locator('#values strong').allTextContents()
     assert.deepEqual(vals.slice(-4), ['0', '0', '0', '0'])
     assert.deepEqual(errors, [])
     console.log(type.name(), 'edited enable held counter at zero after offline reopen')
+  } finally {
+    await b.close()
+  }
+}
+
+for (const type of [chromium, firefox]) {
+  const b = await type.launch()
+  try {
+    const page = await b.newPage()
+    page.setDefaultTimeout(12000)
+    page.on('dialog', (d) => d.accept())
+    await page.goto(process.env.SIM_URL)
+    await page.click('[data-example="vhdl.psim"]')
+    await page.click('[data-id=HDL1]')
+    const original = await page.inputValue('#hdl-source')
+    const upload = (name, code) =>
+      page.setInputFiles('#hdl-file', { name, mimeType: 'text/plain', buffer: Buffer.from(code) })
+    await upload('bad.vhd', original.replace('rising_edge', 'falling_edge'))
+    await page.waitForFunction(() =>
+      document.querySelector('#properties').textContent.includes('falling_edge'),
+    )
+    assert.equal(await page.inputValue('#hdl-source'), original)
+    for (const [name, code] of [
+      ['my.v', await readFile('experiments/hdl/counter.v', 'utf8')],
+      ['user.vhd', original.replace('0001', '0011')],
+    ]) {
+      await upload(name, code)
+      await page.waitForFunction(
+        (name) =>
+          document.querySelector('#properties strong')?.textContent === name ||
+          document.querySelector('#properties').textContent.includes(name),
+        name,
+      )
+      await page.click('#hdl-apply')
+      assert.match(await page.textContent('#properties'), /Укажите источник/)
+      await page.getByLabel('Источник HDL').fill('Лаборатория')
+      await page.getByLabel('Лицензия HDL').fill('CC0')
+      await page.click('#hdl-apply')
+      const got = page.waitForEvent('download')
+      await page.click('#download')
+      const buffer = await readFile(await (await got).path())
+      const doc = JSON.parse(buffer)
+      assert.equal(doc.schemaVersion, 13)
+      assert.deepEqual(doc.components[0].hdl.origin, { file: name, source: 'Лаборатория', license: 'CC0' })
+      assert.equal(doc.components[0].hdl.source, code)
+      const fresh = await b.newPage()
+      fresh.setDefaultTimeout(12000)
+      await fresh.goto(process.env.SIM_URL)
+      await fresh.click('#offline')
+      await fresh.waitForFunction(() => navigator.serviceWorker.controller)
+      await fresh.context().setOffline(true)
+      await fresh.reload()
+      await fresh.setInputFiles('#file', { name: 'copy.psim', mimeType: 'application/json', buffer })
+      await fresh.waitForSelector('[data-id=HDL1]')
+      const numbers = await fresh.evaluate(async (bytes) => {
+        const { open } = await import('/project.js')
+        const { simulate } = await import('/run.js')
+        const r = await simulate(await open(new Uint8Array(bytes)), 1, new AbortController().signal)
+        return Array.from({ length: 20 }, (_, i) => {
+          const t = r.x.findIndex((x) => x >= 0.0002 + i * 0.00025)
+          return r.lines.slice(3).reduce((sum, line, j) => sum + line.values[t] * (1 << j), 0)
+        })
+      }, Array.from(buffer))
+      assert.deepEqual(
+        numbers,
+        Array.from({ length: 20 }, (_, i) => ((i + 1) * (name === 'my.v' ? 1 : 3)) & 15),
+      )
+      await fresh.close()
+      console.log(type.name(), name, 'offline 20 counts OK')
+    }
   } finally {
     await b.close()
   }

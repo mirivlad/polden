@@ -80,7 +80,9 @@ jobs:
           node tests/disk.mjs
           node tests/semiconductors.mjs
           sudo apt-get update -qq
-          sudo apt-get install -y gcc-avr avr-libc libsimavr-dev z80asm libz80ex-dev clang lld iverilog yosys verilator
+          sudo apt-get install -y gcc-avr avr-libc libsimavr-dev z80asm libz80ex-dev clang lld iverilog yosys verilator ghdl-mcode
+          ghdl -a --std=08 experiments/hdl/counter.vhd experiments/hdl/check-vhdl.vhd
+          ghdl -r --std=08 check_counter --assert-level=error
           bash tests/avr/build.sh
           gcc -I/usr/include/simavr tests/avr/reference.c -lsimavr -o /tmp/sim-reference
           node tests/avr/check.mjs /tmp/sim-reference

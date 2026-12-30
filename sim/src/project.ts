@@ -1,4 +1,4 @@
-import { hdlFormat, synthesize } from './hdl'
+import { hdlFormat, verilogFormat, synthesize } from './hdl'
 import { timingFields, partFormat, validatePart } from '../../components/part'
 import { ports, imageProfile, binding, contactPositions } from './parts'
 import { recording, accepts, control, intervals } from './controls'
@@ -129,10 +129,15 @@ const formatV11 = formatV10.extend({
 export const schemaV11 = z.toJSONSchema(formatV11)
 const formatV12 = formatV11.extend({
   schemaVersion: z.literal(12),
-  components: z.array(formatV11.shape.components.element.extend({ hdl: hdlFormat.optional() })).max(500),
+  components: z.array(formatV11.shape.components.element.extend({ hdl: verilogFormat.optional() })).max(500),
 })
 export const schemaV12 = z.toJSONSchema(formatV12)
-export type Project = z.infer<typeof formatV12>
+const formatV13 = formatV12.extend({
+  schemaVersion: z.literal(13),
+  components: z.array(formatV12.shape.components.element.extend({ hdl: hdlFormat.optional() })).max(500),
+})
+export const schemaV13 = z.toJSONSchema(formatV13)
+export type Project = z.infer<typeof formatV13>
 export type Component = Project['components'][number]
 export type Point = { x: number; y: number }
 export class Problem extends Error {
@@ -146,7 +151,7 @@ export class Problem extends Error {
 }
 export function blank(title = 'Без названия'): Project {
   return {
-    schemaVersion: 12,
+    schemaVersion: 13,
     resources: [],
     title,
     models: { ...build },
@@ -187,6 +192,7 @@ export function check(data: unknown): Project {
     formatV10,
     formatV11,
     formatV12,
+    formatV13,
   ]
   if (
     !data ||
@@ -219,7 +225,7 @@ export function check(data: unknown): Project {
   }
   const p: Project = {
     ...parsed.data,
-    schemaVersion: 12,
+    schemaVersion: 13,
     resources: parsed.data.schemaVersion === 1 ? [] : parsed.data.resources,
   }
   const files = new Set<string>()
@@ -255,7 +261,7 @@ export function check(data: unknown): Project {
     if (['AVR', 'LCD', 'HEAT', 'PWR', ...retro].includes(c.model) && data.schemaVersion < 6)
       throw new Problem('version', 'Для новых компонентов нужен формат v6.')
     if (c.model === 'HDL') {
-      if (!c.hdl || JSON.stringify(synthesize(c.hdl.source)) !== JSON.stringify(c.hdl))
+      if (!c.hdl || JSON.stringify(synthesize(c.hdl.source, c.hdl.origin)) !== JSON.stringify(c.hdl))
         throw new Problem('hdl', 'Сеть не соответствует исходнику ' + c.id, c.id)
       expanded += c.hdl.gates.length + 3
       if (expanded > 500) throw new Problem('size', 'После синтеза больше 500 элементов.', c.id)
@@ -476,6 +482,7 @@ function needsV10(c: Component) {
   return c.model === 'TTL' || c.part?.behavior.kind.endsWith('512x8')
 }
 export function fileVersion(p: Project) {
+  if (p.components.some((c) => c.hdl?.origin || c.hdl?.synthesis === 'polden-vhdl-1')) return 13
   if (p.components.some((c) => c.hdl)) return 12
   if (p.view.zoom < 0.25) return 11
   if (p.components.some(needsV10)) return 10

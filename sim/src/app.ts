@@ -950,7 +950,7 @@ function render() {
   if (c?.hdl) {
     const source = document.createElement('textarea')
     source.id = 'hdl-source'
-    source.setAttribute('aria-label', 'Исходник Verilog')
+    source.setAttribute('aria-label', 'Исходник Verilog или VHDL')
     source.rows = 10
     source.spellcheck = false
     source.style.width = '100%'
@@ -966,9 +966,60 @@ function render() {
     report.textContent =
       c.hdl.gates.length +
       ' вентилей · 4 триггера · Q = 0 при включении. Фронт CLK, синхронный RST. Физические задержки не проверены.'
+    const upload = document.createElement('input')
+    upload.type = 'file'
+    upload.id = 'hdl-file'
+    upload.accept = '.v,.vhd,.vhdl'
+    upload.setAttribute('aria-label', 'Загрузить Verilog или VHDL')
+    const metadata = document.createElement('div')
+    const field = (name: string, value: string, maxLength: number) => {
+      const label = document.createElement('label')
+      const input = document.createElement('input')
+      input.maxLength = maxLength
+      input.value = value
+      label.append(name, input)
+      metadata.append(label)
+      return input
+    }
+    let file = c.hdl.origin?.file
+    const caption = document.createElement('strong')
+    caption.textContent = file ?? ''
+    metadata.append(caption)
+    const author = field('Источник HDL', c.hdl.origin?.source ?? '', 256)
+    const license = field('Лицензия HDL', c.hdl.origin?.license ?? '', 160)
+    metadata.hidden = !file
+    upload.onchange = async () => {
+      const next = upload.files?.[0]
+      if (!next) return
+      upload.disabled = apply.disabled = source.disabled = true
+      try {
+        if (next.size > 16384 || !/^[^/\\:\x00-\x1f]{1,155}\.(v|vhd|vhdl)$/i.test(next.name))
+          throw Error('Выберите файл .v, .vhd или .vhdl до 16 КиБ.')
+        const code = new TextDecoder('utf-8', { fatal: true }).decode(await next.arrayBuffer())
+        const preview = synthesize(code, { file: next.name, source: next.name, license: '—' })
+        source.value = code
+        caption.textContent = file = next.name
+        author.value = file
+        license.value = ''
+        metadata.hidden = false
+        report.textContent =
+          preview.gates.length +
+          ' вентилей. CLK, RST, EN и Q0…Q3. Укажите лицензию и нажмите «Синтезировать».'
+      } catch (e) {
+        report.textContent = String(e)
+      } finally {
+        upload.value = ''
+        upload.disabled = apply.disabled = source.disabled = false
+      }
+    }
     apply.onclick = () => {
       try {
-        const hdl = synthesize(source.value)
+        if (file && (!author.value.trim() || !license.value.trim()))
+          throw Error('Укажите источник и лицензию HDL.')
+        const hdl = synthesize(
+          source.value,
+          file ? { file, source: author.value.trim(), license: license.value.trim() } : undefined,
+        )
         edit((p) => {
           p.components.find((x) => x.id === c.id)!.hdl = hdl
         })
@@ -976,7 +1027,7 @@ function render() {
         report.textContent = String(e)
       }
     }
-    el('properties').append('Verilog · шаг +, − или ^ · EN или !EN', source, apply, report)
+    el('properties').append('Verilog или VHDL · CLK, RST, EN, Q0…Q3', upload, metadata, source, apply, report)
   }
   if (c?.model === 'FF') el('properties').append(' · начальный выход Q = 0')
   if (c)

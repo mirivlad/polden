@@ -217,7 +217,7 @@ export function standaloneGate(c: Component) {
   return c.model === 'TTL' && !!c.part && Object.hasOwn(gateModels, c.part.behavior.kind)
 }
 catalog.HDL = {
-  name: 'HDL · Счётчик Verilog',
+  name: 'HDL · Счётчик',
   pins: ['clk', 'rst', 'en', 'q0', 'q1', 'q2', 'q3'],
   defaults: {},
   symbol: 'M-24 -20H24V20H-24ZM-40 -15H-24M-40 0H-24M-40 15H-24M24 -18H40M24 -6H40M24 6H40M24 18H40',

@@ -93,6 +93,7 @@ const {
   schemaV10,
   schemaV11,
   schemaV12,
+  schemaV13,
   partSchema,
   modelSchema,
   blockSchema,
@@ -117,6 +118,7 @@ writeFileSync('dist/project-v9.schema.json', JSON.stringify(schemaV9, null, 2))
 writeFileSync('dist/project-v10.schema.json', JSON.stringify(schemaV10, null, 2))
 writeFileSync('dist/project-v11.schema.json', JSON.stringify(schemaV11, null, 2))
 writeFileSync('dist/project-v12.schema.json', JSON.stringify(schemaV12, null, 2))
+writeFileSync('dist/project-v13.schema.json', JSON.stringify(schemaV13, null, 2))
 writeFileSync('dist/part-v1.schema.json', JSON.stringify(partSchema, null, 2))
 cpSync('node_modules/avr8js/LICENSE', 'dist/AVR8JS-LICENSE.txt')
 writeFileSync('dist/model-v2.schema.json', JSON.stringify(blockSchema, null, 2))
