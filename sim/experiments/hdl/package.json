@@ -1,0 +1,9 @@
+{
+  "name": "polden-hdl-reference",
+  "private": true,
+  "dependencies": {
+    "3vl": "1.0.1",
+    "digitaljs": "0.14.2",
+    "yosys2digitaljs": "0.10.3"
+  }
+}

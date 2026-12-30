@@ -57,6 +57,7 @@ jobs:
           node tests/analog.mjs
           node tests/amplifier.mjs
           node tests/mixed.mjs
+          node tests/hdl.mjs
           node experiments/ngspice/resume.cjs
           node tests/live.mjs
           node tests/scope.mjs
@@ -75,7 +76,7 @@ jobs:
           node tests/disk.mjs
           node tests/semiconductors.mjs
           sudo apt-get update -qq
-          sudo apt-get install -y gcc-avr avr-libc libsimavr-dev z80asm libz80ex-dev clang lld iverilog
+          sudo apt-get install -y gcc-avr avr-libc libsimavr-dev z80asm libz80ex-dev clang lld iverilog yosys verilator
           bash tests/avr/build.sh
           gcc -I/usr/include/simavr tests/avr/reference.c -lsimavr -o /tmp/sim-reference
           node tests/avr/check.mjs /tmp/sim-reference
@@ -85,6 +86,7 @@ jobs:
           gcc tests/z80/reference.c -lz80ex -o /tmp/z80-reference
           Z80_WASM=/tmp/z80.wasm Z80_REFERENCE=/tmp/z80-reference node --test tests/z80.test.mjs
           bash experiments/retro/check.sh
+          (cd experiments/hdl && npm ci --ignore-scripts && bash check.sh)
           z80asm -o /tmp/monitor.bin tests/z80/monitor.asm
           z80asm -o /tmp/ports.bin tests/z80/ports.asm
           Z80_PORTS=/tmp/ports.bin node --test tests/ports.test.mjs

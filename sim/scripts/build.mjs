@@ -27,7 +27,7 @@ const define = {
       .update(hash('../components/fdc.ts'))
       .update(hash('src/contacts.ts'))
       .update(
-        ['catalog', 'avr', 'thermal', 'lcd', 'power-block', 'mixed', 'circuit', 'resources', 'spice', 'controls']
+        ['catalog', 'hdl', 'avr', 'thermal', 'lcd', 'power-block', 'mixed', 'circuit', 'resources', 'spice', 'controls']
           .map((key) => hash('src/' + key + '.ts'))
           .join(),
       )
@@ -46,6 +46,7 @@ await build({
 await build({
   entryPoints: [
     'parts',
+    'hdl',
     'pin-board',
     'memory-bus',
     'routes',
@@ -87,6 +88,7 @@ const {
   schemaV9,
   schemaV10,
   schemaV11,
+  schemaV12,
   partSchema,
   modelSchema,
   blockSchema,
@@ -107,9 +109,10 @@ writeFileSync('dist/project-v5.schema.json', JSON.stringify(schemaV5, null, 2))
 writeFileSync('dist/project-v6.schema.json', JSON.stringify(schemaV6, null, 2))
 writeFileSync('dist/project-v7.schema.json', JSON.stringify(schemaV7, null, 2))
 writeFileSync('dist/project-v8.schema.json', JSON.stringify(schemaV8, null, 2))
-writeFileSync('dist/project-v11.schema.json', JSON.stringify(schemaV11, null, 2))
-writeFileSync('dist/project-v10.schema.json', JSON.stringify(schemaV10, null, 2))
 writeFileSync('dist/project-v9.schema.json', JSON.stringify(schemaV9, null, 2))
+writeFileSync('dist/project-v10.schema.json', JSON.stringify(schemaV10, null, 2))
+writeFileSync('dist/project-v11.schema.json', JSON.stringify(schemaV11, null, 2))
+writeFileSync('dist/project-v12.schema.json', JSON.stringify(schemaV12, null, 2))
 writeFileSync('dist/part-v1.schema.json', JSON.stringify(partSchema, null, 2))
 cpSync('node_modules/avr8js/LICENSE', 'dist/AVR8JS-LICENSE.txt')
 writeFileSync('dist/model-v2.schema.json', JSON.stringify(blockSchema, null, 2))

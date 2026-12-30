@@ -136,6 +136,7 @@ export function compile(p: Project, state?: Record<string, number>) {
       no = index + 1
     if (model === 'REF') throw new Problem('model', c.id + ' · для справочного УГО нет модели расчёта', c.id)
     if (logic.includes(model)) {
+      if (c.hdl) expanded += c.hdl.gates.length + 3
       if (a.delay <= 0) throw new Problem('delay', 'Задержка должна быть положительной', c.id)
       lines.push(...generate(c, no, pins, state))
       continue
@@ -281,6 +282,13 @@ export function compile(p: Project, state?: Record<string, number>) {
   })
   if (state)
     for (const [i, c] of p.components.entries()) {
+      if (c.hdl) {
+        for (const pin of ['q0', 'q1', 'q2', 'q3']) {
+          const key = c.id + '.' + pin
+          channels.push({ id: '@state:' + key, key: net(key), ref: '0', unit: 'лог.', sign: 1 })
+        }
+        continue
+      }
       if (!['C', 'L', 'FF', 'LED'].includes(c.model)) continue
       const pins = pinPositions(c, p).map((pin) => net(pin.key))
       const coil = c.model === 'L',

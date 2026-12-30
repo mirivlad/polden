@@ -1,3 +1,4 @@
+import { hdlLines } from './hdl'
 import { ports as pinsOfPart } from './parts'
 import { catalog, digital, gateModels } from './catalog'
 import { pinsOf, blank, Problem, type Project, type Component } from './project'
@@ -11,9 +12,11 @@ export function logicNets(p: Project, net: (key: string) => string) {
       if (digital(c.model, pin)) {
         digitalNodes.add(n)
         if (
-          c.model === 'NAND4' || c.model === 'TTL'
-            ? pin.startsWith('y')
-            : c.model !== 'OUT' && pin === catalog[c.model].pins.at(-1)
+          c.model === 'HDL'
+            ? pin.startsWith('q')
+            : c.model === 'NAND4' || c.model === 'TTL'
+              ? pin.startsWith('y')
+              : c.model !== 'OUT' && pin === catalog[c.model].pins.at(-1)
         ) {
           if (drivers.has(n)) throw new Problem('drivers', 'Два цифровых выхода в одной цепи', c.id)
           drivers.add(n)
@@ -40,6 +43,8 @@ export function generate(c: Component, n: number, pins: string[], state?: Record
     k = 'A' + n
   const delay = 'rise_delay=' + a.delay + ' fall_delay=' + a.delay
   switch (m) {
+    case 'HDL':
+      return hdlLines(c.hdl!, c.id, n, pins, state)
     case 'TTL': {
       const part = c.part!,
         kind = part.behavior.kind

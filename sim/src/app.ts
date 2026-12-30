@@ -1,3 +1,4 @@
+import { counterSource, synthesize } from './hdl'
 import { busGates } from './bus-logic'
 import { editPinLabels } from './pin-labels'
 import { initParts } from './part-library'
@@ -502,8 +503,8 @@ function paint(source = project) {
         <text class="name" text-anchor="middle" x="${lcd ? 19 : 0}" y="${lcd ? 80 : 22}">${c.id}</text>`
         }</g>`
       }
-      if (c.model === 'X') {
-        const block = blockOf(source, c)
+      if (c.model === 'X' || c.model === 'HDL') {
+        const block = c.model === 'HDL' ? catalog.HDL : blockOf(source, c)
         const height = Math.ceil(block.pins.length / 2) * 40
         const legs = pinPositions({ ...c, turn: 0, x: 0, y: 0 }, source)
           .map(({ x, y }, i) => {
@@ -873,6 +874,37 @@ function render() {
   if (c?.model === 'HEAT')
     el('properties').append('5 В · EN = 1 включает ключ. TEMP → ADC0–ADC5, 0,5 В + 40 мВ/°C.')
   if (c?.model === 'LCD') el('properties').append('Запись 4 бит · R/W на GND · питание 5 В')
+  if (c?.hdl) {
+    const source = document.createElement('textarea')
+    source.id = 'hdl-source'
+    source.setAttribute('aria-label', 'Исходник Verilog')
+    source.rows = 10
+    source.spellcheck = false
+    source.style.width = '100%'
+    source.value = c.hdl.source
+    source.oninput = () => {
+      report.textContent = 'Чтобы применить изменения, нажмите «Синтезировать» до выхода из свойств.'
+    }
+    const apply = document.createElement('button')
+    apply.textContent = 'Синтезировать'
+    apply.id = 'hdl-apply'
+    const report = document.createElement('p')
+    report.setAttribute('role', 'status')
+    report.textContent =
+      c.hdl.gates.length +
+      ' вентилей · 4 триггера · Q = 0 при включении. Фронт CLK, синхронный RST. Физические задержки не проверены.'
+    apply.onclick = () => {
+      try {
+        const hdl = synthesize(source.value)
+        edit((p) => {
+          p.components.find((x) => x.id === c.id)!.hdl = hdl
+        })
+      } catch (e) {
+        report.textContent = String(e)
+      }
+    }
+    el('properties').append('Verilog · шаг +, − или ^ · EN или !EN', source, apply, report)
+  }
   if (c?.model === 'FF') el('properties').append(' · начальный выход Q = 0')
   if (c)
     for (const key of Object.keys(c.params)) {
@@ -1024,6 +1056,7 @@ function place(at: Point) {
       ...(lab ? { lab: true as const } : {}),
       turn: 0,
       ...at,
+      ...(model === 'HDL' ? { hdl: synthesize(counterSource) } : {}),
       params: { ...catalog[model].defaults },
     })
   })
@@ -1293,7 +1326,7 @@ sheet.onwheel = (e) => {
   const z = Math.min(4, Math.max(minZoom, v.zoom * (e.deltaY > 0 ? 0.8 : 1.25)))
   v.x = bounded(v.x + (e.clientX - rect.left - rect.width / 2) * (1 / v.zoom - 1 / z))
   v.y = bounded(v.y + (e.clientY - rect.top - rect.height / 2) * (1 / v.zoom - 1 / z))
-  const versionChanged = !powered && (v.zoom < 0.25) !== (z < 0.25)
+  const versionChanged = !powered && v.zoom < 0.25 !== z < 0.25
   v.zoom = z
   if (versionChanged) revisionLabel()
   viewport(v)

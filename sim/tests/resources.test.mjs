@@ -63,7 +63,7 @@ test('reject missing, mismatched and corrupt resources before use', async () => 
   await assert.rejects(read({ ...p, resources: [image] }), /R2.*model/)
   await assert.rejects(read({ ...p, resources: [model, model] }), { code: 'duplicate' })
   await assert.rejects(read({ ...p, schemaVersion: 1 }), { code: 'format' })
-  await assert.rejects(read({ ...p, schemaVersion: 12 }), { code: 'version' })
+  await assert.rejects(read({ ...p, schemaVersion: 13 }), { code: 'version' })
   for (const patch of [
     { name: '../x.bin' },
     { name: 'https://example.org/a.bin' },

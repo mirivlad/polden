@@ -1,3 +1,4 @@
+import { hdlFormat, synthesize } from './hdl'
 import { timingFields, partFormat, validatePart } from '../../components/part'
 import { ports, imageProfile, binding, contactPositions } from './parts'
 import { recording, accepts, control, intervals } from './controls'
@@ -126,7 +127,12 @@ const formatV11 = formatV10.extend({
   view: formatV10.shape.view.extend({ zoom: z.number().min(minZoom).max(4) }),
 })
 export const schemaV11 = z.toJSONSchema(formatV11)
-export type Project = z.infer<typeof formatV11>
+const formatV12 = formatV11.extend({
+  schemaVersion: z.literal(12),
+  components: z.array(formatV11.shape.components.element.extend({ hdl: hdlFormat.optional() })).max(500),
+})
+export const schemaV12 = z.toJSONSchema(formatV12)
+export type Project = z.infer<typeof formatV12>
 export type Component = Project['components'][number]
 export type Point = { x: number; y: number }
 export class Problem extends Error {
@@ -140,7 +146,7 @@ export class Problem extends Error {
 }
 export function blank(title = 'Без названия'): Project {
   return {
-    schemaVersion: 11,
+    schemaVersion: 12,
     resources: [],
     title,
     models: { ...build },
@@ -180,6 +186,7 @@ export function check(data: unknown): Project {
     formatV9,
     formatV10,
     formatV11,
+    formatV12,
   ]
   if (
     !data ||
@@ -212,7 +219,7 @@ export function check(data: unknown): Project {
   }
   const p: Project = {
     ...parsed.data,
-    schemaVersion: 11,
+    schemaVersion: 12,
     resources: parsed.data.schemaVersion === 1 ? [] : parsed.data.resources,
   }
   const files = new Set<string>()
@@ -247,6 +254,12 @@ export function check(data: unknown): Project {
   for (const c of p.components) {
     if (['AVR', 'LCD', 'HEAT', 'PWR', ...retro].includes(c.model) && data.schemaVersion < 6)
       throw new Problem('version', 'Для новых компонентов нужен формат v6.')
+    if (c.model === 'HDL') {
+      if (!c.hdl || JSON.stringify(synthesize(c.hdl.source)) !== JSON.stringify(c.hdl))
+        throw new Problem('hdl', 'Сеть не соответствует исходнику ' + c.id, c.id)
+      expanded += c.hdl.gates.length + 3
+      if (expanded > 500) throw new Problem('size', 'После синтеза больше 500 элементов.', c.id)
+    } else if (c.hdl) throw new Problem('hdl', 'Исходник разрешён только у HDL', c.id)
     if (data.schemaVersion < 10 && needsV10(c))
       throw new Problem('version', 'Для банковой памяти и логики шины нужен формат v10', c.id)
     if (c.imageOffset !== undefined && c.part?.behavior.kind !== 'flash512x8')
@@ -463,6 +476,7 @@ function needsV10(c: Component) {
   return c.model === 'TTL' || c.part?.behavior.kind.endsWith('512x8')
 }
 export function fileVersion(p: Project) {
+  if (p.components.some((c) => c.hdl)) return 12
   if (p.view.zoom < 0.25) return 11
   if (p.components.some(needsV10)) return 10
   if (p.labels.length > 200) return 9
@@ -519,7 +533,10 @@ export function pinPositions(c: Component, p: Project) {
       x = side ? -60 : 60
       y = ((side ? index : index - left) - ((side ? left : pins.length - left) - 1) / 2) * 40
     }
-    if (c.model === 'FLOPPY') {
+    if (c.model === 'HDL') {
+      x = index < 3 ? -60 : 60
+      y = index < 3 ? (index - 1) * 40 : (index - 3) * 40 - 60
+    } else if (c.model === 'FLOPPY') {
       x = index < 8 ? -160 : 160
       y = (2 * (index % 8) - 7) * 18
     } else if (c.model === 'SCAN') {
