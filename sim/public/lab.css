@@ -862,3 +862,12 @@ body:not(.powered) #on-air { display:none }
 #inputs .drive button {padding:8px 4px}
 #inputs .drive output {font:12px/1.6 monospace;white-space:pre-line}
 #inputs .drive select {width:auto;min-width:0;flex:1}
+#sheet .net-routes { fill:none; stroke-linejoin:round; stroke-width:1.9 }
+#sheet .net-signal { stroke:#769ca0 }
+#sheet .net-address { stroke:#3468b1; stroke-width:2.1 }
+#sheet .net-data { stroke:#008464; stroke-width:2.1 }
+#sheet .net-supply { stroke:#b9534f; stroke-dasharray:12 5 }
+#sheet .net-ground { stroke:#606e7a; stroke-dasharray:6 4 }
+#sheet .net-routes:has(.net-focus) path:not(.net-focus) { opacity:.15 }
+#sheet .net-focus { stroke:#d4510b; stroke-width:5 }
+#sheet .net-label.focused { fill:#bd4200; font-weight:800 }

@@ -41,7 +41,7 @@ function simplify(path: Point[]) {
   }
   return out
 }
-function bounds(p: Project, c: Component) {
+export function bounds(p: Project, c: Component) {
   let [w, h] =
     c.model === 'LCD'
       ? [148, 99]

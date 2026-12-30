@@ -1,3 +1,4 @@
+import { namedTraces, netLayer } from './net-view'
 import { counterSource, synthesize } from './hdl'
 import { busGates } from './bus-logic'
 import { editPinLabels } from './pin-labels'
@@ -30,7 +31,17 @@ import { initFiles, modelPicker } from './files'
 import { simulate } from './run'
 import { initScope, scope } from './scope'
 import type { Data } from './measure'
-import { labelBuses, reroute, terminals, split, connect, remove, duplicate, translate } from './editor'
+import {
+  wireNamedNet,
+  labelBuses,
+  reroute,
+  terminals,
+  split,
+  connect,
+  remove,
+  duplicate,
+  translate,
+} from './editor'
 import { checkpoint, detach, drafts } from './drafts'
 import {
   independent,
@@ -457,14 +468,56 @@ function viewport(view = project.view) {
   sheet.setAttribute('viewBox', [view.x - width / 2, view.y - height / 2, width, height].join(' '))
   el('fit').textContent = Math.round(100 * view.zoom) + '%'
 }
+// A worker may finish after a move, a project switch or a change of selection.
+let layoutKey = '',
+  routed: ReturnType<typeof namedTraces> = []
+let router: Worker | undefined
+let showRoutes = () => {}
+function drawNamed(
+  source: Project,
+  pins: Parameters<typeof namedTraces>[1],
+  active: (key: string) => boolean | null,
+) {
+  const key = source.labels.length
+    ? JSON.stringify([
+        source.labels.map((l) => [l.at, l.text]),
+        [...pins.values()].map(({ x, y, key }) => [key, x, y]),
+        source.components.map((c) => [c.model, c.turn, c.x, c.y]),
+      ])
+    : ''
+  showRoutes = () => {
+    const layer = sheet.querySelector('#named-connections')
+    if (layer) layer.innerHTML = netLayer(routed, active)
+  }
+  if (layoutKey !== key) {
+    router?.terminate()
+    router = undefined
+    layoutKey = key
+    routed = []
+    if (key) {
+      const worker = new Worker('net-worker.js', { type: 'module' })
+      router = worker
+      worker.onmessage = ({ data }) => {
+        if (router !== worker) return
+        routed = data
+        showRoutes()
+        worker.terminate()
+        router = undefined
+      }
+      worker.postMessage({ project: { ...source, resources: [] }, pins })
+    }
+  }
+  return '<g id="named-connections">' + netLayer(routed, active) + '</g>'
+}
 function paint(source = project) {
   const { components, wires, probes } = source
   const owners = new Map(components.map((c) => [c.id, c]))
   const pins = terminals(source)
   const lookup = new Map(pins.map((pin) => [pin.key, pin]))
   const at = (key: string) => lookup.get(key)!
-  const nets = highlighted ? networks(source) : null
-  const active = (key: string) => nets && nets.get(key) === nets.get(highlighted)
+  const focus = highlighted || source.labels.find((l) => l.id === selected)?.at
+  const nets = focus ? networks(source) : null
+  const active = (key: string) => nets && nets.get(key) === nets.get(focus!)
   const selection = ids()
   const degree = new Map<string, number>()
   for (const w of wires) for (const key of [w.a, w.b]) degree.set(key, (degree.get(key) ?? 0) + 1)
@@ -528,6 +581,7 @@ function paint(source = project) {
     .join('')
   sheet.innerHTML =
     `<defs><pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#c1d3df"/></pattern></defs><rect x="-20000" y="-20000" width="40000" height="40000" fill="url(#grid)"/>` +
+    drawNamed(source, lookup, active) +
     wires
       .map((w) => {
         const points = pathOf(w, lookup)
@@ -544,9 +598,9 @@ function paint(source = project) {
         const owner = owners.get(l.at!.split('.')[0])
         if (owner && (owner.part?.sections.length === 1 || retro.includes(owner.model)) && pt.x !== owner.x) {
           const left = pt.x < owner.x
-          return `<text class="net-label" text-anchor="${left ? 'end' : 'start'}" data-id="${l.id}" x="${pt.x + (left ? -10 : 10)}" y="${pt.y + 4}">${l.text}</text>`
+          return `<text class="net-label ${active(l.at!) ? 'focused' : ''}" text-anchor="${left ? 'end' : 'start'}" data-id="${l.id}" x="${pt.x + (left ? -10 : 10)}" y="${pt.y + 4}">${l.text}</text>`
         }
-        return `<text class="net-label" data-id="${l.id}" x="${pt.x + 7}" y="${pt.y - 9}">${l.text}</text>`
+        return `<text class="net-label ${active(l.at!) ? 'focused' : ''}" data-id="${l.id}" x="${pt.x + 7}" y="${pt.y - 9}">${l.text}</text>`
       })
       .join('') +
     (wire
@@ -656,6 +710,25 @@ function render() {
     name.textContent = 'Метка сети…'
     name.onclick = () => nameNet(wire?.a ?? label!.at!)
     panel.append(name)
+    if (label) {
+      const nets = networks(project)
+      const pins = terminals(project).filter(
+        (pin) => pin.key.includes('.') && nets.get(pin.key) === nets.get(label.at!),
+      )
+      const report = document.createElement('p')
+      report.id = 'net-contacts'
+      report.textContent = pins.length + ' контактов · ' + pins.map((p) => p.key).join(' · ')
+      panel.append(report)
+      const ends = [...new Set(project.labels.filter((l) => l.at && l.text === label.text).map((l) => l.at!))]
+      if (ends.length > 1) {
+        const convert = document.createElement('button')
+        convert.id = 'net-to-wires'
+        convert.textContent = 'Развести проводами'
+        convert.title = 'Оставить одну метку и соединить выводы редактируемыми проводами'
+        convert.onclick = () => edit((p) => wireNamedNet(p, label.id))
+        panel.append(convert)
+      }
+    }
     if (wire) {
       const auto = document.createElement('button')
       auto.textContent = 'Проложить заново'

@@ -50,6 +50,8 @@ await build({
     'pin-board',
     'memory-bus',
     'routes',
+    'net-worker',
+    'net-view',
     'power-block',
     'z80',
     'z80-worker',

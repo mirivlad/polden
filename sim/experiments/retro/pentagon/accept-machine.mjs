@@ -5,6 +5,7 @@ import { open, serialize } from '../../../dist/project.js'
 import { computer } from '../../../dist/z80.js'
 import { memoryBus } from '../../../dist/memory-bus.js'
 import { networks } from '../../../dist/circuit.js'
+import { remove } from '../../../dist/editor.js'
 import { resolvePinBoard } from '../../../dist/pin-board.js'
 
 const raw = readFileSync(process.argv[2])
@@ -85,8 +86,7 @@ function variant() {
   return JSON.parse(serialize(p))
 }
 const removed = variant()
-removed.components = removed.components.filter((c) => !c.id.startsWith('EXT'))
-removed.labels = removed.labels.filter((l) => !l.at.startsWith('EXT'))
+remove(removed, new Set(removed.components.map((c) => c.id).filter((id) => id.startsWith('EXT'))))
 removed.labels.find((l) => l.at === 'DD24.a4').text = 'GND'
 const bare = computer(await open(Buffer.from(JSON.stringify(removed))), wasm)
 bare.key('KEMP1.0', 1)

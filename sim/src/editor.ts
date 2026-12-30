@@ -1,3 +1,4 @@
+import { networks } from './circuit'
 import { memoryLines } from '../../components/part'
 import { retro } from './catalog'
 import { endpoints, nearestSegment, pathOf, route, orthogonal, type Wire } from './routes'
@@ -135,4 +136,41 @@ export function labelBuses(p: Project) {
       p.labels.push({ id: next(p, 'NET'), at: key, text, x, y })
     }
   }
+}
+
+// Called on the editor's draft. Preserve one name for future connections and
+// compare partitions before accepting an edit, since net identifiers may change.
+export function wireNamedNet(p: Project, id: string) {
+  const label = p.labels.find((l) => l.id === id)
+  if (!label?.at) return
+  const ends = p.labels.filter((l) => l.at && l.text === label.text).map((l) => l.at!)
+  const before = networks(p)
+  const locations = endpoints(p)
+  const remaining = new Set(ends)
+  let from = label.at!
+  remaining.delete(from)
+  p.labels = p.labels.filter((l) => !l.at || l.text !== label.text || l.id === label.id)
+  while (remaining.size) {
+    const a = locations.get(from)!
+    let best = '',
+      distance = Infinity
+    for (const to of remaining) {
+      const b = locations.get(to)!,
+        d = Math.abs(a.x - b.x) + Math.abs(a.y - b.y)
+      if (d < distance) {
+        best = to
+        distance = d
+      }
+    }
+    connect(p, from, best)
+    remaining.delete(best)
+    from = best
+  }
+  const after = networks(p)
+  const mapped = new Map<string, string>()
+  for (const [key, root] of before) {
+    if (mapped.has(root) && mapped.get(root) !== after.get(key)) throw Error('Разрыв сети')
+    mapped.set(root, after.get(key)!)
+  }
+  if (new Set(mapped.values()).size !== mapped.size) throw Error('Слияние независимых цепей')
 }

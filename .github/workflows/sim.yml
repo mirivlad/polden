@@ -100,6 +100,7 @@ jobs:
           test "$(stat -c %s /tmp/machine.bin)" -eq 65536
           Z80_MONITOR=/tmp/monitor.bin node tests/z80.mjs
           Z80_MONITOR=/tmp/monitor.bin node tests/pin-board.mjs
+          node tests/net-view.mjs
           node tests/pages.mjs
       - name: Save tested SIM image and site
         if: startsWith(github.ref, 'refs/tags/sim-v')
