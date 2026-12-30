@@ -2,7 +2,7 @@
   "name": "polden-sim",
   "private": true,
   "type": "module",
-  "version": "1.21.0",
+  "version": "1.22.0",
   "license": "GPL-3.0-or-later",
   "scripts": {
     "build": "tsc --noEmit && node scripts/build.mjs",
@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "avr8js": "0.21.2",
+    "rp2040js": "1.4.4",
     "zod": "4.4.3"
   },
   "devDependencies": {

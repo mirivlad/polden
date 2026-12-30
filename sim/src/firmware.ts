@@ -55,7 +55,7 @@ export async function firmware(file: File): Promise<Resource> {
   }
 }
 
-export async function binaryROM(file: File, capacity = 65536): Promise<Resource> {
+export async function binaryROM(file: File, capacity = 65536, source = 'ПЗУ · Z80'): Promise<Resource> {
   if (!/\.(bin|rom)$/i.test(file.name) || !file.size || file.size > capacity)
     throw Error(
       'Выберите двоичное ПЗУ .bin или .rom размером от 1 до ' +
@@ -68,7 +68,7 @@ export async function binaryROM(file: File, capacity = 65536): Promise<Resource>
     id: 'rom' + sha256.slice(0, 32),
     type: 'image',
     name: file.name.slice(0, -4).slice(0, 116) + '.bin',
-    source: 'ПЗУ · Z80',
+    source,
     license: 'Не указана',
     version: '1',
     size: bytes.length,

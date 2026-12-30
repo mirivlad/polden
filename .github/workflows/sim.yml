@@ -88,6 +88,7 @@ jobs:
           node tests/avr/check.mjs /tmp/sim-reference
           node tests/device.mjs
           node tests/thermal.mjs
+          node tests/thermal.mjs pico
           bash scripts/build-z80.sh /tmp/z80.wasm
           gcc tests/z80/reference.c -lz80ex -o /tmp/z80-reference
           Z80_WASM=/tmp/z80.wasm Z80_REFERENCE=/tmp/z80-reference node --test tests/z80.test.mjs

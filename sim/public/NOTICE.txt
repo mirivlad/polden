@@ -13,6 +13,7 @@ https://github.com/easyeda/eext-simulation-with-ngspice
 Integration — Wrapper-LICENSE.txt. sharedspice-wrapper (C) 2026 EasyEDA & JLC Technology Group, GPL-3.0-or-later.
 Изменения сборки для Linux, выбора модулей, лимитов памяти и HEAPU8 в experiments/ngspice/build.sh.
 avr8js 0.21.2 · Uri Shaked · MIT — AVR8JS-LICENSE.txt.
+rp2040js 1.4.4 · Uri Shaked · MIT — RP2040JS-LICENSE.txt.
 
 Z80 — chips by Andre Weissflog, zlib/libpng, CHIPS-LICENSE.txt.
 https://github.com/floooh/chips/tree/7ef8776f637a6424ac615da64de6b968b06de791

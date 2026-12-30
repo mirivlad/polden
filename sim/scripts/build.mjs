@@ -9,6 +9,7 @@ const define = {
   ENGINE: hash('.engine/ngspice.wasm'),
   MODELS: JSON.stringify(
     createHash('sha256')
+      .update(hash('node_modules/rp2040js/package.json'))
       .update(hash('node_modules/avr8js/package.json'))
       .update(hash('public/z80.wasm'))
       .update(hash('src/z80.ts'))
@@ -28,7 +29,7 @@ const define = {
       .update(hash('../components/fdc.ts'))
       .update(hash('src/contacts.ts'))
       .update(
-        ['catalog', 'hdl', 'avr', 'thermal', 'lcd', 'power-block', 'mixed', 'circuit', 'resources', 'spice', 'controls']
+        ['catalog', 'hdl', 'avr', 'mcu-wiring', 'pico', 'thermal', 'lcd', 'power-block', 'mixed', 'circuit', 'resources', 'spice', 'controls']
           .map((key) => hash('src/' + key + '.ts'))
           .join(),
       )
@@ -59,6 +60,7 @@ await build({
     'z80-worker',
     'avr-worker',
     'avr',
+    'pico',
     'lcd',
     'firmware',
     'run',
@@ -94,6 +96,7 @@ const {
   schemaV11,
   schemaV12,
   schemaV13,
+  schemaV14,
   partSchema,
   modelSchema,
   blockSchema,
@@ -118,6 +121,8 @@ writeFileSync('dist/project-v9.schema.json', JSON.stringify(schemaV9, null, 2))
 writeFileSync('dist/project-v10.schema.json', JSON.stringify(schemaV10, null, 2))
 writeFileSync('dist/project-v11.schema.json', JSON.stringify(schemaV11, null, 2))
 writeFileSync('dist/project-v12.schema.json', JSON.stringify(schemaV12, null, 2))
+writeFileSync('dist/project-v14.schema.json', JSON.stringify(schemaV14, null, 2))
+cpSync('node_modules/rp2040js/LICENSE', 'dist/RP2040JS-LICENSE.txt')
 writeFileSync('dist/project-v13.schema.json', JSON.stringify(schemaV13, null, 2))
 writeFileSync('dist/part-v1.schema.json', JSON.stringify(partSchema, null, 2))
 cpSync('node_modules/avr8js/LICENSE', 'dist/AVR8JS-LICENSE.txt')

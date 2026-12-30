@@ -527,11 +527,11 @@ function paint(source = project) {
     .map((c) => {
       if (c.part) return partSvg(c, selection.has(c.id))
       if (retro.includes(c.model)) return retroPart(c, source, selection.has(c.id))
-      if (['AVR', 'LCD', 'HEAT'].includes(c.model)) {
+      if (['AVR', 'PICO', 'LCD', 'HEAT'].includes(c.model)) {
         const heat = c.model === 'HEAT'
         const lcd = c.model === 'LCD'
         const w = lcd ? 146 : heat ? 106 : 86,
-          h = lcd ? 98 : heat ? 55 : 140
+          h = lcd ? 98 : heat ? 55 : c.model === 'PICO' ? 160 : 140
         const legs = pinPositions({ ...c, turn: 0, x: 0, y: 0 }, source)
           .map(({ x, y }, i) => {
             const label = catalog[c.model].pins[i].toUpperCase()
@@ -552,7 +552,7 @@ function paint(source = project) {
         ${
           heat
             ? ''
-            : `<text text-anchor="middle" x="${lcd ? 19 : 0}" y="${lcd ? 61 : 0}">${lcd ? 'LCD 1602' : 'ATmega328P'}</text>
+            : `<text text-anchor="middle" x="${lcd ? 19 : 0}" y="${lcd ? 61 : 0}">${lcd ? 'LCD 1602' : c.model === 'PICO' ? 'Pico' : 'ATmega328P'}</text>
         <text class="name" text-anchor="middle" x="${lcd ? 19 : 0}" y="${lcd ? 80 : 22}">${c.id}</text>`
         }</g>`
       }
@@ -885,10 +885,15 @@ function render() {
   }
   const imageSpec = c && imageProfile(c)
   if (c && imageSpec) {
+    const flash = imageSpec.format === 'flash'
     const rom = imageSpec.format === 'bin'
     const { capacity } = imageSpec
     const label = document.createElement('label')
-    label.textContent = rom ? 'Двоичное ПЗУ · BIN / ROM' : 'Intel HEX'
+    label.textContent = rom
+      ? 'Двоичное ПЗУ · BIN / ROM'
+      : flash
+        ? 'Pico · BIN с таблицей векторов'
+        : 'Intel HEX'
     const images = document.createElement('select')
     images.setAttribute('aria-label', rom ? 'Образ ПЗУ' : 'Образ Flash')
     images.add(new Option(rom ? 'Нет ПЗУ' : 'Нет прошивки', ''))
@@ -907,13 +912,17 @@ function render() {
     const input = document.createElement('input')
     input.type = 'file'
     input.id = rom ? 'rom-file' : 'firmware'
-    input.accept = rom ? '.bin,.rom' : '.hex,.ihex'
+    input.accept = rom ? '.bin,.rom' : flash ? '.bin' : '.hex,.ihex'
     input.onchange = async () => {
       const file = input.files?.[0]
       if (!file) return
       const current = project
       try {
-        const image = await (rom ? binaryROM(file, Math.max(capacity, 65536)) : firmware(file))
+        const image = await (rom
+          ? binaryROM(file, Math.max(capacity, 65536))
+          : flash
+            ? binaryROM(file, capacity, 'RP2040')
+            : firmware(file))
         if (project !== current) return
         if (image.size + (c.imageOffset ?? 0) > capacity)
           throw Error(
@@ -1065,7 +1074,11 @@ function render() {
       ? 'Выберите ' +
         missing.id +
         ' и загрузите ' +
-        (imageProfile(missing)!.format === 'bin' ? 'BIN' : 'Intel HEX') +
+        (imageProfile(missing)!.format === 'bin'
+          ? 'BIN'
+          : imageProfile(missing)!.format === 'flash'
+            ? 'Pico · BIN с таблицей векторов'
+            : 'Intel HEX') +
         '.'
       : project.components.some((x) => imageProfile(x))
         ? 'Образ загружен. Включите питание.'
@@ -1907,7 +1920,7 @@ el('save-close').onclick = async () => {
 el('import-hex').onclick = () => {
   const input = el('properties').querySelector<HTMLInputElement>('#firmware')
   if (input) input.click()
-  else status('Выберите ATmega328P на схеме.', true)
+  else status('Выберите МК на схеме.', true)
 }
 el('export-values').onclick = () => el('csv').click()
 el('export-events').onclick = () => el('events').click()

@@ -5,10 +5,12 @@ import { paintRetro, debugRetro, keyboardControls } from './retro-ui'
 import type { RetroFrame } from './z80'
 import { display, retro, poweredModel } from './catalog'
 import { controls } from './live'
-import type { Frame } from './avr'
+import type { Frame as AVRFrame } from './avr'
+import type { PicoFrame } from './pico'
 import type { Project } from './project'
 import { powerBlock } from './power-block'
 import { harmonics, type Data } from './measure'
+type Frame = AVRFrame | PicoFrame
 
 const el = (id: string) => document.getElementById(id)!
 const field = (id: string) => el(id) as HTMLInputElement
@@ -129,6 +131,12 @@ export function power(
 ) {
   const z80 = project.components.some((c) => poweredModel(c) && retro.includes(c.model))
   const cpu = project.components.some(poweredModel)
+  const pico = project.components.some((c) => c.model === 'PICO')
+  const address = field('address')
+  address.min = String(pico ? 0x20000000 : 256)
+  address.max = String(pico ? 0x20041fff : 2303)
+  if (!address.validity.valid) address.value = address.min
+  field('breakpoint').max = String(pico ? 0x20041ffe : 32766)
   const tick = field('z-tick')
   tick.hidden = !z80
   el('z-debug').hidden = !z80
@@ -161,7 +169,13 @@ export function power(
   const list = el('journal').querySelector('ol')!
   const note = el('live-note')
   el('debug').hidden = !cpu || z80
-  el('log-title').textContent = z80 ? 'Z80 · HEX' : cpu ? 'ATmega328P' : 'Журнал действий'
+  el('log-title').textContent = z80
+    ? 'Z80 · HEX'
+    : pico
+      ? 'RP2040 · Pico'
+      : cpu
+        ? 'ATmega328P'
+        : 'Журнал действий'
   el('leave').textContent = '⏻ Выключить'
   const update = () => {
     ports?.pause(paused)
@@ -207,7 +221,7 @@ export function power(
     if (worker) {
       worker.postMessage({
         analyze: analyzing(),
-        address: z80 ? probeAddress() : undefined,
+        address: z80 ? probeAddress() : address.valueAsNumber,
         input,
         contacts: ports?.input(),
         step: single,
@@ -330,6 +344,7 @@ export function power(
       if ('waveform' in frame && frame.waveform) scope?.update(frame.waveform)
       if (data.inspect) {
         if ('terminals' in frame) debugRetro(frame, inspect)
+        else el('memory').textContent = hex(frame.sram)
         return
       }
       if (data.stopped) {
@@ -350,8 +365,10 @@ export function power(
         frame.pc.toString(16) +
         ' · ' +
         frame.cycles +
-        ' т.\nR0–R31\n' +
-        hex(frame.registers) +
+        ' т.\n' +
+        (frame.registers instanceof Uint32Array
+          ? Array.from(frame.registers, (r, i) => 'R' + i + ' ' + r.toString(16).padStart(8, '0')).join(' ')
+          : 'R0–R31\n' + hex(frame.registers)) +
         '\nUART ' +
         frame.serial +
         (frame.sample
@@ -366,10 +383,16 @@ export function power(
             ' т.'
           : '')
       const memory = () => {
+        if (pico) {
+          el('memory').textContent = hex(frame.sram)
+          return
+        }
         const offset = Math.min(2047, Math.max(0, field('address').valueAsNumber - 256 || 0))
         el('memory').textContent = hex(frame.sram.slice(offset, offset + 32))
       }
-      field('address').oninput = memory
+      address.oninput = pico
+        ? () => active.postMessage({ inspect: true, address: address.valueAsNumber })
+        : memory
       memory()
       el('gpio').textContent = frame.trace
         .slice(-24)
@@ -380,7 +403,7 @@ export function power(
     }
     active.postMessage({
       analyze: analyzing(),
-      address: z80 ? probeAddress() : undefined,
+      address: z80 ? probeAddress() : address.valueAsNumber,
       project,
       media: drives ? disks.media : undefined,
       breakpoint: stopAddress(),

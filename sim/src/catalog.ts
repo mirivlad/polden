@@ -9,7 +9,7 @@ export type Part = {
   defaults: Record<string, number>
   unit: string
   symbol: string
-  image?: { format: 'bin' | 'hex'; capacity: number }
+  image?: { format: 'bin' | 'hex' | 'flash'; capacity: number }
   requiresPart?: boolean
 }
 export const catalog: Record<string, Part> = {
@@ -262,6 +262,43 @@ catalog.AVR = {
   unit: 'Гц',
   symbol: 'M-24 -20H24V20H-24ZM-34 -12H-24M-34 0H-24M-34 12H-24M24 -12H34M24 0H34M24 12H34',
 }
+catalog.PICO = {
+  image: { format: 'flash', capacity: 1048576 },
+  name: 'Raspberry Pi Pico · RP2040',
+  pins: [
+    'gp0',
+    'vsys',
+    'gnd',
+    'gp1',
+    'gp11',
+    'gp9',
+    'gp10',
+    'gp12',
+    'gp13',
+    'gp8',
+    'gp14',
+    'gp26',
+    'gp27',
+    'gp28',
+    'gp15',
+    'gp16',
+    'gp17',
+    'gp18',
+    'gp19',
+    'gp2',
+    'gp3',
+    'gp4',
+    'gp5',
+    'gp6',
+    'gp7',
+    'gp20',
+    'gp21',
+    'gp22',
+  ],
+  defaults: {},
+  unit: '',
+  symbol: catalog.AVR.symbol,
+}
 catalog.LCD = {
   name: 'LCD 1602 · HD44780',
   pins: ['vcc', 'gnd', 'rw', 'd4', 'd5', 'd6', 'd7', 'rs', 'e'],
@@ -309,7 +346,7 @@ export const pinBoard = [
 ]
 export const retro = [...pinBoard, 'Z80', 'DEC', 'ROM', 'RAM', 'KEY', 'TTY', 'TAP']
 export const poweredModel = (c: Component) =>
-  (retro.includes(c.model) && !standaloneGate(c)) || ['AVR', 'LCD', 'HEAT'].includes(c.model)
+  (retro.includes(c.model) && !standaloneGate(c)) || ['AVR', 'PICO', 'LCD', 'HEAT'].includes(c.model)
 const chip = 'M-25 -19H25V19H-25ZM-40 -12H-25M-40 0H-25M-40 12H-25M25 -12H40M25 0H40M25 12H40'
 const bus = ['a', 'd', 'ctrl']
 catalog.Z80 = {

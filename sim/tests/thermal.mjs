@@ -2,6 +2,7 @@ import { chromium, firefox } from 'playwright'
 import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 
+const pico = process.argv[2] === 'pico'
 for (const type of [chromium, firefox]) {
   const browser = await type.launch()
   const page = await browser.newPage({ viewport: { width: 1480, height: 940 } })
@@ -33,18 +34,74 @@ for (const type of [chromium, firefox]) {
     )
   }
   try {
+    if (pico) {
+      const blank = await browser.newPage({ viewport: { width: 1480, height: 940 } })
+      blank.setDefaultTimeout(8000)
+      await blank.goto(process.env.SIM_URL)
+      await blank.click('#create')
+      await blank.click('#toggle')
+      const box = await blank.locator('#sheet').boundingBox()
+      for (const [model, x] of [
+        ['model=PICO', 0],
+        ['lab=V', -320],
+      ]) {
+        if (x) await blank.click('#lab summary')
+        await blank.click('[data-' + model + ']')
+        await blank.mouse.click(box.x + box.width / 2 + x, box.y + box.height / 2)
+      }
+      for (const pin of ['V1.p', 'PICO1.vsys', 'V1.n', 'PICO1.gnd']) {
+        if (pin.startsWith('V1')) await blank.click('#terminals')
+        await blank.selectOption('#terminal', pin)
+        await blank.click('#apply')
+      }
+      await blank.click('[data-id=PICO1]')
+      // Thumb: load UART0 address, write 'A' to DR, WFI, branch back.
+      const buffer = Buffer.from('002004200900001002484121016030bffde7000000400340', 'hex')
+      await blank.setInputFiles('#firmware', {
+        name: 'uart.bin',
+        mimeType: 'application/octet-stream',
+        buffer,
+      })
+      await blank.waitForFunction(() => document.querySelector('#properties select').value !== '')
+      await blank.click('#power')
+      await blank.waitForFunction(() => document.querySelector('#registers').textContent.includes('UART A'))
+      await blank.close()
+    }
     await page.goto(process.env.SIM_URL)
     await page.waitForSelector('#projects[open]')
-    await page.click('[data-example="thermostat.psim"]')
+    await page.click(pico ? '[data-example="pico.psim"]' : '[data-example="thermostat.psim"]')
     await page.waitForSelector('[data-id=HEAT1]')
-    await flash('tests/avr/wrong-input.hex')
-    await page.click('#power')
-    await screen('SENSOR ERROR')
-    await switching(false)
-    assert.match(await page.textContent('#registers'), /ADC1 · 0 /)
-    await page.click('#leave')
-    await flash('tests/avr/regulator.hex')
-    await page.click('#power')
+    if (pico) {
+      const image = JSON.parse(await readFile('Examples/pico.psim')).resources[0]
+      const buffer = Buffer.from(image.data, 'base64')
+      await page.click('[data-id=PICO1]')
+      await page.locator('#properties select').selectOption('')
+      await page.setInputFiles('#firmware', { name: 'own.bin', mimeType: 'application/octet-stream', buffer })
+      await page.waitForFunction(() => document.querySelector('#properties select').value !== '')
+      await page.click('#power')
+      await switching(true)
+      const pc = buffer.readUInt32LE(4) - 1
+      await page.fill('#breakpoint', String(pc))
+      await page.click('#reset')
+      await page.waitForFunction(
+        (pc) =>
+          document.querySelector('#registers').textContent.startsWith('PC 0x' + pc.toString(16) + ' · 0 '),
+        pc,
+      )
+      await page.fill('#breakpoint', '')
+      await page.click('#advance')
+      await page.waitForFunction(() => !document.querySelector('#registers').textContent.includes(' · 0 т.'))
+      await page.click('#play')
+    } else {
+      await flash('tests/avr/wrong-input.hex')
+      await page.click('#power')
+      await screen('SENSOR ERROR')
+      await switching(false)
+      assert.match(await page.textContent('#registers'), /ADC1 · 0 /)
+      await page.click('#leave')
+      await flash('tests/avr/regulator.hex')
+      await page.click('#power')
+    }
     await switching(true)
     await screen('TEMP: 2')
     await switching(false)
@@ -54,7 +111,9 @@ for (const type of [chromium, firefox]) {
     await switching(true)
     assert.match(await page.textContent('#registers'), /ADC0 · \d+ · 1\./)
     if (process.env.SIM_SCREEN)
-      await page.screenshot({ path: process.env.SIM_SCREEN + '-' + type.name() + '.png' })
+      await page.screenshot({
+        path: process.env.SIM_SCREEN + (pico ? '-pico' : '') + '-' + type.name() + '.png',
+      })
     const enable = page.getByRole('button', { name: /^ENABLE/ })
     await enable.click()
     await switching(false)

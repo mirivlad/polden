@@ -18,7 +18,7 @@ git -C "$work/easy" fetch -q --depth 1 https://github.com/easyeda/eext-simulatio
 git -C "$work/easy" archive "$wrapper" LICENSE third_party wasm-build | tar -xf - -C "$kit/vendor/engine"
 (
   cd "$kit"
-  for name in zod avr8js; do
+  for name in zod avr8js rp2040js; do
     version=$(node -p "require('./package-lock.json').packages['node_modules/$name'].version")
     curl --retry 3 -fsSL "https://registry.npmjs.org/$name/-/$name-$version.tgz" -o "vendor/$name-$version.tgz"
     node - "$version" "$name" <<'JS'

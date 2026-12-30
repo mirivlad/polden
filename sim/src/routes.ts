@@ -45,15 +45,17 @@ export function bounds(p: Project, c: Component) {
   let [w, h] =
     c.model === 'LCD'
       ? [148, 99]
-      : c.model === 'AVR'
-        ? [88, 142]
-        : c.model === 'HEAT'
-          ? [108, 57]
-          : c.model === 'X'
-            ? [48, 20 * Math.ceil(pinsOf(p, c).length / 2)]
-            : ['G', 'PWR'].includes(c.model)
-              ? [17, 15]
-              : [26, 23]
+      : c.model === 'PICO'
+        ? [88, 162]
+        : c.model === 'AVR'
+          ? [88, 142]
+          : c.model === 'HEAT'
+            ? [108, 57]
+            : c.model === 'X'
+              ? [48, 20 * Math.ceil(pinsOf(p, c).length / 2)]
+              : ['G', 'PWR'].includes(c.model)
+                ? [17, 15]
+                : [26, 23]
   if (retro.includes(c.model)) {
     const [width, height] = retroSize(c.model)
     w = width - 12
