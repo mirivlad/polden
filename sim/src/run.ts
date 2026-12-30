@@ -17,7 +17,7 @@ export function simulate(
   const runId = ++sequence
   return new Promise<Data>((resolve, reject) => {
     signal.throwIfAborted()
-    const job = new Worker('worker.js')
+    const job = new Worker(new URL('worker.js', import.meta.url))
     let result: Data | undefined
     let offset = 0
     let finished = false

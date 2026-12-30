@@ -60,6 +60,7 @@ jobs:
           node tests/hdl.mjs
           node experiments/ngspice/resume.cjs
           node tests/live.mjs
+          node tests/api.mjs
           node tests/scope.mjs
           node tests/cancel.mjs
           node tests/long.mjs

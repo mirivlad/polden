@@ -117,6 +117,15 @@ for (const browser of [chromium, firefox]) {
         }
         return model.recording.actions.find((action) => action.tick === tick)
       })
+      const api = await import('/api-v1.js')
+      const handle = await api.replay(new TextEncoder().encode(file).buffer)
+      const pages = []
+      for (let offset = 0; offset < handle.count; offset += 128) pages.push(handle.read(offset, 128))
+      const combined = {
+        x: pages.flatMap((p) => p.x),
+        lines: pages[0].lines.map((l, i) => ({ ...l, values: pages.flatMap((p) => p.lines[i].values) })),
+        events: pages[0].events.map((e, i) => ({ ...e, points: pages.flatMap((p) => p.events[i].points) })),
+      }
       const rc = await (await fetch('/Examples/rc.psim')).json()
       const ctrl = new AbortController()
       const failure = async (p, signal, callback) => {
@@ -130,8 +139,17 @@ for (const browser of [chromium, firefox]) {
       const abort = await failure(rc, ctrl.signal, async () => ctrl.abort())
       rc.experiments[0].step = 2e-7
       const limit = await failure(rc, new AbortController().signal, async () => {})
-      return { events: slow.events, trace: csv(slow, 'с'), abort, limit }
+      return {
+        events: slow.events,
+        trace: csv(slow, 'с'),
+        apiEvents: combined.events,
+        apiTrace: csv(combined, 'с'),
+        abort,
+        limit,
+      }
     }, saved.toString())
+    assert.deepEqual(delayed.apiEvents, JSON.parse(events))
+    assert.equal(delayed.apiTrace, trace.toString())
     assert.deepEqual(delayed.events, JSON.parse(events))
     assert.equal(delayed.trace, trace.toString())
     assert.equal(delayed.abort[0], 'AbortError')

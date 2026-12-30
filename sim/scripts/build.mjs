@@ -51,6 +51,7 @@ await build({
   entryPoints: [
     'parts',
     'pcb-transfer',
+    'api-v1',
     'import-parts',
     'hdl',
     'pin-board',
