@@ -53,7 +53,7 @@ for (const type of [chromium, firefox]) {
     await file.setInputFiles({
       name: 'future.psim',
       mimeType: 'application/json',
-      buffer: Buffer.from('{"schemaVersion":12}'),
+      buffer: Buffer.from('{"schemaVersion":999}'),
     })
     await page.waitForFunction(() => document.querySelector('#status').textContent.includes('Версия'))
     await measured()
