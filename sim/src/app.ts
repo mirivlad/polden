@@ -1,3 +1,4 @@
+import { transfer } from './pcb-transfer'
 import { namedTraces, netLayer } from './net-view'
 import { counterSource, synthesize } from './hdl'
 import { busGates } from './bus-logic'
@@ -1953,6 +1954,19 @@ el('info').onclick = () => {
 el('import').onclick = () => {
   el('library').click()
   el('import-spice').click()
+}
+el('pcb-transfer').onclick = () => {
+  try {
+    const data = transfer(project)
+    if (!data.parts.length) throw Error('Нет позиций устройства для передачи на плату')
+    const dialog = el('pcb') as HTMLDialogElement
+    const frame = dialog.querySelector('iframe')!
+    frame.onload = () => frame.contentWindow?.postMessage(data, location.origin)
+    frame.src = 'pcb.html'
+    dialog.showModal()
+  } catch (e) {
+    fail(e)
+  }
 }
 el('device-only').onclick = () => {
   const p = cloneProject()

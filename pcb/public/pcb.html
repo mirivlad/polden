@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Полдень-ПП · Проверка связей</title>
+<link rel="stylesheet" href="pcb.css">
+<header>
+<strong>Полдень <b>ПП</b></strong>
+<span id="title">Проверка связей</span>
+<button id="open">Открыть…</button><input id="file" type="file" accept=".ppcb" hidden>
+<button id="save" disabled>Сохранить плату</button>
+<button id="bom" disabled>Спецификация CSV</button>
+</header>
+<p id="status" role="status">Откройте .ppcb или выберите «Файл → В Полдень-ПП» в СИМ.</p>
+<main hidden>
+<section>
+<label>Сеть <select id="net"></select></label>
+<svg id="board" aria-label="Расположение компонентов и выбранная сеть"></svg>
+<p>Линии показывают связи до трассировки. Квадратом отмечена площадка 1. Пунктиром показаны условные корпуса без посадочного места.</p>
+</section>
+<aside>
+<label>Позиция <select id="ref"></select></label>
+<p id="package"></p>
+<div id="coords">
+<label>X, мм<input id="x" type="number" step="0.1"></label>
+<label>Y, мм<input id="y" type="number" step="0.1"></label>
+</div>
+<label>Проверить площадки KiCad<input id="footprint" type="file" accept=".kicad_mod"></label>
+<p id="report"></p>
+<table><thead><tr><th>Ножка</th><th>Имя</th><th>Площадка</th><th>Сеть</th></tr></thead><tbody></tbody></table>
+</aside>
+</main>
+<script type="module" src="pcb.js"></script>
+</html>

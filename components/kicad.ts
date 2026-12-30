@@ -207,3 +207,20 @@ export function importSymbol(
   })
   return { part, skipped: [...skipped], lineage: [...lineage] }
 }
+
+// Pad centres for the board preview. Ignore artwork, file links and 3D models.
+export function readPads(text: string) {
+  const mod = parse(text, 'footprint')
+  const pads = all(mod, 'pad')
+    .filter((row) => atom(row) !== '' || atom(row, 2) !== 'np_thru_hole')
+    .map((row) => {
+      const [at] = all(row, 'at')
+      if (!at || all(row, 'at').length !== 1) throw Error('Проверьте координаты площадок')
+      const x = Number(atom(at)),
+        y = Number(atom(at, 2))
+      if (!Number.isFinite(x) || !Number.isFinite(y)) throw Error('Проверьте координаты площадок')
+      return { pad: atom(row), x, y }
+    })
+  if (!pads.length || pads.length > 256) throw Error('Поддерживается от 1 до 256 площадок')
+  return { name: atom(mod), pads }
+}

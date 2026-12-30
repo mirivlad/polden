@@ -888,3 +888,5 @@ body:not(.powered) #on-air { display:none }
 #sup-preview select {width:auto}
 #sup-error {margin:8px 0;color:#a52a21}
 #sup-preview input[type="checkbox"] {width:auto;flex:none}
+#pcb { width:95vw; max-width:1600px; height:94vh; padding:8px; }
+#pcb iframe { width:100%; height:calc(100% - 42px); border:0; }
