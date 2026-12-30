@@ -55,3 +55,29 @@ test('Z80 device BOM, physical A0, explicit missing mappings and invalid project
   const pico = transfer(await project('pico.psim')).parts.find((p) => p.ref === 'PICO1')
   assert.ok(pico.pins.every((p) => !p.number && !p.pad))
 })
+
+test('CAD converts Y once, subtracts asymmetric holes and preserves overhang', async () => {
+  const { housingModel } = await import('../dist/mechanical.js')
+  const board = transfer(await project('z80-chips.psim'))
+  assert.equal(housingModel(board).features[1].params.depth, 1.6)
+  const port = { name: 'X1', x: 10, y: 2, width: 6, depth: 10, height: 4 }
+  const holes = [{ x: 16, y: 8, diameter: 2 }]
+  const mechanical = {
+    ...board,
+    format: 'polden.pcb/2',
+    mechanics: { thickness: 2, holes, connectors: [port] },
+  }
+  const { features } = housingModel(mechanical)
+  assert.deepEqual(features[0].params.sketch.points.p9, [16, 72])
+  assert.equal(features[1].params.regions[0].area, 9600 - Math.PI)
+  assert.deepEqual(features[3].params.regions[0].c, [10, 78, 0])
+  assert.equal(features[3].params.depth, 4)
+  holes.push({ x: 16, y: 9, diameter: 2 })
+  assert.throws(() => housingModel(mechanical), /Пересечение/)
+  holes.pop()
+  port.x = 16
+  port.y = 8
+  assert.throws(() => housingModel(mechanical), /закрывает/)
+  port.y = -20
+  assert.throws(() => housingModel(mechanical), /вне платы/)
+})

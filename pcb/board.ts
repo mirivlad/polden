@@ -36,12 +36,55 @@ export const boardFormat = z.strictObject({
   nets: z.array(z.strictObject({ names: z.array(name), external: z.boolean() })).max(128000),
 })
 export const boardSchema = z.toJSONSchema(boardFormat)
-export type Board = z.infer<typeof boardFormat>
+const size = z.number().min(0.1).max(2000)
+const mechanics = z.strictObject({
+  thickness: size.max(100),
+  holes: z.array(z.strictObject({ ...point, diameter: size })).max(64),
+  connectors: z
+    .array(z.strictObject({ ...point, name: name.max(48), width: size, depth: size, height: size }))
+    .max(64),
+})
+export type Mechanics = z.infer<typeof mechanics>
+const boardV2 = boardFormat.extend({ format: z.literal('polden.pcb/2'), mechanics })
+export const mechanicalSchema = z.toJSONSchema(boardV2)
+const versions = z.discriminatedUnion('format', [boardFormat, boardV2])
+export type Board = z.infer<typeof versions>
 export type Item = Board['parts'][number]
 export function checkBoard(data: unknown) {
-  const result = boardFormat.safeParse(data)
-  if (!result.success) throw Error('Ожидается проект Полдень-ПП версии 1')
+  const result = versions.safeParse(data)
+  if (!result.success) throw Error('Ожидается проект Полдень-ПП версии 1 или 2')
   const board = result.data
+  if (board.format === 'polden.pcb/2') {
+    const { holes, connectors } = board.mechanics
+    holes.forEach(({ x, y, diameter }, i) => {
+      if (Math.min(x, y, board.width - x, board.height - y) <= diameter / 2)
+        throw Error('Отверстие ' + (i + 1) + ' выходит за контур')
+      if (holes.slice(0, i).some((h) => Math.hypot(x - h.x, y - h.y) <= (diameter + h.diameter) / 2))
+        throw Error('Пересечение отверстий')
+    })
+    for (const c of connectors) {
+      if (
+        c.x + c.width / 2 <= 0 ||
+        c.y + c.depth / 2 <= 0 ||
+        c.x - c.width / 2 >= board.width ||
+        c.y - c.depth / 2 >= board.height
+      )
+        throw Error(c.name + ' вне платы')
+      if (
+        holes.some(
+          (h) =>
+            Math.hypot(
+              Math.max(0, Math.abs(h.x - c.x) - c.width / 2),
+              Math.max(0, Math.abs(h.y - c.y) - c.depth / 2),
+            ) <=
+            h.diameter / 2,
+        )
+      )
+        throw Error(c.name + ' закрывает отверстие')
+    }
+    if (new Set(connectors.map((c) => c.name)).size !== connectors.length)
+      throw Error('Повторное обозначение разъёма')
+  }
   const refs = new Set<string>(),
     names = new Set<string>(),
     used = new Set<number>()

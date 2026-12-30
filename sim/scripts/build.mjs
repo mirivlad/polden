@@ -76,7 +76,7 @@ await build({
     'scope',
     'resources',
     'spice',
-  ].map((name) => 'src/' + name + '.ts').concat(['../pcb/pcb.ts','../pcb/board.ts']),
+  ].map((name) => 'src/' + name + '.ts').concat(['../pcb/pcb.ts','../pcb/board.ts','../pcb/mechanical.ts']),
   outbase: '..',
   entryNames: '[name]',
   tsconfig: 'tsconfig.json',
@@ -128,7 +128,8 @@ writeFileSync('dist/project-v9.schema.json', JSON.stringify(schemaV9, null, 2))
 writeFileSync('dist/project-v10.schema.json', JSON.stringify(schemaV10, null, 2))
 writeFileSync('dist/project-v11.schema.json', JSON.stringify(schemaV11, null, 2))
 writeFileSync('dist/project-v12.schema.json', JSON.stringify(schemaV12, null, 2))
-const {boardSchema}=await import('../dist/board.js')
+const { boardSchema, mechanicalSchema } = await import('../dist/board.js')
+writeFileSync('dist/board-v2.schema.json', JSON.stringify(mechanicalSchema, null, 2))
 writeFileSync('dist/board-v1.schema.json', JSON.stringify(boardSchema, null, 2))
 writeFileSync('dist/project-v15.schema.json', JSON.stringify(schemaV15, null, 2))
 cpSync('cores/rv32/LICENSE', 'dist/MINIRV32-LICENSE.txt')

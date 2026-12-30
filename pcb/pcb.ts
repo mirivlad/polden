@@ -1,3 +1,4 @@
+import { geometry, housingModel } from './mechanical'
 import { assign, bom, checkBoard, netName, type Board } from './board'
 import { readPads } from '../components/kicad'
 const el = (id: string) => document.getElementById(id)!
@@ -16,7 +17,6 @@ function draw() {
   const scene = el('board'),
     active = Number(net.value)
   scene.replaceChildren()
-  scene.setAttribute('viewBox', [-3, -3, board.width + 6, board.height + 6].join(' '))
   svg('rect', { width: board.width, height: board.height, rx: 1, fill: '#165c4f' })
   const points: { x: number; y: number; exit: number }[] = []
   const boxes: { x: number; y: number; dx: number; dy: number; ref: string }[] = []
@@ -103,6 +103,43 @@ function draw() {
     )
   }
   scene.append(paths)
+  const mechanical = geometry(board)
+  for (const h of mechanical.holes) {
+    svg('circle', {
+      cx: h.x,
+      cy: h.y,
+      r: h.diameter / 2,
+      fill: '#e6edef',
+      stroke: '#c89c48',
+      'stroke-width': 0.38,
+    })
+  }
+  for (const c of mechanical.connectors) {
+    const left = c.x - c.width / 2,
+      top = c.y - c.depth / 2
+    svg('rect', {
+      x: left,
+      y: top,
+      width: c.width,
+      height: c.depth,
+      fill: '#e99f33',
+      'fill-opacity': 0.78,
+      stroke: '#ffe4b9',
+      'stroke-width': 0.35,
+    })
+    svg('text', {
+      x: c.x,
+      y: c.y + 0.75,
+      'text-anchor': 'middle',
+      'font-size': 2.4,
+      fill: '#142730',
+    }).textContent = c.name
+  }
+  const left = Math.min(0, ...mechanical.connectors.map((c) => c.x - c.width / 2))
+  const top = Math.min(0, ...mechanical.connectors.map((c) => c.y - c.depth / 2))
+  const right = Math.max(board.width, ...mechanical.connectors.map((c) => c.x + c.width / 2))
+  const bottom = Math.max(board.height, ...mechanical.connectors.map((c) => c.y + c.depth / 2))
+  scene.setAttribute('viewBox', [left - 3, top - 3, right - left + 6, bottom - top + 6].join(' '))
   el('status').textContent =
     board.parts.length +
     ' поз. · ' +
@@ -140,6 +177,99 @@ function draw() {
     row.insertCell().append(button)
   }
 }
+function fillGeometry() {
+  const m = geometry(board)
+  field('width').value = String(board.width)
+  field('height').value = String(board.height)
+  field('thickness').value = String(m.thickness)
+  el('holes').replaceChildren()
+  el('connectors').replaceChildren()
+  for (const h of m.holes) addRow('holes', h)
+  for (const c of m.connectors) addRow('connectors', c)
+  el('mechanical-error').textContent = ''
+}
+function addRow(group: 'holes' | 'connectors', values: Record<string, string | number>) {
+  const row = document.createElement('div')
+  row.className = 'sizes'
+  const names: Record<string, string> = {
+    name: 'Метка',
+    x: 'X',
+    y: 'Y',
+    diameter: 'Ø',
+    width: 'Ширина X',
+    depth: 'Глубина Y',
+    height: 'Высота Z',
+  }
+  for (const [key, value] of Object.entries(values)) {
+    const label = document.createElement('label')
+    label.textContent = names[key]
+    const input = document.createElement('input')
+    input.type = key === 'name' ? 'text' : 'number'
+    input.name = key
+    input.step = 'any'
+    input.required = true
+    input.value = String(value)
+    input.onchange = applyGeometry
+    label.append(input)
+    row.append(label)
+  }
+  const remove = document.createElement('button')
+  remove.textContent = group === 'holes' ? 'Удалить отверстие' : 'Удалить габарит'
+  remove.onclick = () => {
+    row.remove()
+    applyGeometry()
+  }
+  row.append(remove)
+  el(group).append(row)
+}
+function rows(id: string) {
+  return Array.from(el(id).children, (row) =>
+    Object.fromEntries(
+      Array.from(row.querySelectorAll('input'), (input) => [
+        input.name,
+        input.type === 'number' ? input.valueAsNumber : input.value,
+      ]),
+    ),
+  )
+}
+function applyGeometry() {
+  try {
+    board = checkBoard({
+      ...board,
+      format: 'polden.pcb/2',
+      width: field('width').valueAsNumber,
+      height: field('height').valueAsNumber,
+      mechanics: {
+        thickness: field('thickness').valueAsNumber,
+        holes: rows('holes'),
+        connectors: rows('connectors'),
+      },
+    })
+    el('mechanical-error').textContent = ''
+    draw()
+  } catch (err) {
+    el('mechanical-error').textContent = 'Исправьте размеры. ' + (err as Error).message
+  }
+  field('cad').disabled = field('save').disabled = !!el('mechanical-error').textContent
+}
+for (const k of ['width', 'height', 'thickness']) field(k).onchange = applyGeometry
+el('add-hole').onclick = () => {
+  addRow('holes', { x: 5 + el('holes').childElementCount * 10, y: 5, diameter: 3.2 })
+  applyGeometry()
+}
+el('add-port').onclick = () => {
+  addRow('connectors', {
+    name: 'XP' + (el('connectors').childElementCount + 1),
+    x: board.width - 2,
+    y: board.height / 2,
+    width: 12,
+    depth: 16,
+    height: 10,
+  })
+  applyGeometry()
+}
+el('cad').onclick = () => save(JSON.stringify(housingModel(board)), '.fshape')
+
 function load(data: unknown) {
   const next = checkBoard(data)
   if (!next.parts.length) throw Error('Нет позиций устройства для передачи на плату')
@@ -152,7 +282,8 @@ function load(data: unknown) {
     ),
   )
   document.querySelector('main')!.hidden = false
-  field('save').disabled = field('bom').disabled = false
+  fillGeometry()
+  field('cad').disabled = field('save').disabled = field('bom').disabled = false
   draw()
 }
 function error(e: unknown) {

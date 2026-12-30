@@ -25,3 +25,11 @@ td,th{border-bottom:1px solid #e1eaef;padding:4px;max-width:110px;overflow-wrap:
 td button{font:inherit;padding:2px 6px;max-width:100%;overflow-wrap:anywhere}
 tr.active{background:#ffedab}
 @media(max-width:740px){main:not([hidden]){display:block}aside{max-height:none}}
+#mechanics{border-bottom:1px solid #d5e0e5;padding-bottom:12px;margin-bottom:12px}
+summary{font-weight:600;cursor:pointer}
+.sizes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:6px 0}
+.sizes label{display:block;font-size:12px;margin:0}
+.sizes input{width:100%;margin-top:3px;font-size:14px}
+.sizes button{grid-column:span 3;padding:3px}
+#add-port{margin-top:6px}
+#mechanical-error{color:#982d20}

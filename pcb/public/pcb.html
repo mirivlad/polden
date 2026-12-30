@@ -8,6 +8,7 @@
 <strong>Полдень <b>ПП</b></strong>
 <span id="title">Проверка связей</span>
 <button id="open">Открыть…</button><input id="file" type="file" accept=".ppcb" hidden>
+<button id="cad" disabled>В САПР · .fshape</button>
 <button id="save" disabled>Сохранить плату</button>
 <button id="bom" disabled>Спецификация CSV</button>
 </header>
@@ -19,6 +20,19 @@
 <p>Линии показывают связи до трассировки. Квадратом отмечена площадка 1. Пунктиром показаны условные корпуса без посадочного места.</p>
 </section>
 <aside>
+<details id="mechanics">
+<summary>Плата, крепления и разъёмы</summary>
+<p>Размеры в мм. X и Y отсчитываются до центра от левого верхнего угла.</p>
+<div class="sizes">
+<label>Ширина<input id="width" type="number" step="any" min="10" max="2000"></label>
+<label>Высота<input id="height" type="number" step="any" min="10" max="2000"></label>
+<label>Толщина<input id="thickness" type="number" step="any" min="0.1" max="100"></label>
+</div>
+<div id="holes"></div><button id="add-hole">＋ Отверстие</button>
+<div id="connectors"></div><button id="add-port">＋ Габарит разъёма</button>
+<p>САПР получит контур, крепёжные отверстия и заданные здесь габариты разъёмов. Разъём можно вынести за край. Электрические связи остаются в .ppcb.</p>
+<p id="mechanical-error" role="alert"></p>
+</details>
 <label>Позиция <select id="ref"></select></label>
 <p id="package"></p>
 <div id="coords">
