@@ -45,7 +45,7 @@ export function bounds(p: Project, c: Component) {
   let [w, h] =
     c.model === 'LCD'
       ? [148, 99]
-      : c.model === 'PICO'
+      : ['PICO', 'PICO2'].includes(c.model)
         ? [88, 162]
         : c.model === 'AVR'
           ? [88, 142]

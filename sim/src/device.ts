@@ -131,12 +131,14 @@ export function power(
 ) {
   const z80 = project.components.some((c) => poweredModel(c) && retro.includes(c.model))
   const cpu = project.components.some(poweredModel)
-  const pico = project.components.some((c) => c.model === 'PICO')
+  const rv = project.components.some((c) => c.model === 'PICO2')
+  const pico = rv || project.components.some((c) => c.model === 'PICO')
   const address = field('address')
   address.min = String(pico ? 0x20000000 : 256)
-  address.max = String(pico ? 0x20041fff : 2303)
+  address.max = String(rv ? 0x20081fff : pico ? 0x20041fff : 2303)
   if (!address.validity.valid) address.value = address.min
-  field('breakpoint').max = String(pico ? 0x20041ffe : 32766)
+  field('breakpoint').step = rv ? '4' : '2'
+  field('breakpoint').max = String(rv ? 0x20081ffc : pico ? 0x20041ffe : 32766)
   const tick = field('z-tick')
   tick.hidden = !z80
   el('z-debug').hidden = !z80
@@ -172,7 +174,9 @@ export function power(
   el('log-title').textContent = z80
     ? 'Z80 · HEX'
     : pico
-      ? 'RP2040 · Pico'
+      ? rv
+        ? 'Pico 2 · RISC-V'
+        : 'RP2040 · Pico'
       : cpu
         ? 'ATmega328P'
         : 'Журнал действий'
@@ -367,7 +371,10 @@ export function power(
         frame.cycles +
         ' т.\n' +
         (frame.registers instanceof Uint32Array
-          ? Array.from(frame.registers, (r, i) => 'R' + i + ' ' + r.toString(16).padStart(8, '0')).join(' ')
+          ? Array.from(
+              frame.registers,
+              (r, i) => (rv ? 'x' : 'R') + i + ' ' + r.toString(16).padStart(8, '0'),
+            ).join(' ')
           : 'R0–R31\n' + hex(frame.registers)) +
         '\nUART ' +
         frame.serial +

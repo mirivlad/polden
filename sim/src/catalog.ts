@@ -299,6 +299,11 @@ catalog.PICO = {
   unit: '',
   symbol: catalog.AVR.symbol,
 }
+catalog.PICO2 = {
+  ...catalog.PICO,
+  name: 'Raspberry Pi Pico 2 · RP2350 RISC-V',
+  image: { format: 'flash', capacity: 520 * 1024 },
+}
 catalog.LCD = {
   name: 'LCD 1602 · HD44780',
   pins: ['vcc', 'gnd', 'rw', 'd4', 'd5', 'd6', 'd7', 'rs', 'e'],
@@ -346,7 +351,7 @@ export const pinBoard = [
 ]
 export const retro = [...pinBoard, 'Z80', 'DEC', 'ROM', 'RAM', 'KEY', 'TTY', 'TAP']
 export const poweredModel = (c: Component) =>
-  (retro.includes(c.model) && !standaloneGate(c)) || ['AVR', 'PICO', 'LCD', 'HEAT'].includes(c.model)
+  (retro.includes(c.model) && !standaloneGate(c)) || ['AVR', 'PICO', 'PICO2', 'LCD', 'HEAT'].includes(c.model)
 const chip = 'M-25 -19H25V19H-25ZM-40 -12H-25M-40 0H-25M-40 12H-25M25 -12H40M25 0H40M25 12H40'
 const bus = ['a', 'd', 'ctrl']
 catalog.Z80 = {

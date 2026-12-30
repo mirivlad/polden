@@ -139,7 +139,9 @@ const formatV13 = formatV12.extend({
 export const schemaV13 = z.toJSONSchema(formatV13)
 const formatV14 = formatV13.extend({ schemaVersion: z.literal(14) })
 export const schemaV14 = z.toJSONSchema(formatV14)
-export type Project = z.infer<typeof formatV14>
+const formatV15 = formatV14.extend({ schemaVersion: z.literal(15) })
+export const schemaV15 = z.toJSONSchema(formatV15)
+export type Project = z.infer<typeof formatV15>
 export type Component = Project['components'][number]
 export type Point = { x: number; y: number }
 export class Problem extends Error {
@@ -153,7 +155,7 @@ export class Problem extends Error {
 }
 export function blank(title = 'Без названия'): Project {
   return {
-    schemaVersion: 14,
+    schemaVersion: 15,
     resources: [],
     title,
     models: { ...build },
@@ -196,6 +198,7 @@ export function check(data: unknown): Project {
     formatV12,
     formatV13,
     formatV14,
+    formatV15,
   ]
   if (
     !data ||
@@ -228,7 +231,7 @@ export function check(data: unknown): Project {
   }
   const p: Project = {
     ...parsed.data,
-    schemaVersion: 14,
+    schemaVersion: 15,
     resources: parsed.data.schemaVersion === 1 ? [] : parsed.data.resources,
   }
   const files = new Set<string>()
@@ -319,6 +322,8 @@ export function check(data: unknown): Project {
           c.id,
         )
     }
+    if (c.model === 'PICO2' && data.schemaVersion < 15)
+      throw new Problem('parameter', 'Pico 2 требует формат 15', c.id)
     if (c.model === 'PICO' && data.schemaVersion < 14)
       throw new Problem('parameter', 'Pico требует формат 14', c.id)
     if (c.model === 'AVR' && (!Number.isInteger(c.params.frequency) || c.params.frequency > 20000000))
@@ -487,6 +492,7 @@ function needsV10(c: Component) {
   return c.model === 'TTL' || c.part?.behavior.kind.endsWith('512x8')
 }
 export function fileVersion(p: Project) {
+  if (p.components.some((c) => c.model === 'PICO2')) return 15
   if (p.components.some((c) => c.model === 'PICO')) return 14
   if (p.components.some((c) => c.hdl?.origin || c.hdl?.synthesis === 'polden-vhdl-1')) return 13
   if (p.components.some((c) => c.hdl)) return 12
@@ -571,7 +577,7 @@ export function pinPositions(c: Component, p: Project) {
       const left = c.model === 'DEC' ? 2 : ['RAM', 'ROM'].includes(c.model) ? 4 : 3
       x = retroSize(c.model)[0] * (index < left ? -1 : 1)
       y = index < left ? (2 * index - left + 1) * 20 : (2 * (index - left) - pins.length + left + 1) * 20
-    } else if (c.model === 'PICO') {
+    } else if (['PICO', 'PICO2'].includes(c.model)) {
       x = index < 14 ? -100 : 100
       y = (index % 14) * 20 - 120
     } else if (c.model === 'AVR') {

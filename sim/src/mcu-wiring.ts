@@ -25,14 +25,17 @@ export function wiring(
   const gnd = net(source, 'n'),
     vcc = net(source, 'p')
   for (const c of [mcu, ...parts('LCD'), ...parts('HEAT')]) {
-    if (gnd === vcc || net(c, c.model === 'PICO' ? 'vsys' : 'vcc') !== vcc || net(c, 'gnd') !== gnd)
+    if (
+      gnd === vcc ||
+      net(c, ['PICO', 'PICO2'].includes(c.model) ? 'vsys' : 'vcc') !== vcc ||
+      net(c, 'gnd') !== gnd
+    )
       throw Error('Проверьте VCC и GND ' + c.id)
   }
   if (parts('G').some((c) => net(c, 'g') !== gnd)) throw Error('Проверьте общий провод')
 
   const gpio = pins.map((g) => ({ ...g, wire: net(mcu, g.pin) }))
-  if (mcu.model === 'PICO' && gpio.some((g) => g.wire === vcc))
-    throw Error('На GPIO Pico нельзя подавать 5 В')
+  if (mcu.model !== 'AVR' && gpio.some((g) => g.wire === vcc)) throw Error('На GPIO Pico нельзя подавать 5 В')
   const inputs = [...parts('BTN'), ...parts('IN')]
   const fixed = new Map([
     [gnd, 0],
@@ -73,7 +76,7 @@ export function wiring(
     const wire = net(mcu, pin)
     const sensor = sensors.get(wire)
     sensor?.advance(cpu.cycles)
-    return sensor ? sensor.voltage() : read(wire) === 1 ? (mcu.model === 'PICO' ? 3.3 : 5) : 0
+    return sensor ? sensor.voltage() : read(wire) === 1 ? (mcu.model !== 'AVR' ? 3.3 : 5) : 0
   }
   function propagate() {
     values.clear()

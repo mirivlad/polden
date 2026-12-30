@@ -89,6 +89,9 @@ jobs:
           node tests/device.mjs
           node tests/thermal.mjs
           node tests/thermal.mjs pico
+          node tests/thermal.mjs pico2
+          bash scripts/build-rv32.sh /tmp/rv32.wasm
+          RV_WASM=/tmp/rv32.wasm node --test tests/pico2.test.mjs
           bash scripts/build-z80.sh /tmp/z80.wasm
           gcc tests/z80/reference.c -lz80ex -o /tmp/z80-reference
           Z80_WASM=/tmp/z80.wasm Z80_REFERENCE=/tmp/z80-reference node --test tests/z80.test.mjs
