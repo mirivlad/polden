@@ -1,6 +1,6 @@
 services:
   polden:
-    image: "${POLDEN_IMAGE:-ghcr.io/mirivlad/polden:v0.10.0}"
+    image: "${POLDEN_IMAGE:-ghcr.io/mirivlad/polden:v0.11.0}"
     restart: unless-stopped
     healthcheck:
       interval: 5s
