@@ -1,3 +1,4 @@
+import { blank, component, properties, removeParts, nextRef, network } from './project'
 import { deviceEditor, embedded } from '../shared/device-editor'
 import { exportBoard, readRouting } from './kicad'
 import { contactGroup } from './copper'
@@ -21,11 +22,14 @@ const router = routing(
 )
 function editFootprint(item: Item, change: (copy: Item) => void) {
   if (
-    item.locked || router.active() ||
+    item.locked ||
+    router.active() ||
     (board.format === 'polden.pcb/3' &&
       board.tracks.some((t) => t.from.ref === item.ref || t.to.ref === item.ref))
   )
-    throw Error('Перед сменой посадочного места снимите фиксацию, завершите прокладку и удалите дорожки этой позиции')
+    throw Error(
+      'Перед сменой посадочного места снимите фиксацию, завершите прокладку и удалите дорожки этой позиции',
+    )
   const copy = structuredClone(item)
   change(copy)
   Object.assign(item, copy)
@@ -127,7 +131,7 @@ function inspect(item: Item) {
   choices()
 }
 el('catalog').addEventListener('toggle', () => {
-  if (el('catalog').hasAttribute('open') && inspected !== selected()) inspect(selected())
+  if (selected() && el('catalog').hasAttribute('open') && inspected !== selected()) inspect(selected())
 })
 field('pattern').oninput = choices
 patterns.onchange = preview
@@ -147,7 +151,7 @@ el('place').onclick = () => {
 }
 
 function draw() {
-  if (el('catalog').hasAttribute('open') && inspected !== selected()) inspect(selected())
+  if (selected() && el('catalog').hasAttribute('open') && inspected !== selected()) inspect(selected())
   const scene = el('board'),
     active = Number(net.value)
   scene.replaceChildren()
@@ -331,10 +335,14 @@ function draw() {
     contacts +
     (board.nets[active - 1]?.external ? ' · Есть связь со стендом' : '')
   const item = selected()
+  router.paint()
+  el('properties').hidden = !item
+  field('new-net').disabled = field('edit-net').disabled = !board.nets.length
+  field('replace-part').disabled = field('delete-part').disabled = !!item?.locked
+  if (!item) return
   field('locked').checked = !!item.locked
   field('x').disabled = field('y').disabled = !!item.locked
   field('turn').disabled = !!item.locked || !item.layout
-  router.paint()
   el('package').textContent = [
     item.marking,
     item.package ?? 'Корпус не задан',
@@ -453,9 +461,8 @@ el('add-port').onclick = () => {
 }
 el('cad').onclick = () => save(JSON.stringify(housingModel(board)), '.fshape')
 
-function load(data: unknown) {
+function load(data: unknown, focus = '', active = '') {
   const next = checkBoard(data)
-  if (!next.parts.length) throw Error('Нет позиций устройства для передачи на плату')
   board = next
   el('exchange-error').textContent = ''
   router.load()
@@ -466,6 +473,8 @@ function load(data: unknown) {
       (n, i) => new Option(netName(board, i + 1) + (n.external ? ' · стенд' : ''), String(i + 1)),
     ),
   )
+  if (board.parts.some((part) => part.ref === focus)) ref.value = focus
+  if (board.nets[Number(active) - 1]) net.value = active
   document.querySelector('main')!.hidden = false
   fillGeometry()
   field('cad').disabled = field('save').disabled = field('bom').disabled = false
@@ -569,7 +578,196 @@ field('from-kicad').onchange = async () => {
 }
 el('save').onclick = () => save(JSON.stringify(checkBoard(board)), '.ppcb')
 el('bom').onclick = () => save(bom(board), '.csv')
+function form(id: string, submit: () => void) {
+  const dialog = el(id + '-dialog') as HTMLDialogElement
+  const message = dialog.querySelector<HTMLElement>('[role=alert]')!
+  message.textContent = ''
+  el(id + '-form').onsubmit = (e) => {
+    e.preventDefault()
+    try {
+      submit()
+      dialog.close()
+    } catch (error) {
+      message.textContent = (error as Error).message
+    }
+  }
+  dialog.showModal()
+}
+for (const button of document.querySelectorAll<HTMLButtonElement>('[data-close]'))
+  button.onclick = () => button.closest('dialog')!.close()
+
+function projectDialog(mode: 'new' | 'settings' | 'save-as') {
+  const fresh = mode === 'new'
+  const source = fresh ? blank() : board
+  el('project-heading').textContent = fresh
+    ? 'Новая плата'
+    : mode === 'settings'
+      ? 'Параметры платы'
+      : 'Сохранить как…'
+  el('project-apply').textContent = fresh ? 'Создать' : mode === 'settings' ? 'Применить' : 'Сохранить'
+  field('project-name').value = source.title
+  field('project-width').value = String(source.width)
+  field('project-height').value = String(source.height)
+  field('project-thickness').value = String(geometry(source).thickness)
+  el('project-width').closest<HTMLElement>('.sizes')!.hidden = mode === 'save-as'
+  form('project', () => {
+    const title = field('project-name').value.trim()
+    const width = field('project-width').valueAsNumber,
+      height = field('project-height').valueAsNumber
+    const thickness = field('project-thickness').valueAsNumber
+    if (fresh) load(blank(title, width, height, thickness))
+    else {
+      const resize = thickness !== geometry(source).thickness
+      const next = checkBoard({
+        ...source,
+        title,
+        width,
+        height,
+        ...(resize
+          ? {
+              format: source.format === 'polden.pcb/1' ? 'polden.pcb/2' : source.format,
+              mechanics: { ...geometry(source), thickness },
+            }
+          : {}),
+      })
+      update(next)
+      if (mode === 'save-as') el('save').click()
+    }
+  })
+  field('project-name').select()
+}
+
+function partDialog(mode: 'add' | 'edit' | 'replace') {
+  const previous = mode === 'add' ? undefined : selected()
+  const list = el('parts') as HTMLSelectElement
+  const editing = mode === 'edit'
+  el('part-heading').textContent = editing
+    ? 'Свойства позиции'
+    : previous
+      ? 'Замена компонента'
+      : 'Библиотека компонентов'
+  el('part-apply').textContent = editing ? 'Применить' : previous ? 'Заменить' : 'Добавить'
+  el('library').hidden = editing
+  el('maker-label').hidden = !editing
+  field('reference').value = previous?.ref ?? ''
+  field('marking').value = previous?.marking ?? ''
+  field('maker').value = previous?.manufacturer ?? ''
+  field('search').value = ''
+  function choose() {
+    const f = footprints.find((f) => f.name === list.value)
+    field('part-apply').disabled = !f
+    el('part-description').textContent = f
+      ? f.family + ' · ' + f.pads.length + ' конт. · ' + f.name
+      : 'Нет подходящих посадочных мест'
+    if (!f) return
+    if (!previous) field('reference').value = nextRef(board, f)
+    field('marking').value = f.name
+  }
+  function search() {
+    const query = field('search').value.toLowerCase().trim().replace(',', '.')
+    const results = footprints.filter(
+      (f) =>
+        (!previous || previous.pins.length === f.pads.length) &&
+        (f.family + ' ' + f.name).toLowerCase().includes(query),
+    )
+    list.replaceChildren(...results.map((f) => new Option(f.family + ' · ' + f.name, f.name)))
+    list.selectedIndex = 0
+    choose()
+  }
+  field('part-apply').disabled = false
+  if (!editing) {
+    list.onchange = choose
+    field('search').oninput = search
+    search()
+  }
+  form('part', () => {
+    const id = field('reference').value.trim(),
+      marking = field('marking').value.trim()
+    const at = previous
+      ? { x: previous.x, y: previous.y }
+      : {
+          x:
+            Math.min(board.width / 2, 15) +
+            (board.parts.length % Math.max(1, Math.floor(board.width / 25))) * 25,
+          y:
+            Math.min(board.height / 2, 15) +
+            (Math.floor(board.parts.length / Math.max(1, Math.floor(board.width / 25))) %
+              Math.max(1, Math.floor(board.height / 20))) *
+              20,
+        }
+    const next = editing
+      ? properties(board, previous!.ref, id, marking, field('maker').value.trim())
+      : component(
+          board,
+          footprints.find((f) => f.name === list.value)!,
+          id,
+          marking,
+          at,
+          previous?.ref,
+        )
+    update(next, id)
+  })
+}
+
+function netDialog(id: number) {
+  const members = el('members')
+  members.replaceChildren()
+  el('net-heading').textContent = id ? 'Свойства сети ' + netName(board, id) : 'Новая сеть'
+  const original = board.nets[id - 1]?.names ?? []
+  field('net-names').value = original.join(', ')
+  for (const part of board.parts)
+    for (const pin of part.pins) {
+      const row = document.createElement('label')
+      const box = document.createElement('input')
+      box.type = 'checkbox'
+      box.checked = pin.net === id
+      box.value = part.ref + '.' + pin.role
+      row.append(box, part.ref + ' · ' + pin.label + ' · ' + netName(board, pin.net))
+      members.append(row)
+    }
+  form('net', () => {
+    const names = field('net-names').value
+    const checked = Array.from(members.querySelectorAll<HTMLInputElement>('input:checked'), (b) => b.value)
+    const next = network(
+      board,
+      id,
+      names === original.join(', ')
+        ? original
+        : names
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean),
+      new Set(checked),
+    )
+    const [part, role] = checked[0].split(/\.(.*)/s)
+    const target = next.parts.find((p) => p.ref === part)!.pins.find((p) => p.role === role)!
+    update(next, ref.value, String(target.net))
+  })
+}
+function update(next: Board, focus = ref.value, active = net.value) {
+  if (router.active()) throw Error('Завершите прокладку или нажмите Esc')
+  load(next, focus, active)
+}
+function deleteParts(ids: Set<string>) {
+  try {
+    const next = removeParts(board, ids)
+    if (confirm('Удалить ' + [...ids].join(', ') + ' и дорожки этих позиций?')) update(next)
+  } catch (e) {
+    error(e)
+  }
+}
+el('new').onclick = () => projectDialog('new')
+el('settings').onclick = () => projectDialog('settings')
+el('save-as').onclick = () => projectDialog('save-as')
+el('add-part').onclick = () => partDialog('add')
+el('edit-part').onclick = () => partDialog('edit')
+el('replace-part').onclick = () => partDialog('replace')
+el('delete-part').onclick = () => deleteParts(new Set([ref.value]))
+el('new-net').onclick = () => netDialog(0)
+el('edit-net').onclick = () => netDialog(Number(net.value))
+
 if (embedded) {
+  el('new').hidden = true
   el('open').hidden = true
   deviceEditor(
     async (bytes) => {
@@ -596,4 +794,4 @@ if (embedded) {
   }
   window.addEventListener('message', receive)
   parent.postMessage('polden.pcb.ready', sender)
-}
+} else load(blank())

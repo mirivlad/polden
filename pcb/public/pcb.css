@@ -58,3 +58,13 @@ summary{font-weight:600;cursor:pointer}
 #exchange{margin-bottom:10px}
 #exchange label{margin-top:10px}
 #exchange-error{color:#982d20}
+[hidden]{display:none!important}
+dialog{border:none;border-radius:10px;padding:22px;width:min(460px,96vw);color:inherit;box-shadow:0 12px 40px #102e4255}
+dialog::backdrop{background:#102e4266}
+dialog h2{margin:0 0 18px;font-size:18px}
+dialog footer{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
+dialog footer button:last-child{background:#06776a;color:white}
+dialog [role=alert]{color:#a03928}
+#parts{width:100%;margin-bottom:8px}
+#members{max-height:42vh;overflow:auto}
+input[type=checkbox]{flex:none}

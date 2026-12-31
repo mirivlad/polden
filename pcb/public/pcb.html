@@ -2,22 +2,22 @@
 <html lang="ru">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Полдень-ПП · Проверка связей</title>
+<title>Полдень-ПП · Редактор плат</title>
 <link rel="stylesheet" href="pcb.css">
 <header>
 <!-- suite-navigation -->
 <!-- suite-session -->
 <strong>Полдень <b>ПП</b></strong>
-<span id="title">Проверка связей</span>
-<button id="open">Открыть…</button><input id="file" type="file" accept=".ppcb" hidden>
+<span id="title">Редактор плат</span>
+<button id="new">Создать</button><button id="open">Открыть…</button><input id="file" type="file" accept=".ppcb" hidden>
 <button id="cad" disabled>В САПР · .fshape</button>
 <button id="save" disabled>Сохранить плату</button>
-<button id="bom" disabled>Спецификация CSV</button>
+<button id="save-as">Сохранить как…</button><button id="settings">Параметры</button><button id="bom" disabled>Спецификация CSV</button>
 </header>
 <p id="status" role="status">Откройте .ppcb или выберите «Файл → В Полдень-ПП» в СИМ.</p>
 <main hidden>
 <section>
-<label>Сеть <select id="net"></select></label>
+<button id="add-part">＋ Компонент</button><button id="new-net">＋ Сеть</button><button id="edit-net">Изменить сеть</button><label>Сеть <select id="net"></select></label>
 <div id="routebar">
 <button id="trace" aria-pressed="false">Дорожка</button>
 <select id="layer" aria-label="Слой"><option value="F.Cu">Верх · F.Cu</option><option value="B.Cu">Низ · B.Cu</option></select>
@@ -64,7 +64,7 @@
 <p id="mechanical-error" role="alert"></p>
 </details>
 <label>Позиция <select id="ref"></select></label>
-<p id="package"></p>
+<div id="properties"><button id="edit-part">Свойства</button><button id="replace-part">Заменить</button><button id="delete-part">Удалить</button><p id="package"></p>
 <label><input id="locked" type="checkbox"> Зафиксировать позицию и поворот</label>
 <div id="coords">
 <label>X, мм<input id="x" type="number" step="0.1"></label>
@@ -83,8 +83,46 @@
 </details>
 <label>Проверить площадки KiCad<input id="footprint" type="file" accept=".kicad_mod"></label>
 <p id="report"></p>
-<table><thead><tr><th>Ножка</th><th>Имя</th><th>Площадка</th><th>Сеть</th></tr></thead><tbody></tbody></table>
+<table><thead><tr><th>Ножка</th><th>Имя</th><th>Площадка</th><th>Сеть</th></tr></thead><tbody></tbody></table></div>
 </aside>
 </main>
+<dialog id="project-dialog">
+<form id="project-form">
+<h2 id="project-heading">Параметры платы</h2>
+<label>Название<input id="project-name" required maxlength="256"></label>
+<div class="sizes">
+<label>Ширина, мм<input id="project-width" type="number" step="any" min="10" max="2000" required></label>
+<label>Высота, мм<input id="project-height" type="number" step="any" min="10" max="2000" required></label>
+<label>Толщина, мм<input id="project-thickness" type="number" step="any" min="0.1" max="100" required></label>
+</div>
+<p role="alert"></p>
+<footer><button type="button" data-close>Отмена</button><button id="project-apply">Создать</button></footer>
+</form>
+</dialog>
+<dialog id="part-dialog">
+<form id="part-form">
+<h2 id="part-heading"></h2>
+<div id="library">
+<label>Поиск<input type="search" id="search" placeholder="Резистор, DIP-8, LED…"></label>
+<select id="parts" aria-label="Библиотека компонентов" size="7"></select>
+<p id="part-description"></p>
+</div>
+<label>Позиция<input id="reference" pattern="[A-Za-z][A-Za-z0-9_\-]{0,47}" required></label>
+<label>Маркировка<input id="marking" maxlength="256" required></label>
+<label id="maker-label">Изготовитель<input id="maker" maxlength="256"></label>
+<p role="alert"></p>
+<footer><button type="button" data-close>Отмена</button><button id="part-apply">Добавить</button></footer>
+</form>
+</dialog>
+<dialog id="net-dialog">
+<form id="net-form">
+<h2 id="net-heading"></h2>
+<label>Метки сети через запятую<input id="net-names" placeholder="GND"></label>
+<p>Отметьте выводы этой сети. Снятые выводы станут отдельными. Изменения с замыканием дорожек будут отклонены.</p>
+<div id="members"></div>
+<p role="alert"></p>
+<footer><button type="button" data-close>Отмена</button><button id="net-apply">Применить</button></footer>
+</form>
+</dialog>
 <script type="module" src="pcb.js"></script>
 </html>

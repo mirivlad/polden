@@ -8,7 +8,7 @@ cpSync('dist/pcb.html', 'dist/index.html')
 cpSync('../shared/account.js', 'dist/platform/account.js')
 cpSync('node_modules/zod/LICENSE', 'dist/ZOD-LICENSE.txt')
 await build({
-  entryPoints: ['pcb.ts', 'board.ts', 'copper.ts', 'mechanical.ts', 'kicad.ts', '../components/footprints.ts'],
+  entryPoints: ['project.ts', 'pcb.ts', 'board.ts', 'copper.ts', 'mechanical.ts', 'kicad.ts', '../components/footprints.ts'],
   entryNames: '[name]',
   tsconfig: 'tsconfig.json',
   bundle: true,
