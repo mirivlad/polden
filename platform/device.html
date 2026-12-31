@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Полдень · Проект устройства</title>
+  <link rel="stylesheet" href="device.css">
+  <script type="module" src="device-ui.js"></script>
+</head>
+<body>
+  <header><a href="/platform/">← Полдень</a><strong>Проект устройства</strong>
+    <!-- suite-session -->
+  </header>
+  <main>
+    <fieldset id="actions">
+      <div class="row">
+        <button id="new">Новый проект</button>
+        <button id="open">Открыть .polden…</button>
+        <button id="merge" hidden>Объединить копии…</button>
+        <button id="save" class="primary" hidden>Скачать проект</button>
+      </div>
+      <input type="file" id="file" hidden>
+      <p role="status" id="status">Работа с локальными файлами. Скачать проект можно со всей историей изменений.</p>
+      <form id="create">
+        <h1>Новое устройство</h1>
+        <label>Название<input id="name" maxlength="160" placeholder="Например, терморегулятор" required></label>
+        <button class="primary">Создать проект</button>
+      </form>
+      <section id="project" hidden>
+        <h1 id="title"></h1>
+        <div class="row">
+          <label>Имя автора<input id="author" maxlength="160" required placeholder="Для истории изменений"></label>
+          <button id="add" class="primary">Добавить документы…</button>
+        </div>
+        <p>Поддерживаются .psim, .ppcb, .fshape и прошивки .bin, .rom, .hex, .elf. Имя автора указывается вручную.</p>
+        <label>Исходная редакция для добавления или обновления<select id="source"></select></label>
+        <div class="workspace">
+          <nav aria-label="Документы" id="documents"></nav>
+          <article id="history"></article>
+        </div>
+      </section>
+    </fieldset>
+  </main>
+</body>
+</html>

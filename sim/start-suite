@@ -50,11 +50,11 @@ if [ -n "${ACCOUNT_URL:-}" ] && [ -n "${POLDEN_WORKSPACE_ORIGINS:-}" ]; then
         site=$(origin "$url")
         sites="$sites $site"
     done
-    sed -i "s|<!-- suite-session -->|<script type='module' src='/platform/account.js' data-account='$account' data-sites='$sites'></script>|" index.html pcb.html platform/index.html
+    sed -i "s|<!-- suite-session -->|<script type='module' src='/platform/account.js' data-account='$account' data-sites='$sites'></script>|" index.html pcb.html platform/index.html platform/device.html
     connect="; connect-src 'self' $account"
 fi
 # Invalidate offline copies when public addresses change.
-key=$(cat index.html pcb.html platform/index.html | cksum | cut -d' ' -f1)
+key=$(cat index.html pcb.html platform/index.html platform/device.html | cksum | cut -d' ' -f1)
 sed -i "s/polden-sim-\([0-9]\)/polden-sim-$key-\1/" sw.js
 sed "s|root /srv/sim;|root /tmp/site;|
      s|# suite-hosts|include /tmp/hosts;|

@@ -3,8 +3,8 @@ body { margin: auto; padding: 0 5vw; max-width: 1280px; background: #f5f8fa; col
 header { display: flex; align-items: center; gap: 12px; font-size: 24px; font-weight: 730; padding: 22px 0; border-bottom: 1px solid #d5e0e6 }
 h1 { margin: clamp(32px, 7vh, 85px) 0 28px; font-size: clamp(26px, 4vw, 46px); line-height: 1.15; letter-spacing: -.035em }
 nav { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 20px }
-a:not([hidden]) { display: flex; flex-direction: column; padding: 16px 16px 22px; background: white; border: 1px solid #d6e0e6; border-radius: 16px; color: inherit; text-decoration: none }
-a:hover, a:focus-visible { border-color: #007d78; box-shadow: 0 6px 16px #0e4b6014 }
+nav a:not([hidden]) { display: flex; flex-direction: column; padding: 16px 16px 22px; background: white; border: 1px solid #d6e0e6; border-radius: 16px; color: inherit; text-decoration: none }
+nav a:hover, nav a:focus-visible { border-color: #007d78; box-shadow: 0 6px 16px #0e4b6014 }
 a svg { width: 100%; max-height: 199px; background: radial-gradient(#16384f18 1px, transparent 1px) center / 14px 14px #ebf3f9; border-radius: 9px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round }
 #launch-pcb svg { background-color: #e5f6ef }
 #launch-cad svg { background-color: #f8f1e4 }
@@ -15,3 +15,7 @@ p { color: #405c6e; margin: 6px 8px 22px }
 small { margin: auto 8px 0; font: 15px monospace; color: #126760 }
 aside { margin: 36px 0; max-width: 770px }
 aside p { margin: 5px 0 }
+.devices { display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin:24px 0; padding: 18px 22px; background:#153953; color:white; border-radius:14px }
+.devices b { font-size:19px }
+.devices span { flex:1 1 270px; color:#d5e7ee }
+.devices a { color:#b6fff1; font-weight:650 }

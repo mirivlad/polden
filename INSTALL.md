@@ -19,7 +19,7 @@ docker compose up -d --wait
 docker run --rm -p 127.0.0.1:8086:8080 ghcr.io/mirivlad/polden:v0.9.0
 
 # Только СИМ
-docker run --rm -p 127.0.0.1:18744:8080 ghcr.io/mirivlad/polden-sim:v1.32.0
+docker run --rm -p 127.0.0.1:18744:8080 ghcr.io/mirivlad/polden-sim:v1.33.0
 ```
 
 Прежний путь `webcad/compose.yaml` для САПР сохранён. Для СИМ используйте `sim/compose.yaml` из опубликованного тега `sim-vX.Y.Z`.
@@ -36,7 +36,7 @@ docker run --rm -p 127.0.0.1:18744:8080 ghcr.io/mirivlad/polden-sim:v1.32.0
 
 Run `docker compose up -d --wait` in the repository root for the platform on Linux amd64. Open <http://localhost:18744/platform/>. After the first platform publication, track the `platform-stable` branch in Arcane Git Sync or `refs/tags/latest` in Portainer. Use the root `compose.yaml`. Keep your project name, site origins, environment and CAD volume. Run `git pull --ff-only && docker compose up -d --pull always --wait` on that branch to update. [Deployment guide](deploy/README.md).
 
-Download `polden-linux-amd64.tar.gz` and `SHA256SUMS` from the [release](https://github.com/mirivlad/polden/releases/tag/platform-v0.9.0-sim-v1.32.0) to install from a file. Then run:
+Download `polden-linux-amd64.tar.gz` and `SHA256SUMS` from the [release](https://github.com/mirivlad/polden/releases/tag/platform-v0.9.0-sim-v1.33.0) to install from a file. Then run:
 
 ```sh
 sha256sum -c SHA256SUMS
