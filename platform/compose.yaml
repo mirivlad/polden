@@ -1,0 +1,11 @@
+services:
+  polden-platform:
+    image: ${PLATFORM_IMAGE:-ghcr.io/mirivlad/polden-platform:v1.0.0}
+    ports:
+      - "${PLATFORM_PORT:-18743}:8080"
+    restart: unless-stopped
+    environment:
+      PLATFORM_URL: "${PLATFORM_URL:-http://localhost:${PLATFORM_PORT:-18743}}"
+      CAD_PUBLIC_URL: "${CAD_PUBLIC_URL:-http://127.0.0.1:8086}"
+      SIM_PUBLIC_URL: "${SIM_PUBLIC_URL:-http://localhost:18744}"
+      PCB_PUBLIC_URL: "${PCB_PUBLIC_URL:-http://localhost:18745}"

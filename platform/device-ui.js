@@ -94,7 +94,12 @@ function editDocument(name, bytes, base, sources = base?.sources ?? []) {
   if (!base) name = availableName(name)
   const original = project
   const type = extension({ name })
-  const target = new URL(type === 'psim' ? '/index.html' : type === 'ppcb' ? '/pcb.html' : cad, location.href)
+  const apps = {
+    psim: (cad && editor.dataset.sim) || '/index.html',
+    ppcb: (cad && editor.dataset.pcb) || '/pcb.html',
+    fshape: cad,
+  }
+  const target = new URL(apps[type], location.href)
   target.hash = 'device'
   let channel, saveTimeout
   const timeout = setTimeout(
@@ -232,8 +237,8 @@ function linkedActions(history, current, docs) {
       continue
     }
     action('Сравнить с ' + target.name, async () => {
-      const { updateBoard } = await import('../pcb-transfer.js')
-      const result = updateBoard(decode(target), await boardFrom(current))
+      const { compareBoard } = await import('../pcb-transfer.js')
+      const result = compareBoard(decode(target), await boardFrom(current))
       if (target.sources.filter((id) => revisionById(id).document === current.document).length !== 1)
         throw Error('У платы несколько исходных редакций. Уточните привязку перед обновлением.')
       const sources = target.sources.map((id) =>
@@ -245,8 +250,9 @@ function linkedActions(history, current, docs) {
       if (!result.changes.length)
         preview.append(node('p', 'Соединения и позиции совпадают. Изменится привязка к схеме.'))
       for (const change of result.changes) preview.append(node('small', change))
+      for (const conflict of result.conflicts) preview.append(node('p', conflict))
       preview.append(
-        button('Проверить в ПП', () =>
+        button(result.conflicts.length ? 'Снять конфликтующие дорожки и проверить' : 'Проверить в ПП', () =>
           run(() => editDocument(target.name, encode(result.board), target, sources)),
         ),
         button('Отмена', () => preview.remove()),
@@ -551,3 +557,12 @@ if (settings?.devices.split(' ').includes(location.origin)) {
   addEventListener('polden-account', sessionChanged)
   sessionChanged()
 }
+
+el('prepare-offline').onclick = () =>
+  run(async () => {
+    const { installOffline } = await import('../install.js')
+    const registration = await installOffline()
+    el('status').textContent = registration.waiting
+      ? 'Обновление готово. Закройте вкладки платформы.'
+      : 'Проекты доступны офлайн. Для редактирования подготовьте офлайн-копии СИМ и ПП на их адресах.'
+  })

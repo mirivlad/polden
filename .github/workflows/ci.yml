@@ -58,6 +58,9 @@ jobs:
           docker compose -f compose.yaml config --quiet
           docker compose -f webcad/compose.yaml config --quiet
           bash deploy/test-compose.sh
+          for app in pcb platform; do
+            (cd "$app" && npm ci && npm run build && bash ../deploy/build-ci.sh Dockerfile -t "polden-$app:test")
+          done
           bash deploy/build-ci.sh deploy/Dockerfile --label "org.opencontainers.image.revision=$GITHUB_SHA" -t polden:test
           docker run -d --name polden-ci -p 127.0.0.1:8086:8080 polden:test
           curl --retry 20 --retry-all-errors --retry-delay 1 -fsS "$CAD_URL/healthz"
@@ -65,6 +68,8 @@ jobs:
       - name: Verify Compose deployment, volume persistence and accounts
         env:
           POLDEN_TEST_IMAGE: polden:test
+          PLATFORM_TEST_IMAGE: polden-platform:test
+          PCB_TEST_IMAGE: polden-pcb:test
           # A new SIM pin on main may still be awaiting its release tag.
           SIM_TEST_IMAGE: ghcr.io/mirivlad/polden-sim:v1.4.0
         run: bash deploy/test-compose.sh

@@ -6,12 +6,12 @@ export no_proxy=127.0.0.1,localhost
 project="polden-deploy-test-$$-$RANDOM"
 compose=(docker compose --env-file /dev/null -p "$project" -f compose.yaml)
 legacy=(docker compose --env-file /dev/null -p "$project" -f webcad/compose.yaml)
-unset POLDEN_DEVICE_ORIGINS POLDEN_WORKSPACE_ORIGINS POLDEN_IMAGE SIM_IMAGE POLDEN_PUBLIC_URL POLDEN_OWNER_ORIGIN PLATFORM_URL SIM_PUBLIC_URL CAD_PUBLIC_URL PCB_PUBLIC_URL
-"${compose[@]}" config --images | sort | grep -cEx 'ghcr\.io/mirivlad/polden(-sim)?:v[0-9]+\.[0-9]+\.[0-9]+' | grep -qx 2
-POLDEN_IMAGE=registry.example/cad:pin SIM_IMAGE=registry.example/sim:pin \
-    "${compose[@]}" config --images | sort | diff - <(printf 'registry.example/cad:pin\nregistry.example/sim:pin\n')
+unset PLATFORM_IMAGE PCB_IMAGE POLDEN_DEVICE_ORIGINS POLDEN_WORKSPACE_ORIGINS POLDEN_IMAGE SIM_IMAGE POLDEN_PUBLIC_URL POLDEN_OWNER_ORIGIN PLATFORM_URL SIM_PUBLIC_URL CAD_PUBLIC_URL PCB_PUBLIC_URL
+"${compose[@]}" config --images | sort | grep -cEx 'ghcr\.io/mirivlad/polden(-sim|-pcb|-platform)?:v[0-9]+\.[0-9]+\.[0-9]+' | grep -qx 4
+POLDEN_IMAGE=registry.example/cad:pin SIM_IMAGE=registry.example/sim:pin PLATFORM_IMAGE=registry.example/platform:pin PCB_IMAGE=registry.example/pcb:pin \
+    "${compose[@]}" config --images | sort | diff - <(printf 'registry.example/cad:pin\nregistry.example/pcb:pin\nregistry.example/platform:pin\nregistry.example/sim:pin\n')
 "${legacy[@]}" config --quiet
-docker compose -f sim/compose.yaml config --quiet
+for app in sim pcb platform; do docker compose -f "$app/compose.yaml" config --quiet; done
 test "$(readlink webcad/Dockerfile)" = "../deploy/Dockerfile"
 bash -n update-web.sh
 if [[ -z "${POLDEN_TEST_IMAGE:-}" ]]; then
@@ -19,26 +19,29 @@ if [[ -z "${POLDEN_TEST_IMAGE:-}" ]]; then
     exit 0
 fi
 
-if [[ "${PLATFORM_BROWSER:-}" == 1 ]]; then
-    "${compose[@]}" config --images | sort | diff - <(printf '%s\n' "$POLDEN_TEST_IMAGE" "$SIM_TEST_IMAGE" | sort)
+if [[ "${VERIFY_PINS:-}" == 1 ]]; then
+    "${compose[@]}" config --images | sort | diff - <(printf '%s\n' "$POLDEN_TEST_IMAGE" "$SIM_TEST_IMAGE" "$PCB_TEST_IMAGE" "$PLATFORM_TEST_IMAGE" | sort)
 fi
 export POLDEN_IMAGE="$POLDEN_TEST_IMAGE" SIM_IMAGE="${SIM_TEST_IMAGE:-}"
-export POLDEN_BIND=127.0.0.1 SIM_BIND=127.0.0.1
-read -r POLDEN_PORT SIM_PORT < <(python3 - <<'PY'
+export PCB_IMAGE="${PCB_TEST_IMAGE:-}" PLATFORM_IMAGE="${PLATFORM_TEST_IMAGE:-}"
+export POLDEN_BIND=127.0.0.1 SIM_BIND=127.0.0.1 PCB_BIND=127.0.0.1 PLATFORM_BIND=127.0.0.1
+read -r POLDEN_PORT SIM_PORT PCB_PORT PLATFORM_PORT < <(python3 - <<'PY'
 import socket
-with socket.socket() as a, socket.socket() as b:
-    for s in (a, b):
+with socket.socket() as a, socket.socket() as b, socket.socket() as c, socket.socket() as d:
+    for s in (a, b, c, d):
         s.bind(("127.0.0.1", 0))
-    print(a.getsockname()[1], b.getsockname()[1])
+    print(*(s.getsockname()[1] for s in (a, b, c, d)))
 PY
 )
-export POLDEN_PORT SIM_PORT
+export POLDEN_PORT SIM_PORT PCB_PORT PLATFORM_PORT
+export PLATFORM_URL="http://localhost:$PLATFORM_PORT" PCB_PUBLIC_URL="http://localhost:$PCB_PORT"
 export CAD_URL="http://127.0.0.1:$POLDEN_PORT" SIM_URL="http://localhost:$SIM_PORT"
 cleanup() {
     "${compose[@]}" down -v --remove-orphans
 }
+previous=$(mktemp)
 backup=$(mktemp)
-trap 'rm -f "$backup"; cleanup' EXIT
+trap 'rm -f "$backup" "$previous"; cleanup' EXIT
 up=(up -d --wait --wait-timeout 90 --pull missing)
 old_cad() {
     POLDEN_IMAGE=ghcr.io/mirivlad/polden:v0.8.2 "${legacy[@]}" up -d --pull missing
@@ -53,26 +56,29 @@ curl -fsS "$CAD_URL/" | grep 'id="launch-sim"' >/dev/null
 curl -fsS "$SIM_URL/" | grep "$CAD_URL" >/dev/null
 if [[ "${PLATFORM_BROWSER:-}" == 1 ]]; then
     node sim/tests/platform.mjs
+    node sim/tests/addresses.mjs
+    if [[ "${LINKED_BROWSER:-}" == 1 ]]; then
+        if [[ ! -e sim/dist ]]; then "${compose[@]}" cp polden-sim:/srv/sim sim/dist; fi
+        node sim/tests/linked-device.mjs
+    fi
     (
         export CAD_PUBLIC_URL="$CAD_URL" SIM_PUBLIC_URL="$SIM_URL"
-        export PLATFORM_URL="http://desk.localhost:$SIM_PORT" PCB_PUBLIC_URL="http://board.localhost:$SIM_PORT"
+        export PLATFORM_URL="http://desk.localhost:$PLATFORM_PORT" PCB_PUBLIC_URL="http://board.localhost:$PCB_PORT"
         "${compose[@]}" "${up[@]}"
         node sim/tests/addresses.mjs
         # A second deployment uses different names with the same exact images.
         export PLATFORM_URL=https://work.example.test SIM_PUBLIC_URL=https://lab.example.test
         export CAD_PUBLIC_URL=https://model.example.test PCB_PUBLIC_URL=https://layout.example.test
         "${compose[@]}" "${up[@]}"
-        site=$(curl -fsS -H 'Host: work.example.test' "$SIM_URL/")
+        site=$(curl -fsS -H 'Host: work.example.test' "http://127.0.0.1:$PLATFORM_PORT/")
         for address in "$CAD_PUBLIC_URL" "$SIM_PUBLIC_URL" "$PCB_PUBLIC_URL"; do
             grep -Fq "href=\"$address\"" <<< "$site"
         done
-        curl -fsS -H 'Host: layout.example.test' "$SIM_URL/" | grep 'id="board"' >/dev/null
+        curl -fsS -H 'Host: layout.example.test' "http://127.0.0.1:$PCB_PORT/" | grep 'id="board"' >/dev/null
         curl -fsS -H 'Host: model.example.test' "$CAD_URL/" | grep -F "$PLATFORM_URL" >/dev/null
-        # Older file-only deployments used PLATFORM_URL for the CAD site.
-        unset CAD_PUBLIC_URL PCB_PUBLIC_URL
-        export PLATFORM_URL=https://model.example.test
-        "${compose[@]}" "${up[@]}"
-        curl -fsS "$SIM_URL/platform/" | grep -F "href=\"$PLATFORM_URL\"" >/dev/null
+        # Previous SIM paths remain available, including offline use.
+        curl -fsS "$SIM_URL/platform/" | grep -F "href=\"$CAD_PUBLIC_URL\"" >/dev/null
+        curl -fsS "$SIM_URL/pcb.html" | grep 'id="board"' >/dev/null
     )
 fi
 cleanup
@@ -85,6 +91,19 @@ post=(curl -fsS -H "Origin: $CAD_URL" -H 'Content-Type: application/json')
 folder="$("${post[@]}" --data '{"name":"Persistent"}' "$api/folders" | jq -er .id)"
 model='{"format":"freeshape","features":[],"name":"Original"}'
 id="$("${post[@]}" --data "$model" "$api/folders/$folder/projects?name=Sample" | jq -er .id)"
+# Exercise the last two-container distribution on the same disposable project and volume.
+if [[ "${PREVIOUS_STACK:-}" == 1 ]]; then
+    git show platform-v0.9.0-sim-v1.31.0:compose.yaml > "$previous"
+    old_stack() (
+        unset POLDEN_IMAGE SIM_IMAGE PLATFORM_URL PCB_PUBLIC_URL
+        docker compose --env-file /dev/null -p "$project" -f "$previous" "${up[@]}" --remove-orphans
+        test "$(curl -fsS "$api/projects/$id/versions/1")" = "$model"
+    )
+    old_stack
+    "${compose[@]}" "${up[@]}"
+    test "$(curl -fsS "$api/projects/$id/versions/1")" = "$model"
+    old_stack
+fi
 for image in "$SIM_IMAGE" ghcr.io/mirivlad/polden-sim:v1.2.0 "$SIM_IMAGE"; do
     SIM_IMAGE="$image" "${compose[@]}" "${up[@]}"
     docker volume inspect "${project}_polden-projects" >/dev/null

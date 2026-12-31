@@ -1,0 +1,70 @@
+#!/bin/sh
+# Render the configured origins into this container's private copy. No network lookups.
+set -efu
+origin() {
+    case "$1" in *[!a-zA-Z0-9.:/-]*) exit 1;; esac
+    echo "$1" | grep -Eq '^https?://[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*(:[0-9]{1,5})?/?$' || exit 1
+    printf '%s' "${1%/}" | tr A-Z a-z
+}
+if [ "$1" = pcb ] && [ -z "${PLATFORM_URL:-}" ]; then
+    exec nginx -g 'daemon off;'
+fi
+home=$(origin "${PLATFORM_URL:-http://localhost:18743}")
+sim=$(origin "${SIM_PUBLIC_URL:-http://localhost:18744}")
+pcb=$(origin "${PCB_PUBLIC_URL:-http://localhost:18745}")
+cad=$(origin "${CAD_PUBLIC_URL:-http://127.0.0.1:8086}")
+[ "$home" != "$cad" ] && [ "$home" != "$sim" ] && [ "$home" != "$pcb" ] &&
+    [ "$sim" != "$pcb" ] && [ "$cad" != "$sim" ] && [ "$cad" != "$pcb" ] || {
+    echo 'Укажите четыре разных origin. PLATFORM_URL — адрес главной страницы.' >&2
+    exit 1
+}
+root=/srv/site
+if [ "$1" = sim ]; then root=/srv/sim; fi
+mkdir -p /tmp/site
+cp -R "$root/." /tmp/site/
+cd /tmp/site
+frames=
+parents=
+case "$1" in
+    platform) frames="$cad $sim $pcb"; pages='index.html platform/index.html platform/device.html';;
+    pcb) parents="$home $sim"; pages='index.html pcb.html';;
+    sim) parents="$home"; frames="$pcb $cad"; pages='index.html pcb.html platform/index.html platform/device.html';;
+    *) exit 1;;
+esac
+if [ "$1" != platform ]; then
+    sed -i "s|<!-- suite-navigation -->|<a id='platform-home' target='_blank' rel='noopener noreferrer' style='color:inherit' href='$home' data-sim='$sim' data-cad='$cad' data-pcb='$pcb'>← Полдень</a>|" index.html pcb.html
+fi
+if [ "$1" != pcb ]; then
+    sed -i "s|id=\"launch-sim\" href=\"/\"|id=\"launch-sim\" href=\"$sim\"|
+            s|id=\"launch-pcb\" href=\"/pcb.html\"|id=\"launch-pcb\" href=\"$pcb\"|
+            s|id=\"launch-cad\" hidden|id=\"launch-cad\" href=\"$cad\"|" platform/index.html
+    if [ "$1" = platform ]; then
+        cp platform/index.html index.html
+        sed -i "s|id=\"editor\"|id='editor' data-home='$home' data-cad='$cad' data-sim='$sim' data-pcb='$pcb'|" platform/device.html
+    fi
+fi
+connect=
+if [ -n "${ACCOUNT_URL:-}" ] && [ -n "${POLDEN_WORKSPACE_ORIGINS:-}" ]; then
+    account=$(origin "$ACCOUNT_URL")
+    case "$account" in https://*) ;; *) exit 1;; esac
+    sites=
+    for url in $POLDEN_WORKSPACE_ORIGINS; do
+        site=$(origin "$url")
+        sites="$sites $site"
+    done
+    devices=
+    for url in ${POLDEN_DEVICE_ORIGINS:-}; do
+        site=$(origin "$url")
+        devices="$devices $site"
+    done
+    sed -i "s|<!-- suite-session -->|<script type='module' src='/platform/account.js' data-account='$account' data-sites='$sites' data-devices='$devices'></script>|" $pages
+    connect="; connect-src 'self' $account"
+fi
+if [ -f sw.js ]; then
+    key=$(cat $pages | cksum | cut -d' ' -f1)
+    sed -i "s/polden-$1-\([0-9]\)/polden-$1-$key-\1/" sw.js
+fi
+sed "s|root $root;|root /tmp/site;|
+     s|; frame-ancestors 'self'||
+     s|base-uri 'none'|base-uri 'none'; frame-src 'self' $frames; frame-ancestors 'self' $parents$connect|" /etc/nginx/nginx.conf > /tmp/nginx.conf
+exec nginx -c /tmp/nginx.conf -g 'daemon off;'

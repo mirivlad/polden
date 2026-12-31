@@ -24,32 +24,35 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Check that the first four image lines are tagged
+        id: ready
+        run: |
+          for prefix in v sim-v pcb-v home-v; do
+            if [[ -z "$(git tag --list "${prefix}[0-9]*")" ]]; then
+              echo "Waiting for first $prefix tag. Stable references unchanged."
+              exit 0
+            fi
+          done
+          echo "ready=true" >> "$GITHUB_OUTPUT"
       - name: Install browser tests
         working-directory: sim
         run: |
           npm ci
           npx playwright install --with-deps chromium firefox
           sudo apt-get install -y xvfb xauth
-      - name: Verify the pinned stack before publishing Git references
+      - name: Verify stack, publish and download assets, then update stable references
+        if: steps.ready.outputs.ready == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           IMAGE: ghcr.io/mirivlad/polden
+          LINKED_BROWSER: "1"
         run: xvfb-run -a bash deploy/promote-latest.sh
-      - name: Publish and verify the complete platform release
+      - name: Mark the promoted release as latest
+        if: steps.ready.outputs.ready == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           bundle=$(git tag --points-at 'latest^{commit}' --list 'platform-*')
-          [[ "$bundle" =~ ^platform-v[0-9.]+-sim-v[0-9.]+$ ]]
-          cad=${bundle#platform-}
-          if ! gh release view "$bundle" >/dev/null 2>&1; then
-            bash deploy/package-platform.sh "$bundle" "$RUNNER_TEMP/kit"
-            gh release create "$bundle" "$RUNNER_TEMP/kit/"* --verify-tag --latest \
-              --title "Полдень · САПР ${cad%%-sim-*} · СИМ ${bundle##*-}" \
-              --notes "Установка и обновление — https://github.com/$GITHUB_REPOSITORY/blob/$bundle/INSTALL.md"
-          fi
-          gh release download "$bundle" -D "$RUNNER_TEMP/download"
-          cd "$RUNNER_TEMP/download"
-          test "$(cat REVISION)" = "$(git -C "$GITHUB_WORKSPACE" rev-parse "$bundle^{commit}")"
-          sha256sum -c SHA256SUMS
+          [[ "$bundle" =~ ^platform-v[0-9.]+-sim-v[0-9.]+-pcb-v[0-9.]+-home-v[0-9.]+$ ]]
+          gh release edit "$bundle" --latest

@@ -1,4 +1,27 @@
+x-sites: &sites
+  PLATFORM_URL: "${PLATFORM_URL:-http://localhost:${PLATFORM_PORT:-18743}}"
+  CAD_PUBLIC_URL: "${CAD_PUBLIC_URL:-${POLDEN_PUBLIC_URL:-${POLDEN_OWNER_ORIGIN:-http://127.0.0.1:${POLDEN_PORT:-8086}}}}"
+  SIM_PUBLIC_URL: "${SIM_PUBLIC_URL:-http://localhost:${SIM_PORT:-18744}}"
+  PCB_PUBLIC_URL: "${PCB_PUBLIC_URL:-http://localhost:${PCB_PORT:-18745}}"
+  ACCOUNT_URL: "${POLDEN_PUBLIC_URL:-}"
+  POLDEN_WORKSPACE_ORIGINS: "${POLDEN_WORKSPACE_ORIGINS:-}"
+  POLDEN_DEVICE_ORIGINS: "${POLDEN_DEVICE_ORIGINS:-}"
+
 services:
+  polden-platform:
+    image: "${PLATFORM_IMAGE:-ghcr.io/mirivlad/polden-platform:v1.0.0}"
+    restart: unless-stopped
+    ports:
+      - "${PLATFORM_BIND:-127.0.0.1}:${PLATFORM_PORT:-18743}:8080"
+    environment: *sites
+
+  polden-pcb:
+    image: "${PCB_IMAGE:-ghcr.io/mirivlad/polden-pcb:v1.0.0}"
+    restart: unless-stopped
+    ports:
+      - "${PCB_BIND:-127.0.0.1}:${PCB_PORT:-18745}:8080"
+    environment: *sites
+
   polden:
     image: "${POLDEN_IMAGE:-ghcr.io/mirivlad/polden:v0.11.0}"
     restart: unless-stopped
@@ -8,8 +31,8 @@ services:
       - "${POLDEN_BIND:-127.0.0.1}:${POLDEN_PORT:-8086}:8080"
     environment:
       SIM_PUBLIC_URL: "${SIM_PUBLIC_URL:-http://localhost:${SIM_PORT:-18744}}"
-      HOME_PUBLIC_URL: "${PLATFORM_URL:-}"
-      CAD_PUBLIC_URL: "${CAD_PUBLIC_URL:-${POLDEN_PUBLIC_URL:-${POLDEN_OWNER_ORIGIN:-${PLATFORM_URL:-http://127.0.0.1:${POLDEN_PORT:-8086}}}}}"
+      HOME_PUBLIC_URL: "${PLATFORM_URL:-http://localhost:${PLATFORM_PORT:-18743}}"
+      CAD_PUBLIC_URL: "${CAD_PUBLIC_URL:-${POLDEN_PUBLIC_URL:-${POLDEN_OWNER_ORIGIN:-http://127.0.0.1:${POLDEN_PORT:-8086}}}}"
       POLDEN_ASSETS_DIR: /tmp/site
       REGISTRATION_MODE: "${REGISTRATION_MODE:-}"
       REGISTRATION_APPROVAL: "${REGISTRATION_APPROVAL:-}"
@@ -70,26 +93,22 @@ services:
       - polden-projects:/data
 
   polden-sim:
-    image: "${SIM_IMAGE:-ghcr.io/mirivlad/polden-sim:v1.35.0}"
+    image: "${SIM_IMAGE:-ghcr.io/mirivlad/polden-sim:v1.36.0}"
     restart: unless-stopped
     healthcheck:
       interval: 5s
     ports:
       - "${SIM_BIND:-127.0.0.1}:${SIM_PORT:-18744}:8080"
     environment:
-      SIM_PUBLIC_URL: "${SIM_PUBLIC_URL:-http://localhost:${SIM_PORT:-18744}}"
-      PCB_PUBLIC_URL: "${PCB_PUBLIC_URL:-}"
-      POLDEN_DEVICE_ORIGINS: "${POLDEN_DEVICE_ORIGINS:-}"
-      ACCOUNT_URL: "${POLDEN_PUBLIC_URL:-}"
-      POLDEN_WORKSPACE_ORIGINS: "${POLDEN_WORKSPACE_ORIGINS:-}"
-      HOME_PUBLIC_URL: "${PLATFORM_URL:-}"
-      CAD_PUBLIC_URL: "${CAD_PUBLIC_URL:-${POLDEN_PUBLIC_URL:-${POLDEN_OWNER_ORIGIN:-${PLATFORM_URL:-http://127.0.0.1:${POLDEN_PORT:-8086}}}}}"
-      PLATFORM_URL: "${PLATFORM_URL:-${POLDEN_PUBLIC_URL:-${POLDEN_OWNER_ORIGIN:-http://127.0.0.1:${POLDEN_PORT:-8086}}}}"
+      <<: *sites
+      POLDEN_SPLIT: "1"
+      HOME_PUBLIC_URL: "${PLATFORM_URL:-http://localhost:${PLATFORM_PORT:-18743}}"
     entrypoint:
       - /bin/sh
       - -ec
       - |
         if [ -x /opt/polden/start-suite ]; then exec /opt/polden/start-suite; fi
+        PLATFORM_URL=$$CAD_PUBLIC_URL
         case "$$PLATFORM_URL" in *[!a-zA-Z0-9.:/-]*) exit 1;; esac
         echo "$$PLATFORM_URL" | grep -Eq '^https?://[a-zA-Z0-9.-]+(:[0-9]+)?/?$$'
         mkdir -p /tmp/site

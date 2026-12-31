@@ -1,3 +1,4 @@
+import { installOffline } from '../../shared/install'
 import { deviceEditor, embedded } from '../../shared/device-editor'
 import { transfer } from './pcb-transfer'
 import { namedTraces, netLayer } from './net-view'
@@ -2076,16 +2077,7 @@ el('offline').onclick = async () => {
     if (!navigator.serviceWorker) throw Error('Для офлайн-работы откройте СИМ на localhost или по HTTPS')
     el('offline-state').textContent = 'Сохранение…'
     status('Сохраняем приложение на устройстве…')
-    const registration = await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
-    const pending = registration.installing
-    if (pending)
-      await new Promise<void>((resolve, reject) => {
-        pending.onstatechange = () => {
-          if (['installed', 'activated'].includes(pending.state)) resolve()
-          if (pending.state === 'redundant') reject(Error('Не удалось сохранить приложение'))
-        }
-      })
-    await navigator.serviceWorker.ready
+    const registration = await installOffline()
     status(
       (el('offline-state').textContent = registration.waiting
         ? 'Обновление готово. Закройте вкладки СИМ для установки.'

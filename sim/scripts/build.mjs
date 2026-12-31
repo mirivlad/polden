@@ -1,9 +1,10 @@
-import { offline } from "../../shared/offline.mjs"
+import { offline } from '../../shared/offline.mjs'
 import { execFileSync } from 'node:child_process'
 import { build } from 'esbuild'
 import { mkdirSync, readdirSync, cpSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 const hash = (file) => JSON.stringify(createHash('sha256').update(readFileSync(file)).digest('hex'))
+cpSync('../shared/start-site', 'start-site')
 rmSync('dist', { recursive: true, force: true })
 cpSync('public', 'dist', { recursive: true })
 cpSync('../pcb/public', 'dist', { recursive: true })
@@ -82,7 +83,7 @@ await build({
     'scope',
     'resources',
     'spice',
-  ].map((name) => 'src/' + name + '.ts').concat(['../components/footprints.ts','../pcb/pcb.ts','../pcb/board.ts','../pcb/copper.ts','../pcb/kicad.ts','../pcb/mechanical.ts']),
+  ].map((name) => 'src/' + name + '.ts').concat(['../shared/install.ts','../components/footprints.ts','../pcb/pcb.ts','../pcb/board.ts','../pcb/copper.ts','../pcb/kicad.ts','../pcb/mechanical.ts']),
   outbase: '..',
   entryNames: '[name]',
   tsconfig: 'tsconfig.json',

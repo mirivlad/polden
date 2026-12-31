@@ -11,6 +11,7 @@
 <details><summary>Файл</summary><div>
 <button data-action="new">Новая плата</button><button data-action="open">Открыть…</button>
 <button data-action="save">Сохранить · Ctrl+S</button><button id="save-as">Сохранить как…</button>
+<button id="compare">Обновить из .ppcb СИМ…</button><input id="compare-file" type="file" accept=".ppcb" hidden>
 <button id="restore">Локальные черновики</button><button id="offline">Подготовить офлайн</button><button id="settings">Параметры платы</button>
 <button data-action="cad">В САПР · .fshape</button><button data-action="bom">Спецификация CSV</button>
 </div></details>
@@ -26,6 +27,10 @@
 <button id="cad" disabled>В САПР</button><button id="bom" disabled>CSV</button>
 <button id="save" disabled>Сохранить</button>
 </header>
+<dialog id="compare-dialog"><form id="compare-form">
+<h2>Сверка с исходной схемой</h2><div id="differences"></div><p role="alert"></p>
+<footer><button type="button" data-close>Отмена</button><button id="accept-update">Применить</button></footer>
+</form></dialog>
 <dialog id="recovery"><h2>Локальные черновики</h2><p>Хранятся в этом браузере. Для переноса сохраните файл .ppcb.</p>
 <div id="drafts"></div><p id="draft-error" role="alert"></p><footer><button data-close>Закрыть</button></footer></dialog>
 <dialog id="keymap"><h2>Управление</h2>

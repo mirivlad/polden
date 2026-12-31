@@ -2,13 +2,23 @@ import { build } from 'esbuild'
 import { cpSync, rmSync, writeFileSync } from 'node:fs'
 import { offline } from '../shared/offline.mjs'
 
+cpSync('../shared/start-site', 'start-site')
 rmSync('dist', { recursive: true, force: true })
 cpSync('public', 'dist', { recursive: true })
 cpSync('dist/pcb.html', 'dist/index.html')
 cpSync('../shared/account.js', 'dist/platform/account.js')
 cpSync('node_modules/zod/LICENSE', 'dist/ZOD-LICENSE.txt')
 await build({
-  entryPoints: ['history.ts', 'project.ts', 'pcb.ts', 'board.ts', 'copper.ts', 'mechanical.ts', 'kicad.ts', '../components/footprints.ts'],
+  entryPoints: [
+    'history.ts',
+    'project.ts',
+    'pcb.ts',
+    'board.ts',
+    'copper.ts',
+    'mechanical.ts',
+    'kicad.ts',
+    '../components/footprints.ts',
+  ],
   entryNames: '[name]',
   tsconfig: 'tsconfig.json',
   bundle: true,

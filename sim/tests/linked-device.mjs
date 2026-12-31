@@ -54,10 +54,20 @@ for (const type of [chromium, firefox]) {
     await click('leave')
   }
   try {
+    if (process.env.PCB_PUBLIC_URL) {
+      await main.goto(process.env.PCB_PUBLIC_URL)
+      await main.click('nav details:first-child summary')
+      await main.click('#offline')
+      await main.waitForFunction(() => navigator.serviceWorker.controller)
+    }
     await main.goto(SIM_URL)
     await main.click('#offline')
     await main.waitForFunction(() => navigator.serviceWorker.controller)
-    await main.goto(new URL('/platform/device.html', SIM_URL).href)
+    await main.goto(new URL('/platform/device.html', process.env.PLATFORM_URL || SIM_URL).href)
+    if (process.env.PLATFORM_URL) {
+      await main.click('#prepare-offline')
+      await main.waitForFunction(() => navigator.serviceWorker.controller)
+    }
     await main.fill('#name', 'Плата Z80')
     await main.click('#create button')
     await main.fill('#author', 'Инженер')
@@ -293,7 +303,7 @@ for (const type of [chromium, firefox]) {
     assert.deepEqual(errors, [])
     console.log(type.name(), 'linked archive, offline change and reopen OK')
   } catch (e) {
-    console.error(await main.innerText('#status'), await main.innerText('#feedback'), errors)
+    console.error(main.url(), await main.locator('#status,#feedback').allTextContents(), errors)
     if (ARCHIVE_DIR) await main.screenshot({ path: ARCHIVE_DIR + '/error.png' })
     throw e
   } finally {

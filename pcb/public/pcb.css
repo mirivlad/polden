@@ -114,3 +114,4 @@ input[type=file]{display:block;width:100%;margin-top:5px}
 #draft-state:hover{text-decoration:underline}
 #drafts button:first-child{flex:4;overflow-wrap:anywhere;text-align:left}
 #undo,#redo{font-size:17px;font-weight:600;line-height:17px}
+#differences{white-space:pre-line;overflow-wrap:anywhere;max-height:54vh;overflow:auto;line-height:1.75}

@@ -44,7 +44,12 @@ execFileSync(
 const server = https.createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (req, res) => {
   const { host } = req.headers
   if (!names.includes(host.split(':')[0])) return res.writeHead(400).end()
-  const port = host.startsWith('cad.') ? process.env.POLDEN_PORT : process.env.SIM_PORT
+  const port = [
+    process.env.PLATFORM_PORT,
+    process.env.POLDEN_PORT,
+    process.env.SIM_PORT,
+    process.env.PCB_PORT,
+  ][names.indexOf(host.split(':')[0])]
   const proxy = http.request(
     { hostname: '127.0.0.1', port, path: req.url, headers: req.headers, method: req.method },
     (r) => {

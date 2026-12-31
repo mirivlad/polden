@@ -83,7 +83,7 @@ test('CAD converts Y once, subtracts asymmetric holes and preserves overhang', a
 })
 
 test('Linked board compares physical nets, keeps placement, constraints and copper, rejects ambiguity', async () => {
-  const { updateBoard } = await import('../dist/pcb-transfer.js')
+  const { updateBoard, compareBoard } = await import('../dist/pcb-transfer.js')
   const board = checkBoard(JSON.parse(await readFile('tests/pcb/divider.ppcb')))
   board.parts[0].locked = true
   const original = structuredClone(board)
@@ -118,6 +118,9 @@ test('Linked board compares physical nets, keeps placement, constraints and copp
   const [a, b] = next.parts[0].pins
   ;[a.net, b.net] = [b.net, a.net]
   assert.throws(() => updateBoard(board, next), /дорожк/i)
+  const preview = compareBoard(board, next)
+  assert.equal(preview.conflicts.length, 2)
+  assert.deepEqual(preview.board.tracks, [original.tracks[1]])
   assert.deepEqual(board, original)
   const z = transfer(await project('z80-chips.psim'))
   const conflict = structuredClone(z)

@@ -1,3 +1,5 @@
+import { compareBoard } from './compare'
+import { installOffline } from '../shared/install'
 import { BoardHistory } from './history'
 import { drafts, checkpoint, forget } from './drafts'
 import { dimensions, geometryEditor } from './geometry-editor'
@@ -434,16 +436,7 @@ el('offline').onclick = async () => {
   try {
     if (!navigator.serviceWorker) throw Error('Для офлайн-работы нужен localhost или HTTPS')
     el('status').textContent = 'Сохранение редактора…'
-    const registration = await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
-    const pending = registration.installing
-    if (pending)
-      await new Promise<void>((resolve, reject) => {
-        pending.onstatechange = () => {
-          if (['installed', 'activated'].includes(pending.state)) resolve()
-          if (pending.state === 'redundant') reject(Error('Не удалось сохранить приложение'))
-        }
-      })
-    await navigator.serviceWorker.ready
+    const registration = await installOffline()
     el('status').textContent = registration.waiting
       ? 'Обновление готово. Закройте вкладки редактора.'
       : 'Офлайн-копия готова'
@@ -1116,7 +1109,36 @@ el('delete-part').onclick = () => deleteParts(selection)
 el('new-net').onclick = () => netDialog(0)
 el('edit-net').onclick = () => netDialog(Number(net.value))
 
+let incoming: Board | undefined
+el('compare').onclick = () => field('compare-file').click()
+field('compare-file').onchange = async () => {
+  const input = field('compare-file')
+  const file = input.files?.[0]
+  if (!file) return
+  input.value = ''
+  try {
+    readyForExchange()
+    if (file.size > 32 * 1024 * 1024) throw Error('Файл больше 32 МиБ')
+    const before = log.text
+    const other = checkBoard(JSON.parse(await file.text()))
+    if (before !== log.text) throw Error('Плата изменилась. Выберите файл заново.')
+    const result = incoming ? compareBoard(other, incoming) : compareBoard(board, other)
+    el('differences').textContent =
+      [...result.changes, ...result.conflicts].join('\n') || 'Сети и позиции совпадают.'
+    el('accept-update').textContent = result.conflicts.length
+      ? 'Снять конфликтующие дорожки и применить'
+      : 'Применить'
+    form('compare', () => {
+      if (incoming && log.dirty && !canReplace()) throw Error('Обновление отменено')
+      update(result.board)
+      fit()
+    })
+  } catch (e) {
+    error(e)
+  }
+}
 if (embedded) {
+  el('compare').hidden = true
   el('new').hidden = true
   for (const node of document.querySelectorAll<HTMLElement>('[data-action=new],[data-action=open]'))
     node.hidden = true
@@ -1138,6 +1160,8 @@ if (embedded) {
     if (e.source !== parent || e.origin !== sender || e.data?.format !== 'polden.pcb/1') return
     try {
       load(e.data)
+      incoming = checkBoard(e.data)
+      el('compare').textContent = 'Обновить существующую плату…'
       files = e.ports[0]
       window.removeEventListener('message', receive)
     } catch (err) {
