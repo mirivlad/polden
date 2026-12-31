@@ -6,7 +6,7 @@ for (const browserType of [chromium, firefox]) {
   let version = 'old'
   const server = createServer((req, res) => {
     const file = req.url.slice(1) || 'index.html'
-    if (!/^(?:Examples\/)?[a-zA-Z0-9._-]+$/.test(file) || file === 'favicon.ico') return res.writeHead(404).end()
+    if (!/^(?:(?:Examples|platform)\/)?[a-zA-Z0-9._-]+$/.test(file) || file === 'favicon.ico') return res.writeHead(404).end()
     const data = readFileSync('dist/' + file)
     res.setHeader(
       'content-type',
