@@ -1,3 +1,5 @@
+import { BoardHistory } from './history'
+import { drafts, checkpoint, forget } from './drafts'
 import { dimensions, geometryEditor } from './geometry-editor'
 import { grid, fit, snap, typing, viewport } from './viewport'
 import type { Point } from './copper'
@@ -310,7 +312,149 @@ el('pointer').onclick = () => {
 }
 for (const id of ['step', 'snap', 'front', 'backside', 'airwires']) field(id).onchange = draw
 
+const log = new BoardHistory()
+let draftId = ''
+const standalone = parent === window
+function dirty() {
+  return log.dirty || !!el('mechanical-error').textContent || router.active() || mechanics.active()
+}
+function canReplace() {
+  return !dirty() || confirm('В проекте есть несохранённые изменения. Заменить текущую плату?')
+}
+function autosave() {
+  if (!standalone) return
+  const draft = { id: draftId, title: board.title, time: Date.now(), text: log.text }
+  const report = (message: string) => {
+    if (draftId === draft.id && draft.text === log.text) el('draft-state').textContent = message
+  }
+  report('Запись…')
+  checkpoint(draft).then(
+    () => report('Черновик сохранён'),
+    () => report('Черновик недоступен. Скачайте .ppcb'),
+  )
+}
+function historyUI() {
+  field('undo').disabled = !log.canUndo
+  field('redo').disabled = !log.canRedo
+  el('title').textContent = (log.dirty ? '● ' : '') + board.title
+}
+function undo(direction: -1 | 1) {
+  if (!board || dragging()) return
+  if (router.active() || mechanics.active()) {
+    el('pointer').click()
+    return
+  }
+  const next = log.step(direction)
+  if (!next) return
+  const ids = [...selection].filter((id) => next.parts.some((p) => p.ref === id))
+  load(next, ref.value, net.value, true)
+  if (ids.length) {
+    select(ids, ref.value)
+    draw()
+  }
+  autosave()
+}
+el('undo').onclick = () => undo(-1)
+el('redo').onclick = () => undo(1)
+document.addEventListener('keydown', (e) => {
+  if (!(e.ctrlKey || e.metaKey) || !board || document.querySelector('dialog[open]')) return
+  if (e.code === 'KeyS') {
+    e.preventDefault()
+    el(e.shiftKey ? 'save-as' : 'save').click()
+    return
+  }
+  if ((e.target as Element)?.closest?.('input,textarea,[contenteditable]')) return
+  if (e.code === 'KeyZ' || e.code === 'KeyY') {
+    e.preventDefault()
+    undo(e.shiftKey || e.code === 'KeyY' ? 1 : -1)
+  }
+})
+async function showDrafts() {
+  const box = el('recovery') as HTMLDialogElement
+  const list = el('drafts')
+  try {
+    const rows = await drafts()
+    list.replaceChildren()
+    if (!rows.length) list.textContent = 'На этом устройстве пока нет черновиков.'
+    for (const row of rows) {
+      const line = document.createElement('div')
+      line.className = 'pair'
+      const open = document.createElement('button')
+      open.textContent = row.title + ' · ' + new Date(row.time).toLocaleString()
+      open.onclick = () => {
+        try {
+          if (!canReplace()) return
+          load(JSON.parse(row.text), '', '', false, false)
+          box.close()
+        } catch (e) {
+          el('draft-error').textContent = (e as Error).message
+        }
+      }
+      const del = document.createElement('button')
+      del.textContent = 'Удалить'
+      del.onclick = async () => {
+        if (!confirm('Удалить локальный черновик «' + row.title + '»?')) return
+        try {
+          await forget(row.id)
+          if (row.id === draftId) el('draft-state').textContent = ''
+          await showDrafts()
+        } catch {
+          el('draft-error').textContent = 'Не удалось удалить черновик'
+        }
+      }
+      line.append(open, del)
+      list.append(line)
+    }
+    if (!box.open) box.showModal()
+  } catch {
+    error(Error('Нет доступа к локальным черновикам'))
+  }
+}
+el('restore').onclick = showDrafts
+if (standalone) {
+  window.addEventListener('beforeunload', (event) => {
+    if (!dirty()) return
+    event.preventDefault()
+    event.returnValue = true
+  })
+  drafts().then(
+    (rows) => {
+      if (rows.length && !el('draft-state').textContent)
+        el('draft-state').textContent = 'Черновики · ' + rows.length
+    },
+    () => {
+      el('draft-state').textContent = 'Хранилище недоступно'
+    },
+  )
+  el('draft-state').onclick = showDrafts
+} else {
+  for (const id of ['restore', 'draft-state', 'offline']) el(id).hidden = true
+}
+el('offline').onclick = async () => {
+  try {
+    if (!navigator.serviceWorker) throw Error('Для офлайн-работы нужен localhost или HTTPS')
+    el('status').textContent = 'Сохранение редактора…'
+    const registration = await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
+    const pending = registration.installing
+    if (pending)
+      await new Promise<void>((resolve, reject) => {
+        pending.onstatechange = () => {
+          if (['installed', 'activated'].includes(pending.state)) resolve()
+          if (pending.state === 'redundant') reject(Error('Не удалось сохранить приложение'))
+        }
+      })
+    await navigator.serviceWorker.ready
+    el('status').textContent = registration.waiting
+      ? 'Обновление готово. Закройте вкладки редактора.'
+      : 'Офлайн-копия готова'
+  } catch (e) {
+    error(e)
+  }
+}
+
 function draw() {
+  if (log.record(board)) autosave()
+  historyUI()
   if (selected() && el('catalog').hasAttribute('open') && inspected !== selected()) inspect(selected())
   const scene = el('board'),
     active = Number(net.value)
@@ -642,8 +786,17 @@ el('add-port').onclick = () => {
 }
 el('cad').onclick = () => save(JSON.stringify(housingModel(board)), '.fshape')
 
-function load(data: unknown, focus = '', active = '') {
+function load(data: unknown, focus = '', active = '', editing = false, clean = true) {
   const next = checkBoard(data)
+  if (!editing) {
+    draftId = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-')
+    log.reset(next, clean)
+    if (!clean) {
+      board = next
+      autosave()
+    }
+    scene.removeAttribute('viewBox')
+  }
   board = next
   el('exchange-error').textContent = ''
   router.load()
@@ -659,7 +812,7 @@ function load(data: unknown, focus = '', active = '') {
   net.selectedIndex = 0
   if (board.parts.some((part) => part.ref === focus)) ref.value = focus
   select(ref.value ? [ref.value] : [])
-  if (!active && !focus) scene.removeAttribute('viewBox')
+
   if (board.nets[Number(active) - 1]) net.value = active
   document.querySelector('main')!.hidden = false
   fillGeometry()
@@ -696,8 +849,10 @@ for (const id of ['file', 'footprint'])
       if (file.size > 32 * 1024 * 1024) throw Error('Файл больше 32 МиБ')
       const target = board && selected()
       const text = await file.text()
-      if (id === 'file') load(JSON.parse(text))
-      else if (target === selected()) {
+      if (id === 'file') {
+        const data = checkBoard(JSON.parse(text))
+        if (canReplace()) load(data)
+      } else if (target === selected()) {
         editFootprint(target, (copy) => assign(copy, readPads(text)))
         inspected = undefined
         draw()
@@ -723,7 +878,7 @@ function save(text: string, extension: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 function readyForExchange() {
-  if (field('save').disabled || router.active())
+  if (field('save').disabled || router.active() || mechanics.active() || dragging())
     throw Error('Проверьте размеры и завершите прокладку дорожки')
 }
 el('to-kicad').onclick = () => {
@@ -757,12 +912,21 @@ field('from-kicad').onchange = async () => {
       ', дорожек ' +
       next.tracks.length +
       '. Схема и сети сохранятся. Графика и 3D-модели KiCad не переносятся.'
-    if (confirm(message)) load(next)
+    if (confirm(message)) update(next)
   } catch (e) {
     el('exchange-error').textContent = (e as Error).message
   }
 }
-el('save').onclick = () => save(JSON.stringify(checkBoard(board)), '.ppcb')
+el('save').onclick = () => {
+  try {
+    readyForExchange()
+    save(JSON.stringify(checkBoard(board)), '.ppcb')
+    log.markSaved()
+    historyUI()
+  } catch (e) {
+    error(e)
+  }
+}
 el('bom').onclick = () => save(bom(board), '.csv')
 function form(id: string, submit: () => void) {
   const dialog = el(id + '-dialog') as HTMLDialogElement
@@ -801,8 +965,9 @@ function projectDialog(mode: 'new' | 'settings' | 'save-as') {
     const width = field('project-width').valueAsNumber,
       height = field('project-height').valueAsNumber
     const thickness = field('project-thickness').valueAsNumber
-    if (fresh) load(blank(title, width, height, thickness))
-    else {
+    if (fresh) {
+      if (canReplace()) load(blank(title, width, height, thickness), '', '', false, false)
+    } else {
       const resize = thickness !== geometry(source).thickness
       const next = checkBoard({
         ...source,
@@ -931,7 +1096,7 @@ function netDialog(id: number) {
 }
 function update(next: Board, focus = ref.value, active = net.value) {
   if (router.active()) throw Error('Завершите прокладку или нажмите Esc')
-  load(next, focus, active)
+  load(next, focus, active, true)
 }
 function deleteParts(ids: Set<string>) {
   try {

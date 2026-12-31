@@ -11,7 +11,7 @@
 <details><summary>Файл</summary><div>
 <button data-action="new">Новая плата</button><button data-action="open">Открыть…</button>
 <button data-action="save">Сохранить · Ctrl+S</button><button id="save-as">Сохранить как…</button>
-<button id="settings">Параметры платы</button>
+<button id="restore">Локальные черновики</button><button id="offline">Подготовить офлайн</button><button id="settings">Параметры платы</button>
 <button data-action="cad">В САПР · .fshape</button><button data-action="bom">Спецификация CSV</button>
 </div></details>
 <details><summary>Вид</summary><div>
@@ -26,6 +26,8 @@
 <button id="cad" disabled>В САПР</button><button id="bom" disabled>CSV</button>
 <button id="save" disabled>Сохранить</button>
 </header>
+<dialog id="recovery"><h2>Локальные черновики</h2><p>Хранятся в этом браузере. Для переноса сохраните файл .ppcb.</p>
+<div id="drafts"></div><p id="draft-error" role="alert"></p><footer><button data-close>Закрыть</button></footer></dialog>
 <dialog id="keymap"><h2>Управление</h2>
 <p>Колесо изменяет масштаб под курсором. Для панорамы зажмите среднюю кнопку или пробел и левую кнопку. F показывает всю плату.</p>
 <p>Тяните за корпус или контакт. Рамка выбирает центры позиций. Shift или Ctrl меняет состав выделения. Alt временно отключает сетку. R поворачивает, Delete удаляет, Esc отменяет операцию.</p>
@@ -37,6 +39,8 @@
 <button data-action="delete-part">Удалить · Del</button>
 </div>
 <div id="routebar">
+<button id="undo" title="Отменить · Ctrl+Z" aria-label="Отменить" disabled>↶</button>
+<button id="redo" title="Повторить · Ctrl+Y" aria-label="Повторить" disabled>↷</button>
 <button id="fit" title="Показать всю плату (F)">⛶ Вписать</button>
 <button id="pointer" aria-pressed="true" title="Выделение и перенос">↖ Выбор</button>
 <button id="add-part">＋ Компонент</button>
@@ -126,7 +130,7 @@
 <table><thead><tr><th>Ножка</th><th>Имя</th><th>Площадка</th><th>Сеть</th></tr></thead><tbody></tbody></table></div>
 </aside>
 </main>
-<footer id="statusbar"><span id="tool">Выбор</span><span id="position">X — Y —</span><span id="pitch"></span><span id="zoom">100%</span><span id="status" role="status"></span></footer>
+<footer id="statusbar"><span id="tool">Выбор</span><span id="position">X — Y —</span><span id="pitch"></span><span id="zoom">100%</span><button id="draft-state"></button><span id="status" role="status"></span></footer>
 <dialog id="project-dialog">
 <form id="project-form">
 <h2 id="project-heading">Параметры платы</h2>
