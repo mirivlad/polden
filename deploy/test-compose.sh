@@ -6,7 +6,7 @@ export no_proxy=127.0.0.1,localhost
 project="polden-deploy-test-$$-$RANDOM"
 compose=(docker compose --env-file /dev/null -p "$project" -f compose.yaml)
 legacy=(docker compose --env-file /dev/null -p "$project" -f webcad/compose.yaml)
-unset POLDEN_WORKSPACE_ORIGINS POLDEN_IMAGE SIM_IMAGE POLDEN_PUBLIC_URL POLDEN_OWNER_ORIGIN PLATFORM_URL SIM_PUBLIC_URL CAD_PUBLIC_URL PCB_PUBLIC_URL
+unset POLDEN_DEVICE_ORIGINS POLDEN_WORKSPACE_ORIGINS POLDEN_IMAGE SIM_IMAGE POLDEN_PUBLIC_URL POLDEN_OWNER_ORIGIN PLATFORM_URL SIM_PUBLIC_URL CAD_PUBLIC_URL PCB_PUBLIC_URL
 "${compose[@]}" config --images | sort | grep -cEx 'ghcr\.io/mirivlad/polden(-sim)?:v[0-9]+\.[0-9]+\.[0-9]+' | grep -qx 2
 POLDEN_IMAGE=registry.example/cad:pin SIM_IMAGE=registry.example/sim:pin \
     "${compose[@]}" config --images | sort | diff - <(printf 'registry.example/cad:pin\nregistry.example/sim:pin\n')
