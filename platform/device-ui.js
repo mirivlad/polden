@@ -52,6 +52,7 @@ function button(label, action) {
 function show(next, changed, doc) {
   project = next
   dirty = changed
+  syncControls()
   const docs = documents(project)
   selected = doc ?? docs.keys().next().value
   const conflicts = [...docs.values()].filter((d) => d.tips.size > 1).length
@@ -166,10 +167,12 @@ function pickRevision(id) {
   )
 }
 el('add').onclick = () => pickRevision()
-const discard = () => !dirty || confirm('Закрыть проект без скачивания изменений?')
+const discard = () => !dirty || confirm('Закрыть проект без сохранения изменений?')
 el('new').onclick = () => {
   if (!discard()) return
   project = null
+  binding = null
+  syncControls()
   dirty = false
   el('project').hidden = el('save').hidden = el('merge').hidden = true
   el('create').hidden = false
@@ -185,7 +188,10 @@ el('create').onsubmit = (event) => {
 el('open').onclick = () =>
   choose('.polden', async ([input]) => {
     const next = await readDevice(input)
-    if (discard()) show(next, false)
+    if (discard()) {
+      binding = null
+      show(next, false)
+    }
   })
 el('merge').onclick = () =>
   choose('.polden', async ([input]) => {
@@ -208,3 +214,122 @@ addEventListener('beforeunload', (event) => {
     event.returnValue = true
   }
 })
+
+// Only a server read or a confirmed write establishes the base for the next save.
+// Selecting a project in the list never changes the open project's identity.
+const settings = document.querySelector('script[data-devices]')?.dataset
+let account, binding
+const list = el('devices')
+function syncControls() {
+  const locked = binding && settings.userId && settings.userId !== binding.owner
+  el('sync').hidden = !project || !!locked
+  el('server-merge').hidden = !project || ![...list.options].some((o) => o.value === project.id)
+  el('generation').textContent = binding ? 'Открытая версия №' + binding.generation : 'Локальная копия'
+  if (locked) {
+    el('project').hidden = el('save').hidden = el('merge').hidden = true
+    document.title = 'Полдень · Проект устройства'
+    status('Сеанс изменился. Для доступа к открытой копии войдите в прежнюю учётную запись.', true)
+  } else if (binding && el('project').hidden && account === binding.owner) {
+    el('project').hidden = el('save').hidden = el('merge').hidden = false
+    document.title = project.title + ' · Полдень'
+    status('Доступ к открытой копии восстановлен.')
+  }
+}
+function checkAccount(user) {
+  if (!user || account !== user) throw Error('Сеанс изменился. Проверьте учётную запись.')
+}
+async function request(user, path = '', body) {
+  checkAccount(user)
+  const headers = { 'X-Polden-Account': user }
+  if (body) headers['Content-Type'] = 'application/json'
+  const response = await fetch(settings.account + '/api/v1/workspace/devices' + path, {
+    credentials: 'include',
+    cache: 'no-store',
+    redirect: 'error',
+    headers,
+    method: body ? 'PUT' : 'GET',
+    body,
+    signal: AbortSignal.timeout(90000),
+  }).catch(() => {
+    throw Error('Сервер недоступен. Скачайте проект и повторите попытку позже.')
+  })
+  checkAccount(user)
+  if (response.status === 409) {
+    el('server-merge').hidden = false
+    throw Error('На сервере другая версия. Объедините копии, проверьте редакции и снова сохраните проект.')
+  }
+  if (!response.ok)
+    throw Error(
+      response.status === 413
+        ? 'Архив превышает лимит сервера.'
+        : 'Ошибка сервера ' + response.status + '. Проверьте доступ и сохраните локальную копию.',
+    )
+  return response
+}
+let refreshId = 0
+async function refresh() {
+  const serial = ++refreshId
+  const user = account
+  try {
+    const devices = await (await request(user)).json()
+    if (serial !== refreshId || user !== account) return
+    const previous = list.value
+    list.replaceChildren(...devices.map((d) => new Option(d.title + ' · №' + d.generation, d.id)))
+    if (devices.some((d) => d.id === previous)) list.value = previous
+    if (!devices.length) list.add(new Option('Пока нет проектов', ''))
+    el('server-open').disabled = !devices.length
+    syncControls()
+  } catch (e) {
+    if (serial === refreshId && user === account) status(e.message, true)
+  }
+}
+function sessionChanged() {
+  const id = settings.userId
+  account = id === 'guest' ? '' : id
+  el('storage').hidden = !account
+  list.replaceChildren()
+  el('server-open').disabled = true
+  syncControls()
+  if (account) refresh()
+}
+async function openServer(combine) {
+  const user = account
+  const id = combine ? project.id : list.value
+  const response = await request(user, '/' + id)
+  const generation = Number(response.headers.get('X-Polden-Generation'))
+  const copy = await readDevice(await response.blob())
+  checkAccount(user)
+  if (copy.id !== id || !Number.isSafeInteger(generation) || generation < 1)
+    throw Error('Некорректная версия проекта на сервере.')
+  if (!combine && !discard()) return
+  const next = combine ? merge(project, copy) : copy
+  binding = { owner: user, generation }
+  show(next, combine, combine ? selected : undefined)
+}
+el('refresh').onclick = refresh
+el('server-open').onclick = () => run(() => openServer(false))
+el('server-merge').onclick = () => run(() => openServer(true))
+el('server-save').onclick = () =>
+  run(async () => {
+    const user = account
+    if (binding) checkAccount(binding.owner)
+    const response = await request(
+      user,
+      '/' + project.id + '?base=' + (binding?.generation ?? 0),
+      JSON.stringify(project),
+    )
+    const saved = await response.json()
+    checkAccount(user)
+    if (saved.id !== project.id || !Number.isSafeInteger(saved.generation) || saved.generation < 1)
+      throw Error('Сервер не подтвердил версию проекта.')
+    binding = { owner: user, generation: saved.generation }
+    dirty = false
+    syncControls()
+    status('Проект сохранён на сервере. Версия №' + saved.generation + '.')
+    await refresh()
+    if (user === account) list.value = saved.id
+  })
+if (settings?.devices.split(' ').includes(location.origin)) {
+  addEventListener('polden-account', sessionChanged)
+  sessionChanged()
+}

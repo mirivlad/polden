@@ -27,7 +27,11 @@ if (window === parent && settings?.dataset.sites.split(' ').includes(location.or
   }
 
   let version = 0
-  function render(text, title) {
+  function render(text, title, id = '') {
+    if (settings.dataset.userId !== id) {
+      settings.dataset.userId = id
+      dispatchEvent(new Event('polden-account'))
+    }
     for (const a of links) {
       a.textContent = text
       a.title = title
@@ -49,8 +53,8 @@ if (window === parent && settings?.dataset.sites.split(' ').includes(location.or
       if (!response.ok) throw Error()
       const user = await response.json()
       if (current !== version) return
-      if (user) render(user.email, user.email + ' · Управление сеансом и выход')
-      else render('Войти', 'Войти в Полдень')
+      if (user) render(user.email, user.email + ' · Управление сеансом и выход', user.id)
+      else render('Войти', 'Войти в Полдень', 'guest')
     } catch {
       if (current === version) render('Локально', 'Не удалось проверить сеанс. Открыть страницу входа')
     }

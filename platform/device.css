@@ -29,3 +29,9 @@ article button { font-size:14px; margin:6px 6px 0 0 }
 .conflict { color:#984800; font-weight:600 }
 @media(max-width:680px) { .workspace { grid-template-columns:1fr } #save { margin:0 } }
 select { padding:8px; max-width:100%; font:inherit; border:1px solid #c2d1d9; border-radius:8px } .workspace { margin-top:16px }
+[hidden] { display:none !important }
+#storage { margin-top:16px; padding:14px; background:white; border:1px solid #d6e0e6; border-radius:12px }
+#storage label { min-width:0; flex:1 1 300px }
+#devices { flex:1 1 220px; min-width:0 }
+#sync { margin-top:10px }
+button:disabled { opacity:.6; cursor:default }

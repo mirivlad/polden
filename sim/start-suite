@@ -50,7 +50,12 @@ if [ -n "${ACCOUNT_URL:-}" ] && [ -n "${POLDEN_WORKSPACE_ORIGINS:-}" ]; then
         site=$(origin "$url")
         sites="$sites $site"
     done
-    sed -i "s|<!-- suite-session -->|<script type='module' src='/platform/account.js' data-account='$account' data-sites='$sites'></script>|" index.html pcb.html platform/index.html platform/device.html
+    devices=
+    for url in ${POLDEN_DEVICE_ORIGINS:-}; do
+        site=$(origin "$url")
+        devices="$devices $site"
+    done
+    sed -i "s|<!-- suite-session -->|<script type='module' src='/platform/account.js' data-account='$account' data-sites='$sites' data-devices='$devices'></script>|" index.html pcb.html platform/index.html platform/device.html
     connect="; connect-src 'self' $account"
 fi
 # Invalidate offline copies when public addresses change.

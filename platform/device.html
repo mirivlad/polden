@@ -19,6 +19,18 @@
         <button id="merge" hidden>Объединить копии…</button>
         <button id="save" class="primary" hidden>Скачать проект</button>
       </div>
+      <section id="storage" hidden aria-label="Личное хранилище">
+        <div class="row">
+          <label>Мои устройства<select id="devices"></select></label>
+          <button id="refresh">Обновить список</button>
+          <button id="server-open" disabled>Открыть с сервера</button>
+        </div>
+        <div class="row" id="sync" hidden>
+          <button class="primary" id="server-save">Сохранить на сервере</button>
+          <button id="server-merge" hidden>Объединить с серверной копией</button>
+          <small id="generation"></small>
+        </div>
+      </section>
       <input type="file" id="file" hidden>
       <p role="status" id="status">Работа с локальными файлами. Скачать проект можно со всей историей изменений.</p>
       <form id="create">

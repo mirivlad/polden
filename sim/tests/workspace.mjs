@@ -59,6 +59,94 @@ rmSync(dir, { recursive: true })
 server.listen(0, '127.0.0.1')
 await once(server, 'listening')
 const [home, cad, sim, pcb] = names.map((n) => 'https://' + n + ':' + server.address().port)
+async function checkDevices(context, type, errors) {
+  const title = 'Проверка ' + type.name()
+  async function tab() {
+    const page = await context.newPage()
+    page.on('pageerror', (e) => errors.push(e.message))
+    await page.goto(home + '/platform/device.html')
+    await page.locator('#storage').waitFor()
+    return page
+  }
+  async function choose(page, locator, files) {
+    await page.bringToFront()
+    const picker = page.waitForEvent('filechooser')
+    await locator.click()
+    await (await picker).setFiles(files)
+  }
+  const firmware = (n) => ({
+    name: 'test.bin',
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.from([0, n, 255]),
+  })
+  const save = async (page, n) => {
+    await page.click('#server-save')
+    await page
+      .locator('#status')
+      .filter({ hasText: 'Версия №' + n + '.' })
+      .waitFor()
+  }
+  const first = await tab()
+  await first.fill('#name', title)
+  await first.click('#create button')
+  await first.fill('#author', 'Ирина')
+  const original = readFileSync('sim/tests/v1/divider.psim')
+  await choose(first, first.locator('#add'), [
+    { name: 'divider.psim', mimeType: 'application/json', buffer: original },
+    firmware(1),
+  ])
+  await first.locator('#history h2').filter({ hasText: 'test.bin' }).waitFor()
+  await save(first, 1)
+  async function reopen() {
+    const page = await tab()
+    await page.locator('#devices option').filter({ hasText: title }).waitFor({ state: 'attached' })
+    await page.selectOption('#devices', {
+      label: await page.locator('#devices option').filter({ hasText: title }).innerText(),
+    })
+    await page.click('#server-open')
+    await page.locator('#documents button').filter({ hasText: 'test.bin' }).click()
+    return page
+  }
+  const other = await reopen()
+  await other.fill('#author', 'Борис')
+  for (const [page, value] of [
+    [first, 2],
+    [other, 3],
+  ]) {
+    await choose(page, page.getByText('Добавить редакцию…'), firmware(value))
+    await page.locator('#history section').nth(1).waitFor()
+    if (page === first) await save(first, 2)
+  }
+  await other.click('#server-save')
+  await other.locator('#status').filter({ hasText: 'другая версия' }).waitFor()
+  await other.click('#server-merge')
+  await other.getByText('Конфликт версий').waitFor()
+  other.on('dialog', (d) => d.accept())
+  await other.getByText('Выбрать основной').first().click()
+  await save(other, 3)
+  const fresh = await reopen()
+  await fresh.getByText('Восстановить').first().waitFor()
+  const download = fresh.waitForEvent('download')
+  await fresh.click('#save')
+  const data = JSON.parse(readFileSync(await (await download).path()))
+  assert.equal(data.title, title)
+  assert.deepEqual(Buffer.from(data.revisions[0].data, 'base64'), original)
+  const versions = data.revisions.slice(1)
+  assert.deepEqual(
+    versions.map((v) => v.author),
+    ['Ирина', 'Борис', 'Ирина', 'Борис'],
+  )
+  assert.deepEqual(
+    versions.map((v) => Buffer.from(v.data, 'base64')[1]),
+    [1, 3, 2, 2],
+  )
+  assert.deepEqual(new Set(versions.at(-1).parents), new Set(versions.slice(1, 3).map((v) => v.id)))
+  await first.close()
+  await other.close()
+  console.log(type.name(), 'parallel edits, merge, server reopen and offline copy')
+  return fresh
+}
+
 try {
   execFileSync(
     'docker',
@@ -83,6 +171,7 @@ try {
         PLATFORM_URL: home,
         SIM_PUBLIC_URL: sim,
         PCB_PUBLIC_URL: pcb,
+        POLDEN_DEVICE_ORIGINS: home,
         POLDEN_WORKSPACE_ORIGINS: [home, sim, pcb].join(' '),
       },
       stdio: 'inherit',
@@ -128,14 +217,18 @@ try {
       await guest.goto(home)
       await guest.locator('#suite-account').filter({ hasText: 'Войти' }).waitFor()
       await guest.close()
+      const fresh = await checkDevices(context, type, errors)
       const exit = await account(board)
       await exit.click('#logout')
       await exit.locator('form').waitFor()
       assert.equal((await context.request.get(cad + '/api/v1/folders')).status(), 401)
-      for (const page of [start, lab, board]) {
+      for (const page of [start, lab, board, fresh]) {
         await page.bringToFront()
         await page.locator('#suite-account').filter({ hasText: 'Войти' }).waitFor({ state: 'attached' })
       }
+      await fresh.locator('#storage').waitFor({ state: 'hidden' })
+      await fresh.locator('#project').waitFor({ state: 'hidden' })
+      assert.equal(await fresh.locator('#devices option').count(), 0)
       assert.deepEqual(errors, [])
       console.log(type.name(), 'HTTPS login, four origins, independent guest, logout and session revocation')
     } finally {

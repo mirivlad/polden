@@ -70,7 +70,7 @@ services:
       - polden-projects:/data
 
   polden-sim:
-    image: "${SIM_IMAGE:-ghcr.io/mirivlad/polden-sim:v1.33.0}"
+    image: "${SIM_IMAGE:-ghcr.io/mirivlad/polden-sim:v1.34.0}"
     restart: unless-stopped
     healthcheck:
       interval: 5s
@@ -79,6 +79,7 @@ services:
     environment:
       SIM_PUBLIC_URL: "${SIM_PUBLIC_URL:-http://localhost:${SIM_PORT:-18744}}"
       PCB_PUBLIC_URL: "${PCB_PUBLIC_URL:-}"
+      POLDEN_DEVICE_ORIGINS: "${POLDEN_DEVICE_ORIGINS:-}"
       ACCOUNT_URL: "${POLDEN_PUBLIC_URL:-}"
       POLDEN_WORKSPACE_ORIGINS: "${POLDEN_WORKSPACE_ORIGINS:-}"
       HOME_PUBLIC_URL: "${PLATFORM_URL:-}"
