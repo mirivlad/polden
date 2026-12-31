@@ -62,6 +62,7 @@ docker compose up -d --pull always --wait
 | `POLDEN_DATA_DIR` | Для серверного хранения укажите `/data`. В стандартном локальном режиме без настроек доступны файлы и черновики, серверная база выключена. |
 | `REGISTRATION_MODE`, `REGISTRATION_APPROVAL` | Режимы disabled, open, approval, closed и способ одобрения. |
 | `POLDEN_PUBLIC_URL` | Точный HTTPS-origin САПР для аккаунтов без пути и завершающего слеша. По умолчанию включает closed при заданном каталоге данных. |
+| `POLDEN_WORKSPACE_ORIGINS` | Необязательный список доверенных HTTPS-адресов через пробел для [чтения состояния сеанса](../cad/docs/POLDEN_ACCOUNTS.md#страница-входа-платформы). Без списка доступ закрыт. |
 | `POLDEN_OWNER_ORIGIN` | Точный локальный origin в режиме disabled. Несовместим с `POLDEN_PUBLIC_URL`. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Подтверждение регистрации и восстановление паролей. |
 | `POLDEN_IMAGE`, `SIM_IMAGE` | Явная замена образов для диагностики или локальных сборок. Уберите старые переопределения, включая `:latest`, чтобы следовать комплекту. |

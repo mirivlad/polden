@@ -388,6 +388,27 @@ try{
  await menu(first,"account-logout");await first.locator(".menubar #account-login").waitFor();
  await first.waitForFunction(()=>Number(document.body.dataset.volume)===0);
  assert.equal(await el(first,"project-name").inputValue(),"");
+ const session=await first.context().newPage();
+ await session.goto(origin+"/session.html");
+ await session.fill("#email","first@example.test");
+ await session.fill("#password",secret);
+ await session.click("form button");
+ await session.locator("#identity").filter({hasText:"first@example.test"}).waitFor();
+ await first.bringToFront();
+ await first.locator("#account-menu").waitFor();
+ await projects(first);
+ await el(first,"list").locator("option").filter({hasText:"Личная модель"}).waitFor({state:"attached"});
+ await el(first,"list").selectOption(id);
+ await el(first,"open-version").click();await el(first,"dialog").waitFor({state:"hidden"});
+ await volume(first,28800);
+ await session.bringToFront();
+ await session.click("#logout");
+ await first.bringToFront();
+ await first.locator(".menubar #account-login").waitFor();
+ await volume(first,0);
+ assert.equal((await first.context().request.get(origin+"/api/v1/folders")).status(),401);
+ await session.close();
+ console.log(`PASS ${engine} workspace sign-in and sign-out update an open CAD project`);
  await first.reload();await waitReady(first);await guest(first,true);
  await drafts(first);
  // Only the pre-login guest draft (11 mm) is available after signing out.

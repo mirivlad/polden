@@ -150,6 +150,30 @@ func (a *accountAPI) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+// Only this read-only endpoint can be shared with the other workspace origins.
+// The sign-in form, session cookie and all account mutations stay on the owner host.
+func (a *accountAPI) workspaceSession(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Vary", "Origin, Sec-Fetch-Site")
+	origin := r.Header.Get("Origin")
+	if r.Host != a.config.owner.Host || !a.config.workspace[origin] || r.Header.Get("Sec-Fetch-Site") != "same-site" {
+		replyError(w, http.StatusForbidden, "Use a configured workspace origin")
+		return
+	}
+	w.Header().Set("Access-Control-Allow-Origin", origin)
+	w.Header().Set("Access-Control-Allow-Credentials", "true")
+	user, err := a.current(r)
+	if errors.Is(err, sql.ErrNoRows) {
+		reply(w, http.StatusOK, nil)
+		return
+	}
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	reply(w, http.StatusOK, map[string]string{"id": user.ID, "email": user.Email})
+}
+
 func (a *accountAPI) status(w http.ResponseWriter, r *http.Request) {
 	value := struct {
 		Mode          string   `json:"mode"`

@@ -22,11 +22,12 @@ import (
 const defaultAssets = "/usr/share/polden"
 
 type config struct {
-	assets   string
-	listen   string
-	dataDir  string
-	owner    *url.URL
-	accounts accountConfig
+	assets    string
+	listen    string
+	dataDir   string
+	owner     *url.URL
+	accounts  accountConfig
+	workspace map[string]bool
 }
 
 func loopback(host string) bool {
@@ -58,6 +59,17 @@ func configFromEnv(getenv func(string) string) (config, error) {
 		}
 		if c.owner, err = publicOrigin(public); err != nil {
 			return c, err
+		}
+		c.workspace = make(map[string]bool)
+		for _, address := range strings.Fields(getenv("POLDEN_WORKSPACE_ORIGINS")) {
+			origin, err := publicOrigin(address)
+			if err != nil {
+				return c, errors.New("POLDEN_WORKSPACE_ORIGINS requires space-separated HTTPS origins")
+			}
+			if origin.Hostname() == c.owner.Hostname() && origin.Host != c.owner.Host {
+				return c, errors.New("use a separate hostname for each workspace tool")
+			}
+			c.workspace[origin.String()] = true
 		}
 		if c.listen == "" {
 			c.listen = "127.0.0.1:8080"
@@ -127,6 +139,9 @@ func handler(c config, s *store, assets fs.FS) http.Handler {
 		projects := projectAPI{store: s, ownerID: localProjectOwner}
 		if c.accounts.mode != "" {
 			auth := newAccountAPI(c, s)
+			if len(c.workspace) > 0 {
+				mux.HandleFunc("GET /api/v1/workspace/session", auth.workspaceSession)
+			}
 			mux.Handle("/api/v1/account/", auth.routes())
 			mux.Handle("/api/v1/public/", projects.publicRoutes(c, auth.projectScope))
 			mux.Handle("/api/v1/", projects.routes(c, auth.projectScope))
@@ -137,6 +152,10 @@ func handler(c config, s *store, assets fs.FS) http.Handler {
 	mux.HandleFunc("/api/", http.NotFound)
 	files := http.FileServerFS(assets)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/session.html" {
+			w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'")
+			w.Header().Set("Referrer-Policy", "no-referrer")
+		}
 		if r.URL.Path == "/index.html" {
 			// The service worker caches this URL as the offline navigation fallback.
 			r = r.Clone(r.Context())

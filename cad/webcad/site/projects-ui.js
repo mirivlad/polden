@@ -18,6 +18,8 @@ export function setupProjects({saveModel, openModel, clearAccountModel, modelNam
  const sharedFolder="shared";
  let projects=[],visibleFolders=[],busy=false;
  let accountsEnabled=false,accountState=null,ownerID="",users=[];
+ const sessions=typeof BroadcastChannel==="function"?new BroadcastChannel("polden-session"):null;
+ let sessionPending=false;
  const english=navigator.language.toLowerCase().startsWith("en");
  const tr=(ru,en)=>english?en:ru;
  if(english){
@@ -151,7 +153,10 @@ export function setupProjects({saveModel, openModel, clearAccountModel, modelNam
   busy=true;$("message").textContent="";render();
   try{await action();}
   catch(error){$("message").textContent=error.message||"Не удалось связаться с сервером.";}
-  finally{busy=false;render();}
+  finally{
+   busy=false;render();
+   if(sessionPending)void checkSession();
+  }
  }
  async function refreshVersions(){
   const project=currentProject();
@@ -273,6 +278,7 @@ export function setupProjects({saveModel, openModel, clearAccountModel, modelNam
      :accountState.admin_approval?tr("После одобрения администратором войдите.","You can sign in once an administrator approves the account."):tr("Теперь можно войти.","You can sign in now.");
    }else{
     enterEditor();
+    sessions?.postMessage("refresh");
     await accountChanged();
     await refreshAccount();
    }
@@ -301,6 +307,7 @@ export function setupProjects({saveModel, openModel, clearAccountModel, modelNam
  $("sign-out").onclick=()=>perform(signOut);
  async function signOut(){
   await postAccount("/logout");
+  sessions?.postMessage("refresh");
   accountState.user=null;clearProjects();
   await accountChanged(true);
   await clearAccountModel();
@@ -403,6 +410,28 @@ export function setupProjects({saveModel, openModel, clearAccountModel, modelNam
   return;
  }
  discoverProjects();
+ async function checkSession(){
+  if(!accountsEnabled)return;
+  if(busy){sessionPending=true;return;}
+  sessionPending=false;
+  const previous=accountState;
+  let state;
+  try{state=await query("/account/status",{signal:AbortSignal.timeout(2500)});}
+  catch{return;} // An offline tab must retain its local drafts.
+  if(busy){sessionPending=true;return;}
+  if(accountState!==previous||state.user?.id===previous?.user?.id)return;
+  await perform(async()=>{
+   clearProjects();
+   accountState=state;
+   ownerID=state.user?.id||"";
+   $("email").value=$("password").value="";
+   await accountChanged(!state.user);
+   if(previous?.user&&canOpen())await clearAccountModel();
+   if(state.user&&dialog.open)await refreshFolders();
+  });
+ }
+ if(sessions)sessions.onmessage=checkSession;
+ window.addEventListener("focus",checkSession);
  window.addEventListener("online",discoverProjects);
  window.addEventListener("polden-server-online",discoverProjects);
 }
