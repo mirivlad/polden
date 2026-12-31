@@ -6,7 +6,7 @@ export no_proxy=127.0.0.1,localhost
 project="polden-deploy-test-$$-$RANDOM"
 compose=(docker compose --env-file /dev/null -p "$project" -f compose.yaml)
 legacy=(docker compose --env-file /dev/null -p "$project" -f webcad/compose.yaml)
-unset POLDEN_IMAGE SIM_IMAGE POLDEN_PUBLIC_URL POLDEN_OWNER_ORIGIN PLATFORM_URL SIM_PUBLIC_URL CAD_PUBLIC_URL PCB_PUBLIC_URL
+unset POLDEN_WORKSPACE_ORIGINS POLDEN_IMAGE SIM_IMAGE POLDEN_PUBLIC_URL POLDEN_OWNER_ORIGIN PLATFORM_URL SIM_PUBLIC_URL CAD_PUBLIC_URL PCB_PUBLIC_URL
 "${compose[@]}" config --images | sort | grep -cEx 'ghcr\.io/mirivlad/polden(-sim)?:v[0-9]+\.[0-9]+\.[0-9]+' | grep -qx 2
 POLDEN_IMAGE=registry.example/cad:pin SIM_IMAGE=registry.example/sim:pin \
     "${compose[@]}" config --images | sort | diff - <(printf 'registry.example/cad:pin\nregistry.example/sim:pin\n')
@@ -112,4 +112,7 @@ curl -fsS "$SIM_URL/" | grep "$POLDEN_PUBLIC_URL" >/dev/null
 curl -fsS -o /dev/null "$api/account/login" \
     -H 'Host: cad.example.test' -H "Origin: $POLDEN_PUBLIC_URL" -H 'Content-Type: application/json' \
     --data '{"Email":"admin@example.test","Password":"administrator test password"}'
+if [[ "${PLATFORM_BROWSER:-}" == 1 ]]; then
+    node sim/tests/workspace.mjs "$project"
+fi
 echo "Проверены чистая установка, переход с САПР, проект, откат СИМ, восстановление и вход администратора."
