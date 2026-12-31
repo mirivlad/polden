@@ -1,3 +1,5 @@
+import { grid, fit, snap, typing, viewport } from './viewport'
+import type { Point } from './copper'
 import { blank, component, properties, removeParts, nextRef, network } from './project'
 import { deviceEditor, embedded } from '../shared/device-editor'
 import { exportBoard, readRouting } from './kicad'
@@ -150,23 +152,176 @@ el('place').onclick = () => {
   }
 }
 
+const selection = new Set<string>()
+const scene = document.querySelector<SVGSVGElement>('#board')!
+function select(ids: Iterable<string>, focus?: string) {
+  selection.clear()
+  for (const id of ids) selection.add(id)
+  ref.value = focus && selection.has(focus) ? focus : ([...selection][0] ?? '')
+}
+function toggle(ids: string[], extend: boolean) {
+  const next = extend ? new Set(selection) : new Set<string>()
+  for (const id of ids) {
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+  }
+  select(next, ids[0])
+}
+function targetOf(e: MouseEvent) {
+  const node = (e.target as Element).closest<SVGElement>('[data-pad],[data-ref]')
+  return node?.dataset.ref ?? node?.dataset.pad?.split('.')[0]
+}
+function rotate() {
+  if (router.active() || !selection.size) return
+  const parts = board.parts.filter((p) => selection.has(p.ref))
+  if (parts.some((p) => p.locked || !p.layout))
+    return error(Error('Снимите фиксацию и проверьте посадочные места'))
+  for (const item of parts) item.layout = item.layout!.map(({ pad, x, y }) => ({ pad, x: -y, y: x }))
+  draw()
+}
+function marquee(start: Point, extend: boolean) {
+  const rect = svg('rect', { fill: '#50dfdb', 'fill-opacity': 0.15, stroke: '#94fff9', 'stroke-width': 0.3 })
+  let ids: string[] = []
+  return {
+    move(p: Point) {
+      const x = Math.min(p.x, start.x),
+        y = Math.min(p.y, start.y)
+      const width = Math.abs(p.x - start.x),
+        height = Math.abs(p.y - start.y)
+      for (const [k, v] of Object.entries({ x, y, width, height })) rect.setAttribute(k, String(v))
+      ids = board.parts
+        .filter((part) => part.x >= x && part.x <= x + width && part.y >= y && part.y <= y + height)
+        .map((part) => part.ref)
+    },
+    end(commit: boolean) {
+      rect.remove()
+      if (commit || !extend) toggle(commit ? ids : [], extend)
+      draw()
+    },
+  }
+}
+const dragging = viewport((start, e) => {
+  if (router.active()) return
+  const target = e.target as Element
+  if (target.closest('[data-track]')) return
+  const id = targetOf(e),
+    extend = e.shiftKey || e.ctrlKey || e.metaKey
+  if (!id) return marquee(start, extend)
+  const pad = target.closest<SVGElement>('[data-pad]')?.dataset.pad
+  if (extend || !selection.has(id)) toggle([id], extend)
+  else ref.value = id
+  const part = board.parts.find((p) => p.ref === id)!
+  const pin = part.pins.find((p) => part.ref + '.' + (p.pad ?? p.role) === pad)
+  if (pin) net.value = String(pin.net)
+  draw()
+  if (!selection.has(id)) return
+  const group = board.parts.filter((p) => selection.has(p.ref))
+  if (group.some((p) => p.locked)) {
+    error(Error('Позиция зафиксирована'))
+    return
+  }
+  const nodes = Array.from(scene.querySelectorAll<SVGElement>('[data-ref],[data-pad]'))
+    .filter((node) => selection.has(node.dataset.ref ?? node.dataset.pad!.split('.')[0]))
+    .map((node) => ({ node, original: node.getAttribute('transform') }))
+  let dx = 0,
+    dy = 0
+  return {
+    move(p, ev) {
+      const at = snap({ x: part.x + p.x - start.x, y: part.y + p.y - start.y }, ev)
+      dx = at.x - part.x
+      dy = at.y - part.y
+      for (const { node, original } of nodes)
+        node.setAttribute('transform', 'translate(' + dx + ' ' + dy + ') ' + original)
+      field('x').value = String(at.x)
+      field('y').value = String(at.y)
+    },
+    end(commit) {
+      if (commit) {
+        try {
+          board = checkBoard({
+            ...board,
+            parts: board.parts.map((p) =>
+              selection.has(p.ref) ? { ...p, x: +(p.x + dx).toFixed(4), y: +(p.y + dy).toFixed(4) } : p,
+            ),
+          })
+        } catch (e) {
+          draw()
+          error(e)
+          return
+        }
+      }
+      draw()
+    },
+  }
+})
+const menu = el('context')
+scene.oncontextmenu = (e) => {
+  e.preventDefault()
+  const id = targetOf(e)
+  if (!id || router.active()) return
+  if (!selection.has(id)) select([id])
+  ref.value = id
+  draw()
+  menu.hidden = false
+  menu.style.left = Math.min(e.clientX, innerWidth - menu.offsetWidth - 5) + 'px'
+  menu.style.top = Math.min(e.clientY, innerHeight - menu.offsetHeight - 5) + 'px'
+}
+document.addEventListener('pointerdown', (e) => {
+  if (!menu.contains(e.target as Node)) menu.hidden = true
+  for (const d of document.querySelectorAll<HTMLDetailsElement>('nav details'))
+    if (!d.contains(e.target as Node)) d.open = false
+})
+document.addEventListener('click', (e) => {
+  const button = (e.target as Element).closest<HTMLElement>('[data-action]')
+  if (button) el(button.dataset.action!).click()
+  if ((e.target as Element).closest('button')) {
+    menu.hidden = true
+    for (const d of document.querySelectorAll<HTMLDetailsElement>('nav details')) d.open = false
+  }
+})
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') menu.hidden = true
+  if (typing(e) || dragging() || router.active() || !board) return
+  if (e.code === 'KeyR') rotate()
+  if (e.code === 'KeyF') fit()
+  if (e.key === 'Delete' && selection.size) deleteParts(selection)
+})
+el('keys').onclick = () => (el('keymap') as HTMLDialogElement).showModal()
+for (const side of ['left', 'right'])
+  el('toggle-' + side).onclick = () => document.body.classList.toggle('toggle-' + side)
+el('pointer').onclick = () => {
+  if (router.active()) el('cancel').click()
+}
+for (const id of ['step', 'snap', 'front', 'backside', 'airwires']) field(id).onchange = draw
+
 function draw() {
   if (selected() && el('catalog').hasAttribute('open') && inspected !== selected()) inspect(selected())
   const scene = el('board'),
     active = Number(net.value)
   scene.replaceChildren()
   svg('rect', { width: board.width, height: board.height, rx: 1, fill: '#165c4f' })
+  const pattern = svg('pattern', { id: 'lattice', patternUnits: 'userSpaceOnUse' })
+  svg('circle', { cx: 0, cy: 0, fill: '#c8f4e3', 'fill-opacity': 0.52 }, pattern)
+  pattern.style.overflow = 'visible'
+  svg('rect', { width: board.width, height: board.height, fill: 'url(#lattice)', 'pointer-events': 'none' })
   const points: { x: number; y: number; exit: number }[] = []
   const root = contactGroup(board),
     visited = new Set<string>()
   let contacts = 0
   const boxes: { x: number; y: number; dx: number; dy: number; ref: string }[] = []
   const warnings: string[] = []
-  const paths = svg('g', { 'pointer-events': 'none' })
+  const paths = svg('g', {
+    'pointer-events': 'none',
+    visibility: field('airwires').checked ? 'visible' : 'hidden',
+  })
   for (const part of board.parts) {
     const { x, y, pins, layout } = part
     const pads = new Map(layout?.map((p) => [p.pad, p]))
-    const group = svg('g', { 'data-ref': part.ref, transform: 'translate(' + x + ' ' + y + ')' })
+    const group = svg('g', {
+      'data-ref': part.ref,
+      'data-selected': String(selection.has(part.ref)),
+      transform: 'translate(' + x + ' ' + y + ')',
+    })
     const dx = layout ? Math.max(...layout.map((p) => Math.abs(p.x))) + 1.6 : 8
     const dy = layout ? Math.max(...layout.map((p) => Math.abs(p.y))) + 1.6 : 6
     for (const box of boxes)
@@ -187,8 +342,8 @@ function draw() {
         width: dx * 2,
         height: dy * 2,
         rx: 0.6,
-        fill: '#19443e',
-        stroke: part === selected() ? '#ffe285' : '#a3d8c6',
+        fill: selection.has(part.ref) ? '#13675e' : '#19443e',
+        stroke: selection.has(part.ref) ? '#ffe285' : '#a3d8c6',
         'stroke-width': 0.35,
         'stroke-dasharray': layout ? 'none' : '1 .6',
       },
@@ -205,11 +360,6 @@ function draw() {
       },
       group,
     ).textContent = part.ref
-    group.onclick = () => {
-      if (router.active()) return
-      ref.value = part.ref
-      draw()
-    }
     const half = Math.ceil(pins.length / 2)
     pins.forEach((pin, i) => {
       const pos = pads.get(pin.pad ?? '') ?? {
@@ -257,9 +407,7 @@ function draw() {
           else el('route-info').textContent = 'Выберите посадочное место для ' + part.ref
           return
         }
-        ref.value = part.ref
-        net.value = String(pin.net)
-        draw()
+        // In selection mode pointerdown owns both click and drag.
       }
     })
   }
@@ -322,7 +470,12 @@ function draw() {
   const top = Math.min(0, ...mechanical.connectors.map((c) => c.y - c.depth / 2))
   const right = Math.max(board.width, ...mechanical.connectors.map((c) => c.x + c.width / 2))
   const bottom = Math.max(board.height, ...mechanical.connectors.map((c) => c.y + c.depth / 2))
-  scene.setAttribute('viewBox', [left - 3, top - 3, right - left + 6, bottom - top + 6].join(' '))
+  grid([left - 5, top - 5, right - left + 10, bottom - top + 10])
+  el('part-count').textContent = String(board.parts.length)
+  el('focus').textContent =
+    selection.size > 1 ? 'Выбрано ' + selection.size + ' · ' + ref.value : ref.value || 'Нет выделения'
+  el('pointer').setAttribute('aria-pressed', String(!router.active()))
+  el('tool').textContent = router.active() ? 'Дорожка' : 'Выбор · ' + selection.size
   el('status').textContent =
     board.parts.length +
     ' поз. · ' +
@@ -336,6 +489,8 @@ function draw() {
     (board.nets[active - 1]?.external ? ' · Есть связь со стендом' : '')
   const item = selected()
   router.paint()
+  scene.classList.toggle('no-front', !field('front').checked)
+  scene.classList.toggle('no-back', !field('backside').checked)
   el('properties').hidden = !item
   field('new-net').disabled = field('edit-net').disabled = !board.nets.length
   field('replace-part').disabled = field('delete-part').disabled = !!item?.locked
@@ -473,7 +628,11 @@ function load(data: unknown, focus = '', active = '') {
       (n, i) => new Option(netName(board, i + 1) + (n.external ? ' · стенд' : ''), String(i + 1)),
     ),
   )
+  ref.selectedIndex = 0
+  net.selectedIndex = 0
   if (board.parts.some((part) => part.ref === focus)) ref.value = focus
+  select(ref.value ? [ref.value] : [])
+  if (!active && !focus) scene.removeAttribute('viewBox')
   if (board.nets[Number(active) - 1]) net.value = active
   document.querySelector('main')!.hidden = false
   fillGeometry()
@@ -494,12 +653,12 @@ field('locked').onchange = () => {
   else delete selected().locked
   draw()
 }
-el('turn').onclick = () => {
-  const item = selected()
-  item.layout = item.layout?.map(({ pad, x, y }) => ({ pad, x: -y, y: x }))
+el('turn').onclick = rotate
+ref.onchange = () => {
+  select([ref.value])
   draw()
 }
-ref.onchange = net.onchange = draw
+net.onchange = draw
 el('open').onclick = () => field('file').click()
 for (const id of ['file', 'footprint'])
   field(id).onchange = async () => {
@@ -762,12 +921,14 @@ el('save-as').onclick = () => projectDialog('save-as')
 el('add-part').onclick = () => partDialog('add')
 el('edit-part').onclick = () => partDialog('edit')
 el('replace-part').onclick = () => partDialog('replace')
-el('delete-part').onclick = () => deleteParts(new Set([ref.value]))
+el('delete-part').onclick = () => deleteParts(selection)
 el('new-net').onclick = () => netDialog(0)
 el('edit-net').onclick = () => netDialog(Number(net.value))
 
 if (embedded) {
   el('new').hidden = true
+  for (const node of document.querySelectorAll<HTMLElement>('[data-action=new],[data-action=open]'))
+    node.hidden = true
   el('open').hidden = true
   deviceEditor(
     async (bytes) => {

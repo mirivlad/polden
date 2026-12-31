@@ -1,3 +1,4 @@
+import { cursor, snap } from './viewport'
 import { checkBoard, netName, type Board, type Track, type Routed } from './board'
 import { routed, resolveTracks, terminal, inspectCopper, type Point } from './copper'
 const el = (id: string) => document.getElementById(id)!
@@ -10,10 +11,6 @@ const keys = ['diameter', 'drill', 'clearance'] as const
 const info = el('route-info')
 const help = info.textContent
 type End = Track['from']
-function cursor(event: MouseEvent) {
-  const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(scene.getScreenCTM()!.inverse())
-  return { x: Math.round(p.x * 4) / 4, y: Math.round(p.y * 4) / 4 }
-}
 
 export function routing(current: () => Board, replace: (board: Board) => void, redraw: () => void) {
   let active = false,
@@ -75,6 +72,7 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
       const shape = line(t.points, t.width + (selected ? 0.22 : 0), t.layer)
       shape.style.pointerEvents = active ? 'none' : 'stroke'
       shape.setAttribute('data-track', String(i))
+      shape.setAttribute('data-layer', t.layer)
       shape.style.cursor = 'pointer'
       if (selected) shape.setAttribute('stroke', '#fff5a2')
       shape.onclick = () => {
@@ -91,9 +89,7 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
     start = from ? pads.get(terminal(from)) : undefined
     if (active) {
       info.textContent = from
-        ? 'Начало ' +
-          terminal(from) +
-          ' · Щёлкните для изгиба или выберите вторую площадку. Шаг 0,25 мм. Esc — отмена.'
+        ? 'Начало ' + terminal(from) + ' · Щёлкните для изгиба или выберите вторую площадку. Esc — отмена.'
         : 'Выберите площадку первого вывода. Нужны проверенные посадочные места.'
       if (start) {
         ghost = line([start, ...bends], field('trace-width').valueAsNumber || 0.4, field('layer').value)
@@ -146,11 +142,11 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
     return true
   }
   scene.addEventListener('pointermove', (event) => {
-    if (start && ghost) ghost.setAttribute('d', path([start, ...bends, cursor(event)]))
+    if (start && ghost) ghost.setAttribute('d', path([start, ...bends, snap(cursor(event), event)]))
   })
   scene.addEventListener('click', (event) => {
     if (!active || !from) return
-    const p = cursor(event)
+    const p = snap(cursor(event), event)
     if (p.x < 0 || p.y < 0 || p.x > current().width || p.y > current().height || bends.length >= 128) return
     bends.push(p)
     redraw()

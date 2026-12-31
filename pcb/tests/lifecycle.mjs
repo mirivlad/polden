@@ -36,6 +36,7 @@ for (const type of [chromium, firefox]) {
     await page.click('#edit-part')
     await page.fill('#marking', 'Красный')
     await page.click('#part-apply')
+    await page.click('nav details:first-child summary')
     await page.click('#save-as')
     await page.fill('#project-name', 'Панель')
     const download = page.waitForEvent('download')
