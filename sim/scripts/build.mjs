@@ -1,6 +1,7 @@
+import { offline } from "../../shared/offline.mjs"
 import { execFileSync } from 'node:child_process'
 import { build } from 'esbuild'
-import { mkdirSync, statSync, readdirSync, cpSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdirSync, readdirSync, cpSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 const hash = (file) => JSON.stringify(createHash('sha256').update(readFileSync(file)).digest('hex'))
 rmSync('dist', { recursive: true, force: true })
@@ -147,16 +148,4 @@ cpSync('node_modules/avr8js/LICENSE', 'dist/AVR8JS-LICENSE.txt')
 writeFileSync('dist/model-v2.schema.json', JSON.stringify(blockSchema, null, 2))
 writeFileSync('dist/model-v1.schema.json', JSON.stringify(modelSchema, null, 2))
 cpSync('node_modules/zod/LICENSE', 'dist/ZOD-LICENSE.txt')
-const files = readdirSync('dist', { recursive: true })
-  .filter((file) => statSync('dist/' + file).isFile())
-  .sort()
-const version = JSON.parse(readFileSync('package.json')).version
-const worker = readFileSync('scripts/offline.js', 'utf8')
-const fingerprint = createHash('sha256')
-  .update(worker)
-  .update(files.map((f) => f + hash('dist/' + f)).join())
-  .digest('hex')
-writeFileSync(
-  'dist/sw.js',
-  `const CACHE="polden-sim-${version}-${fingerprint}", FILES=${JSON.stringify(files)};\n` + worker,
-)
+offline()

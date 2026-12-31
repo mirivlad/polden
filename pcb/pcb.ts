@@ -1,4 +1,4 @@
-import { deviceEditor, embedded } from '../sim/src/device-editor'
+import { deviceEditor, embedded } from '../shared/device-editor'
 import { exportBoard, readRouting } from './kicad'
 import { contactGroup } from './copper'
 import { routing } from './routing'

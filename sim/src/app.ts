@@ -1,4 +1,4 @@
-import { deviceEditor, embedded } from './device-editor'
+import { deviceEditor, embedded } from '../../shared/device-editor'
 import { transfer } from './pcb-transfer'
 import { namedTraces, netLayer } from './net-view'
 import { counterSource, synthesize } from './hdl'

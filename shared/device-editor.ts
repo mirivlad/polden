@@ -1,4 +1,3 @@
-// The workspace serves these two editors from its own offline bundle.
 export const embedded = parent !== window && location.hash === '#device'
 
 export function deviceEditor(load: (bytes?: Uint8Array) => Promise<void>, save: () => string) {
