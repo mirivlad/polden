@@ -107,3 +107,6 @@ dialog [role=alert]{color:#a03928}
 input[type=checkbox]{flex:none}
 label:has(input[type=file]){display:block}
 input[type=file]{display:block;width:100%;margin-top:5px}
+#board [data-anchor],#board [data-handle]{cursor:move}
+#board [data-handle=size],#board [data-handle=corner]{cursor:nwse-resize}
+#track-style{margin-bottom:5px}

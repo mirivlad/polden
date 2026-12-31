@@ -16,7 +16,7 @@ await build({
   splitting: true,
   outdir: 'dist',
 })
-const { boardSchema, mechanicalSchema, copperSchema } = await import('./dist/board.js')
-for (const [i, schema] of [boardSchema, mechanicalSchema, copperSchema].entries())
+const { boardSchema, mechanicalSchema, copperSchema, outlineSchema } = await import('./dist/board.js')
+for (const [i, schema] of [boardSchema, mechanicalSchema, copperSchema, outlineSchema].entries())
   writeFileSync('dist/board-v' + (i + 1) + '.schema.json', JSON.stringify(schema, null, 2))
 offline()

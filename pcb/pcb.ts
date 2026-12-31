@@ -1,3 +1,4 @@
+import { dimensions, geometryEditor } from './geometry-editor'
 import { grid, fit, snap, typing, viewport } from './viewport'
 import type { Point } from './copper'
 import { blank, component, properties, removeParts, nextRef, network } from './project'
@@ -26,8 +27,7 @@ function editFootprint(item: Item, change: (copy: Item) => void) {
   if (
     item.locked ||
     router.active() ||
-    (board.format === 'polden.pcb/3' &&
-      board.tracks.some((t) => t.from.ref === item.ref || t.to.ref === item.ref))
+    ('tracks' in board && board.tracks.some((t) => t.from.ref === item.ref || t.to.ref === item.ref))
   )
     throw Error(
       'Перед сменой посадочного места снимите фиксацию, завершите прокладку и удалите дорожки этой позиции',
@@ -200,10 +200,23 @@ function marquee(start: Point, extend: boolean) {
     },
   }
 }
+const mechanics = geometryEditor(
+  () => board,
+  (next) => {
+    board = next
+    fillGeometry()
+    field('cad').disabled = field('save').disabled = false
+    draw()
+  },
+  draw,
+  svg,
+)
 const dragging = viewport((start, e) => {
   if (router.active()) return
   const target = e.target as Element
-  if (target.closest('[data-track]')) return
+  const geometryDrag = mechanics.begin(start, e)
+  if (geometryDrag) return geometryDrag
+  if (target.closest('[data-track],[data-anchor]')) return router.drag(start, e)
   const id = targetOf(e),
     extend = e.shiftKey || e.ctrlKey || e.metaKey
   if (!id) return marquee(start, extend)
@@ -258,7 +271,7 @@ const menu = el('context')
 scene.oncontextmenu = (e) => {
   e.preventDefault()
   const id = targetOf(e)
-  if (!id || router.active()) return
+  if (!id || router.active() || mechanics.active()) return
   if (!selection.has(id)) select([id])
   ref.value = id
   draw()
@@ -281,7 +294,7 @@ document.addEventListener('click', (e) => {
 })
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') menu.hidden = true
-  if (typing(e) || dragging() || router.active() || !board) return
+  if (typing(e) || dragging() || mechanics.active() || router.active() || !board) return
   if (e.code === 'KeyR') rotate()
   if (e.code === 'KeyF') fit()
   if (e.key === 'Delete' && selection.size) deleteParts(selection)
@@ -289,7 +302,10 @@ document.addEventListener('keydown', (e) => {
 el('keys').onclick = () => (el('keymap') as HTMLDialogElement).showModal()
 for (const side of ['left', 'right'])
   el('toggle-' + side).onclick = () => document.body.classList.toggle('toggle-' + side)
+el('trace').addEventListener('click', () => mechanics.reset(), true)
 el('pointer').onclick = () => {
+  mechanics.reset()
+  draw()
   if (router.active()) el('cancel').click()
 }
 for (const id of ['step', 'snap', 'front', 'backside', 'airwires']) field(id).onchange = draw
@@ -299,11 +315,16 @@ function draw() {
   const scene = el('board'),
     active = Number(net.value)
   scene.replaceChildren()
-  svg('rect', { width: board.width, height: board.height, rx: 1, fill: '#165c4f' })
+  function surface(fill: string) {
+    if ('outline' in board)
+      return svg('polygon', { points: board.outline.map((p) => p.x + ',' + p.y).join(' '), fill })
+    return svg('rect', { width: board.width, height: board.height, fill })
+  }
+  surface('#165c4f')
   const pattern = svg('pattern', { id: 'lattice', patternUnits: 'userSpaceOnUse' })
   svg('circle', { cx: 0, cy: 0, fill: '#c8f4e3', 'fill-opacity': 0.52 }, pattern)
   pattern.style.overflow = 'visible'
-  svg('rect', { width: board.width, height: board.height, fill: 'url(#lattice)', 'pointer-events': 'none' })
+  surface('url(#lattice)').setAttribute('pointer-events', 'none')
   const points: { x: number; y: number; exit: number }[] = []
   const root = contactGroup(board),
     visited = new Set<string>()
@@ -375,7 +396,7 @@ function draw() {
         visited.add(key)
       }
       const contact = svg('g', { 'data-pad': part.ref + '.' + (pin.pad ?? pin.role) }, group)
-      const physical = board.format === 'polden.pcb/3' && layout ? board.rules : null
+      const physical = 'tracks' in board && layout ? board.rules : null
       const shape = physical
         ? svg('circle', { cx: pos.x, cy: pos.y, r: physical.diameter / 2 }, contact)
         : pin.number === 1
@@ -432,11 +453,13 @@ function draw() {
       paths,
     )
   }
-  if (router.active() || board.format === 'polden.pcb/3') paths.setAttribute('opacity', '0.27')
+  if (router.active() || 'tracks' in board) paths.setAttribute('opacity', '0.27')
   scene.append(paths)
   const mechanical = geometry(board)
-  for (const h of mechanical.holes) {
+  for (const [i, h] of mechanical.holes.entries()) {
     svg('circle', {
+      'data-handle': 'hole',
+      'data-index': i,
       cx: h.x,
       cy: h.y,
       r: h.diameter / 2,
@@ -445,10 +468,12 @@ function draw() {
       'stroke-width': 0.38,
     })
   }
-  for (const c of mechanical.connectors) {
+  for (const [i, c] of mechanical.connectors.entries()) {
     const left = c.x - c.width / 2,
       top = c.y - c.depth / 2
     svg('rect', {
+      'data-handle': 'port',
+      'data-index': i,
       x: left,
       y: top,
       width: c.width,
@@ -459,6 +484,7 @@ function draw() {
       'stroke-width': 0.35,
     })
     svg('text', {
+      'pointer-events': 'none',
       x: c.x,
       y: c.y + 0.75,
       'text-anchor': 'middle',
@@ -489,6 +515,7 @@ function draw() {
     (board.nets[active - 1]?.external ? ' · Есть связь со стендом' : '')
   const item = selected()
   router.paint()
+  if (!router.active()) mechanics.paint()
   scene.classList.toggle('no-front', !field('front').checked)
   scene.classList.toggle('no-back', !field('backside').checked)
   el('properties').hidden = !item
@@ -582,9 +609,8 @@ function applyGeometry() {
   try {
     board = checkBoard({
       ...board,
-      format: board.format === 'polden.pcb/3' ? board.format : 'polden.pcb/2',
-      width: field('width').valueAsNumber,
-      height: field('height').valueAsNumber,
+      format: 'tracks' in board ? board.format : 'polden.pcb/2',
+      ...dimensions(board, field('width').valueAsNumber, field('height').valueAsNumber),
       mechanics: {
         thickness: field('thickness').valueAsNumber,
         holes: rows('holes'),
@@ -621,6 +647,7 @@ function load(data: unknown, focus = '', active = '') {
   board = next
   el('exchange-error').textContent = ''
   router.load()
+  mechanics.reset()
   el('title').textContent = board.title
   ref.replaceChildren(...board.parts.map((c) => new Option(c.ref + ' · ' + c.marking, c.ref)))
   net.replaceChildren(
@@ -723,7 +750,7 @@ field('from-kicad').onchange = async () => {
       throw Error('Плата изменилась. Выберите файл заново.')
     readyForExchange()
     const next = readRouting(board, text)
-    if (next.format !== 'polden.pcb/3') throw Error('Нет данных о разводке')
+    if (!('tracks' in next)) throw Error('Нет данных о разводке')
     const message =
       'Заменить размещение и дорожки текущей платы? Получено позиций ' +
       next.parts.length +
@@ -780,8 +807,7 @@ function projectDialog(mode: 'new' | 'settings' | 'save-as') {
       const next = checkBoard({
         ...source,
         title,
-        width,
-        height,
+        ...dimensions(source, width, height),
         ...(resize
           ? {
               format: source.format === 'polden.pcb/1' ? 'polden.pcb/2' : source.format,

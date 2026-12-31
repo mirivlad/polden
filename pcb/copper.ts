@@ -8,7 +8,7 @@ type Terminal = Track['from']
 type Pad = Point & Terminal & { net: number }
 export const terminal = (end: Terminal) => end.ref + '.' + end.pad
 export function routed(board: Board): Routed {
-  if (board.format === 'polden.pcb/3') return board
+  if ('tracks' in board) return board
   return {
     ...board,
     format: 'polden.pcb/3',
@@ -54,9 +54,38 @@ function distance(p: Point, a: Point, b: Point) {
 function side(a: Point, b: Point, c: Point) {
   return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
 }
-function gap({ a, b }: Segment, { a: c, b: d }: Segment) {
+type Edge = { a: Point; b: Point }
+export function gap({ a, b }: Edge, { a: c, b: d }: Edge) {
   if (side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0) return 0
   return Math.min(distance(a, c, d), distance(b, c, d), distance(c, a, b), distance(d, a, b))
+}
+export function edges(points: Point[]) {
+  return points.map((a, i) => ({ a, b: points[(i + 1) % points.length] }))
+}
+
+export function inside(p: Point, points: Point[]) {
+  let yes = false
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i],
+      b = points[(i + 1) % points.length]
+    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) yes = !yes
+  }
+  return yes
+}
+export function checkOutline(points: Point[], width: number, height: number) {
+  const lines = edges(points)
+  for (const [i, e] of lines.entries()) {
+    const { a, b } = e
+    if (a.x < 0 || a.x > width || a.y < 0 || a.y > height) throw Error('Вершина вне габаритов платы')
+    if (
+      Math.hypot(a.x - b.x, a.y - b.y) < 0.01 ||
+      Math.abs(side(a, b, lines[(i + 1) % lines.length].b)) < 1e-8
+    )
+      throw Error('Проверьте длину и углы сторон')
+    for (let j = i + 2; j < lines.length; j++)
+      if (!(i === 0 && j === lines.length - 1) && gap(e, lines[j]) < 1e-6)
+        throw Error('Самопересечение контура')
+  }
 }
 export function contactGroup(board: Board) {
   const links = new Map<string, string>()
@@ -68,7 +97,7 @@ export function contactGroup(board: Board) {
     }
     return key
   }
-  if (board.format === 'polden.pcb/3')
+  if ('tracks' in board)
     for (const t of board.tracks) {
       const x = root(terminal(t.from)),
         y = root(terminal(t.to))
@@ -76,13 +105,17 @@ export function contactGroup(board: Board) {
     }
   return root
 }
-export function inspectCopper(board: Routed) {
+export function inspectCopper(board: Routed, mark?: (edge: Edge, radius: number) => void) {
   const { pads, tracks } = resolveTracks(board)
   const { diameter, clearance } = board.rules
   const errors = new Set<string>()
   const segments: Segment[] = []
   const root = contactGroup(board)
-  for (const p of board.parts) if (!p.layout) errors.add(p.ref + ' без посадочного места')
+  for (const p of board.parts)
+    if (!p.layout) {
+      errors.add(p.ref + ' без посадочного места')
+      mark?.({ a: p, b: p }, 3)
+    }
   for (const p of pads.values())
     segments.push({ a: p, b: p, name: terminal(p), radius: diameter / 2, net: p.net })
   board.mechanics.holes.forEach((h, i) =>
@@ -93,7 +126,10 @@ export function inspectCopper(board: Routed) {
     for (let i = 1; i < t.points.length; i++) {
       const a = t.points[i - 1],
         b = t.points[i]
-      if (Math.hypot(a.x - b.x, a.y - b.y) < 0.000001) errors.add(name + ' · нулевой сегмент')
+      if (Math.hypot(a.x - b.x, a.y - b.y) < 0.000001) {
+        errors.add(name + ' · нулевой сегмент')
+        mark?.({ a, b }, 1)
+      }
       segments.push({ a, b, name, net: t.net, layer: t.layer, radius: t.width / 2 })
     }
   })
@@ -106,12 +142,20 @@ export function inspectCopper(board: Routed) {
   const pending = Array.from(groups, ([net, g]) => ({ net, count: g.size - 1 })).filter((n) => n.count > 0)
   const left = (s: Segment) => Math.min(s.a.x, s.b.x) - s.radius
   segments.sort((a, b) => left(a) - left(b))
+  const contour = 'outline' in board ? edges(board.outline) : []
   let budget = 2000000
   for (let i = 0; i < segments.length; i++) {
     const s = segments[i]
-    for (const p of [s.a, s.b])
-      if (!s.hole && Math.min(p.x, p.y, board.width - p.x, board.height - p.y) < s.radius + clearance - 1e-8)
-        errors.add(s.name + ' · край платы')
+    const margin = s.radius + clearance - 1e-8
+    if (
+      !s.hole &&
+      ('outline' in board
+        ? !inside(s.a, board.outline) || contour.some((e) => gap(s, e) < margin)
+        : [s.a, s.b].some((p) => Math.min(p.x, p.y, board.width - p.x, board.height - p.y) < margin))
+    ) {
+      errors.add(s.name + ' · край платы')
+      mark?.(s, s.radius)
+    }
     const right = Math.max(s.a.x, s.b.x) + s.radius + clearance
     for (let j = i + 1; j < segments.length && left(segments[j]) < right; j++) {
       if (--budget < 0 || errors.size >= 100)
@@ -120,10 +164,13 @@ export function inspectCopper(board: Routed) {
       if ((s.layer && t.layer && s.layer !== t.layer) || (s.net === t.net && (s.layer || t.layer || s.hole)))
         continue
       const free = gap(s, t) - s.radius - t.radius
-      if (free < clearance - 1e-8)
+      if (free < clearance - 1e-8) {
+        mark?.(s, s.radius)
+        mark?.(t, t.radius)
         errors.add(
           s.name + ' ↔ ' + t.name + ' · ' + (free <= 0 ? 'пересечение' : 'зазор ' + free.toFixed(3) + ' мм'),
         )
+      }
     }
   }
   return { errors: [...errors], pending }

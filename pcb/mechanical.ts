@@ -21,30 +21,49 @@ export function housingModel(data: Board) {
   ) {
     const sketch = 'F' + (features.length + 1),
       id = 'F' + (features.length + 2)
-    const points: Record<string, number[]> = {
-      p1: [x, y],
-      p2: [x + width, y],
-      p3: [x + width, y + depth],
-      p4: [x, y + depth],
-    }
+    const vertices =
+      base && 'outline' in board
+        ? board.outline.map((p) => [p.x, board.height - p.y])
+        : [
+            [x, y],
+            [x + width, y],
+            [x + width, y + depth],
+            [x, y + depth],
+          ]
+    const n = vertices.length
+    const points: Record<string, number[]> = {}
     const entities: Record<string, object> = {}
-    for (let i = 0; i < 4; i++)
-      entities['l' + (5 + i)] = {
+    let area = 0,
+      mx = 0,
+      my = 0
+    // First moments of a simple polygon. Normalise winding before subtracting holes.
+    for (let i = 0; i < n; i++) {
+      const a = vertices[i],
+        b = vertices[(i + 1) % n]
+      points['p' + (1 + i)] = a
+      entities['l' + (n + 1 + i)] = {
         type: 'line',
         p1: 'p' + (1 + i),
-        p2: 'p' + (1 + ((i + 1) % 4)),
+        p2: 'p' + (1 + ((i + 1) % n)),
         construction: false,
       }
-    let area = width * depth,
-      mx = (x + width / 2) * area,
-      my = (y + depth / 2) * area
+      const cross = a[0] * b[1] - b[0] * a[1]
+      area += cross / 2
+      mx += ((a[0] + b[0]) * cross) / 6
+      my += ((a[1] + b[1]) * cross) / 6
+    }
+    if (area < 0) {
+      area = -area
+      mx = -mx
+      my = -my
+    }
     if (base)
       holes.forEach((h, i) => {
-        const key = 'p' + (9 + i * 2),
+        const key = 'p' + (2 * n + 1 + i * 2),
           r = h.diameter / 2,
           disk = Math.PI * r * r
         points[key] = [h.x, board.height - h.y]
-        entities['c' + (10 + i * 2)] = { type: 'circle', c: key, r, construction: false }
+        entities['c' + (2 * n + 2 + i * 2)] = { type: 'circle', c: key, r, construction: false }
         area -= disk
         mx -= disk * h.x
         my -= disk * (board.height - h.y)
@@ -58,7 +77,7 @@ export function housingModel(data: Board) {
     })
     hidden_features.push(sketch)
     const count = base ? holes.length : 0
-    const region = { sketch, c: [mx / area, my / area, 0], area, loops: 1 + count, edges: 4 + count }
+    const region = { sketch, c: [mx / area, my / area, 0], area, loops: 1 + count, edges: n + count }
     features.push({
       id,
       type: 'extrude',

@@ -90,7 +90,7 @@ export function component(
 }
 
 function renameEnds(board: Board, from: string, to: string) {
-  if (board.format !== 'polden.pcb/3') return
+  if (!('tracks' in board)) return
   for (const t of board.tracks) for (const end of [t.from, t.to]) if (end.ref === from) end.ref = to
 }
 
@@ -110,8 +110,7 @@ export function removeParts(board: Board, ids: Set<string>) {
   if (next.parts.some((p) => ids.has(p.ref) && p.locked))
     throw Error('В выделении есть фиксированные позиции')
   next.parts = next.parts.filter((p) => !ids.has(p.ref))
-  if (next.format === 'polden.pcb/3')
-    next.tracks = next.tracks.filter((t) => !ids.has(t.from.ref) && !ids.has(t.to.ref))
+  if ('tracks' in next) next.tracks = next.tracks.filter((t) => !ids.has(t.from.ref) && !ids.has(t.to.ref))
   compact(next)
   return checkBoard(next)
 }
