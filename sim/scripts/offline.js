@@ -18,7 +18,7 @@ self.addEventListener('activate', (event) =>
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url)
   if (event.request.method !== 'GET' || url.origin !== location.origin) return
-  const name = url.pathname === '/' ? 'index.html' : url.pathname.slice(1)
+  const name = url.pathname.endsWith('/') ? url.pathname.slice(1) + 'index.html' : url.pathname.slice(1)
   if (FILES.includes(name))
     event.respondWith(caches.open(CACHE).then(async (cache) => (await cache.match(name)) || Response.error()))
 })

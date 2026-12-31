@@ -8,6 +8,8 @@ services:
       - "${POLDEN_BIND:-127.0.0.1}:${POLDEN_PORT:-8086}:8080"
     environment:
       SIM_PUBLIC_URL: "${SIM_PUBLIC_URL:-http://localhost:${SIM_PORT:-18744}}"
+      HOME_PUBLIC_URL: "${PLATFORM_URL:-}"
+      CAD_PUBLIC_URL: "${CAD_PUBLIC_URL:-${POLDEN_PUBLIC_URL:-${POLDEN_OWNER_ORIGIN:-${PLATFORM_URL:-http://127.0.0.1:${POLDEN_PORT:-8086}}}}}"
       POLDEN_ASSETS_DIR: /tmp/site
       REGISTRATION_MODE: "${REGISTRATION_MODE:-}"
       REGISTRATION_APPROVAL: "${REGISTRATION_APPROVAL:-}"
@@ -48,9 +50,16 @@ services:
             /^  <\/button>/r /tmp/launcher.html
           }' index.html
         fi
-        sed -i 's|<header class="menubar">|&<a id="platform-home" href="/" target="_blank" rel="noopener noreferrer" style="color:inherit">← Полдень</a>|' index.html
+        home="$${HOME_PUBLIC_URL%/}"
+        case "$$home" in *[!a-zA-Z0-9.:/-]*) exit 1;; esac
+        if [ -z "$$home" ] || [ "$$home" = "$${CAD_PUBLIC_URL%/}" ] || [ "$$home" = "$${SIM_PUBLIC_URL%/}" ]; then
+          home="$${SIM_PUBLIC_URL%/}/platform/"
+        else
+          echo "$$home" | grep -Eq '^https?://[a-zA-Z0-9.-]+(:[0-9]+)?$$'
+        fi
+        sed -i "s|<header class=\"menubar\">|&<a id='platform-home' href='$$home' target='_blank' rel='noopener noreferrer' style='color:inherit'>← Полдень</a>|" index.html
         sed -i "/^const VERSION=/s/;.*/ + '-platform-$$(cksum < index.html | cut -d' ' -f1)';/" sw.js
-        grep -q 'id="platform-home"' index.html
+        grep -q 'id=.platform-home' index.html
         grep -q 'id="launch-sim"' index.html
         cd /
         exec polden "$$@"
@@ -59,18 +68,23 @@ services:
       - polden-projects:/data
 
   polden-sim:
-    image: "${SIM_IMAGE:-ghcr.io/mirivlad/polden-sim:v1.30.0}"
+    image: "${SIM_IMAGE:-ghcr.io/mirivlad/polden-sim:v1.31.0}"
     restart: unless-stopped
     healthcheck:
       interval: 5s
     ports:
       - "${SIM_BIND:-127.0.0.1}:${SIM_PORT:-18744}:8080"
     environment:
+      SIM_PUBLIC_URL: "${SIM_PUBLIC_URL:-http://localhost:${SIM_PORT:-18744}}"
+      PCB_PUBLIC_URL: "${PCB_PUBLIC_URL:-}"
+      HOME_PUBLIC_URL: "${PLATFORM_URL:-}"
+      CAD_PUBLIC_URL: "${CAD_PUBLIC_URL:-${POLDEN_PUBLIC_URL:-${POLDEN_OWNER_ORIGIN:-${PLATFORM_URL:-http://127.0.0.1:${POLDEN_PORT:-8086}}}}}"
       PLATFORM_URL: "${PLATFORM_URL:-${POLDEN_PUBLIC_URL:-${POLDEN_OWNER_ORIGIN:-http://127.0.0.1:${POLDEN_PORT:-8086}}}}"
     entrypoint:
       - /bin/sh
       - -ec
       - |
+        if [ -x /opt/polden/start-suite ]; then exec /opt/polden/start-suite; fi
         case "$$PLATFORM_URL" in *[!a-zA-Z0-9.:/-]*) exit 1;; esac
         echo "$$PLATFORM_URL" | grep -Eq '^https?://[a-zA-Z0-9.-]+(:[0-9]+)?/?$$'
         mkdir -p /tmp/site

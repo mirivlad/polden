@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { build } from 'esbuild'
 import { mkdirSync, statSync, readdirSync, cpSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { createHash } from 'node:crypto'
@@ -5,6 +6,7 @@ const hash = (file) => JSON.stringify(createHash('sha256').update(readFileSync(f
 rmSync('dist', { recursive: true, force: true })
 cpSync('public', 'dist', { recursive: true })
 cpSync('../pcb/public', 'dist', { recursive: true })
+execFileSync(process.execPath, ['../platform/build.mjs', 'dist/platform'])
 cpSync('.engine', 'dist', { recursive: true })
 const define = {
   ENGINE: hash('.engine/ngspice.wasm'),

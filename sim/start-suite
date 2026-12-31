@@ -1,0 +1,51 @@
+#!/bin/sh
+# Root Compose only. Standalone images keep the unmodified static site.
+set -eu
+origin() {
+    case "$1" in *[!a-zA-Z0-9.:/-]*) exit 1;; esac
+    echo "$1" | grep -Eq '^https?://[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*(:[0-9]{1,5})?/?$' || exit 1
+    printf '%s' "${1%/}" | tr A-Z a-z
+}
+host() {
+    name=${1#*://}
+    echo "${name%%:*}"
+}
+sim=$(origin "$SIM_PUBLIC_URL")
+cad=$(origin "$CAD_PUBLIC_URL")
+home=$sim/platform/
+pcb=$sim/pcb.html
+mkdir -p /tmp/site
+cp -R /srv/sim/. /tmp/site/
+cd /tmp/site
+echo 'map $host $entry { default /index.html;' > /tmp/hosts
+if [ -n "$HOME_PUBLIC_URL" ]; then
+    portal=$(origin "$HOME_PUBLIC_URL")
+    # PLATFORM_URL used to point to CAD.
+    if [ "$portal" != "$cad" ] && [ "$portal" != "$sim" ]; then
+        [ "$(host "$portal")" != "$(host "$sim")" ] || exit 1
+        home=$portal
+        printf '    "%s" /platform/index.html;\n' "$(host "$home")" >> /tmp/hosts
+    fi
+fi
+if [ -n "$PCB_PUBLIC_URL" ]; then
+    pcb=$(origin "$PCB_PUBLIC_URL")
+    for other in "$sim" "$home" "$cad"; do
+        [ "$(host "$pcb")" != "$(host "$other")" ] || exit 1
+    done
+    printf '    "%s" /pcb.html;\n' "$(host "$pcb")" >> /tmp/hosts
+fi
+echo '}' >> /tmp/hosts
+
+sed -i "s|id=\"launch-sim\" href=\"/\"|id=\"launch-sim\" href=\"$sim\"|
+        s|id=\"launch-pcb\" href=\"/pcb.html\"|id=\"launch-pcb\" href=\"$pcb\"|
+        s|id=\"launch-cad\" hidden|id=\"launch-cad\" href=\"$cad\"|" platform/index.html
+sed -i "s|<!-- suite-navigation -->|<a id='platform-home' target='_blank' rel='noopener noreferrer' style='color:inherit' href='$home' data-sim='$sim' data-cad='$cad' data-pcb='$pcb'>← Полдень</a>|" index.html pcb.html
+for file in index.html pcb.html; do grep -q 'id=.platform-home' "$file"; done
+# Invalidate offline copies when public addresses change.
+key=$(cat index.html pcb.html platform/index.html | cksum | cut -d' ' -f1)
+sed -i "s/polden-sim-\([0-9]\)/polden-sim-$key-\1/" sw.js
+sed "s|root /srv/sim;|root /tmp/site;|
+     s|# suite-hosts|include /tmp/hosts;|
+     s|# suite-index|location = / { rewrite ^ \$entry last; }|
+     s|base-uri 'none'|base-uri 'none'; frame-src 'self' ${pcb%/pcb.html}; frame-ancestors 'self' $sim|" /etc/nginx/nginx.conf > /tmp/nginx.conf
+exec nginx -c /tmp/nginx.conf -g 'daemon off;'

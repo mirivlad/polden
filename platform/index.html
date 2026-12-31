@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Полдень · Инженерная мастерская</title>
+  <link rel="stylesheet" href="/platform/home.css">
+</head>
+<body>
+  <header>
+    <svg viewBox="0 0 42 42" width="42" aria-hidden="true">
+      <rect width="42" height="42" rx="11" fill="#153953"/>
+      <path d="M7 25h28m-24 5h20" stroke="#75ddd1" stroke-width="2.5"/>
+      <path d="M11 21a10 10 0 0 1 20 0" fill="#ffc161"/>
+    </svg>
+    Полдень
+  </header>
+  <main>
+    <h1>Инженерная мастерская</h1>
+    <nav aria-label="Инструменты">
+      <a id="launch-sim" href="/" target="_blank" rel="noopener noreferrer">
+        <svg viewBox="0 0 280 150" aria-hidden="true">
+          <path d="M38 52h26l5-12 10 24 10-24 10 24 6-12h34v42m0 8v14h-101v-21m0-16v-27M28 79h20m-16 16h12m94-43h29"/>
+          <path d="M125 94h28m-28 8h28"/>
+          <circle cx="139" cy="52" r="3" fill="currentColor"/>
+          <rect x="167" y="24" width="87" height="59" rx="5"/>
+          <path class="signal" d="M176 59h12l6-21 12 33 12-27 6 15h21"/>
+        </svg>
+        <h2>СИМ</h2>
+        <p>Соберите схему, загрузите прошивку и проверьте сигналы.</p>
+        <small>.psim</small>
+      </a>
+      <a id="launch-pcb" href="/pcb.html" target="_blank" rel="noopener noreferrer">
+        <svg viewBox="0 0 280 150" aria-hidden="true">
+          <rect x="47" y="18" width="186" height="114" rx="8"/>
+          <circle cx="61" cy="32" r="4"/><circle cx="219" cy="118" r="4"/>
+          <path class="signal" d="M75 100h20l17-17h11M75 84h17l13-13h18M75 68h14l9-9h25m34 0h19l16-16h15m-50 28h20l8-8h22m-50 20h50"/>
+          <path d="M123 49h34v44h-34zM137 49q3 10 6 0"/>
+          <g stroke-width="7">
+            <path d="M73 68h2m-2 16h2m-2 16h2m130-57h2m-2 20h2m-2 20h2"/>
+          </g>
+        </svg>
+        <h2>ПП</h2>
+        <p>Разместите детали, проложите дорожки и проверьте зазоры.</p>
+        <small>.ppcb</small>
+      </a>
+      <a id="launch-cad" hidden target="_blank" rel="noopener noreferrer">
+        <svg viewBox="0 0 280 150" aria-hidden="true">
+          <path fill="#fff" d="m52 71 71-45 105 35v25l-71 46L52 96z"/>
+          <path d="m52 71 105 36 71-46m-71 46v25M71 69l54-34 84 28-53 34zM82 73l43-27 73 24m-73-35v11"/>
+          <path class="signal" d="m70 85 17 6v8l-17-6zM98 95l6 2m9 3 6 2m9 3 6 2"/>
+          <path d="M49 59 123 12m-76 41v13m76-60v13" stroke-dasharray="3 4"/>
+        </svg>
+        <h2>САПР</h2>
+        <p>Спроектируйте корпус, проверьте размеры и оформите чертёж.</p>
+        <small>.fshape</small>
+      </a>
+    </nav>
+    <aside><strong>Как передать схему на плату</strong>
+      <p>В СИМ выберите «Файл → В Полдень-ПП». На плату попадут детали устройства и электрические сети. Приборы стенда останутся в схеме.</p>
+    </aside>
+  </main>
+</body>
+</html>

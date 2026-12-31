@@ -1,12 +1,12 @@
 # Установка и обновление
 
-Корневой [compose.yaml](compose.yaml) разворачивает стартовую страницу, САПР и СИМ из двух версионных образов Linux amd64. В каталоге с этим файлом выполните
+Корневой [compose.yaml](compose.yaml) разворачивает главную страницу, САПР, СИМ и ПП из двух версионных образов Linux amd64. В каталоге с этим файлом выполните
 
 ```sh
 docker compose up -d --wait
 ```
 
-Откройте <http://127.0.0.1:8086/>. По умолчанию СИМ открывается на <http://localhost:18744/>. Имена хостов должны различаться. Для внешнего прокси задайте `PLATFORM_URL` и `SIM_PUBLIC_URL`. При использовании аккаунтов первый адрес берётся из `POLDEN_PUBLIC_URL`.
+Откройте <http://localhost:18744/platform/>. САПР доступна на <http://127.0.0.1:8086/>, СИМ на <http://localhost:18744/>, ПП на <http://localhost:18744/pcb.html>. Для отдельных сайтов задайте [адреса и маршруты прокси](deploy/README.md#внешний-nginx) без правки Compose.
 
 После публикации первого комплекта используйте в Arcane Git Sync репозиторий `https://github.com/mirivlad/polden.git`, ветку `platform-stable`, путь `compose.yaml` и политику Always. Для обновления выберите Sync Now. Git-тег `latest` указывает на тот же проверенный комплект. При переходе со старой САПР сохраните имя Compose-проекта, настройки и том `<project>_polden-projects`. Уберите явную фиксацию старого образа, чтобы получать обновления обоих приложений.
 
@@ -19,7 +19,7 @@ docker compose up -d --wait
 docker run --rm -p 127.0.0.1:8086:8080 ghcr.io/mirivlad/polden:v0.8.2
 
 # Только СИМ
-docker run --rm -p 127.0.0.1:18744:8080 ghcr.io/mirivlad/polden-sim:v1.30.0
+docker run --rm -p 127.0.0.1:18744:8080 ghcr.io/mirivlad/polden-sim:v1.31.0
 ```
 
 Прежний путь `webcad/compose.yaml` для САПР сохранён. Для СИМ используйте `sim/compose.yaml` из опубликованного тега `sim-vX.Y.Z`.
@@ -34,7 +34,7 @@ docker run --rm -p 127.0.0.1:18744:8080 ghcr.io/mirivlad/polden-sim:v1.30.0
 
 ## Installation
 
-Run `docker compose up -d --wait` in the repository root for both tools on Linux amd64. Open <http://127.0.0.1:8086/>. After the first platform publication, track the `platform-stable` branch in Arcane Git Sync or `refs/tags/latest` in Portainer. Use the root `compose.yaml`. Keep your project name, site origins, environment and CAD volume. Run `git pull --ff-only && docker compose up -d --pull always --wait` on that branch to update. [Deployment guide](deploy/README.md).
+Run `docker compose up -d --wait` in the repository root for the platform on Linux amd64. Open <http://localhost:18744/platform/>. After the first platform publication, track the `platform-stable` branch in Arcane Git Sync or `refs/tags/latest` in Portainer. Use the root `compose.yaml`. Keep your project name, site origins, environment and CAD volume. Run `git pull --ff-only && docker compose up -d --pull always --wait` on that branch to update. [Deployment guide](deploy/README.md).
 
 Download `polden-linux-amd64.tar.gz` and `SHA256SUMS` from the [release](https://github.com/mirivlad/polden/releases/tag/v0.8.2) to install from a file. Then run:
 

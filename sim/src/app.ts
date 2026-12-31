@@ -1961,8 +1961,42 @@ el('pcb-transfer').onclick = () => {
     if (!data.parts.length) throw Error('Нет позиций устройства для передачи на плату')
     const dialog = el('pcb') as HTMLDialogElement
     const frame = dialog.querySelector('iframe')!
-    frame.onload = () => frame.contentWindow?.postMessage(data, location.origin)
-    frame.src = 'pcb.html'
+    const suite = document.getElementById('platform-home')?.dataset
+    const local = new URL('pcb.html', location.href)
+    let target = suite?.pcb && suite.sim && new URL(suite.sim).origin === location.origin && navigator.onLine
+      ? new URL(suite.pcb)
+      : local
+    let fallback: number | undefined
+    let files: MessagePort | undefined
+    const stop = () => {
+      clearTimeout(fallback)
+      window.removeEventListener('message', ready)
+    }
+    function ready(e: MessageEvent) {
+      if (e.source !== frame.contentWindow || e.origin !== target.origin || e.data !== 'polden.pcb.ready') return
+      stop()
+      const channel = new MessageChannel()
+      files = channel.port1
+      files.onmessage = ({ data: file }) => {
+        if (!dialog.open || typeof file?.text !== 'string' || typeof file.title !== 'string') return
+        if (['.ppcb', '.csv', '.fshape', '.kicad_pcb'].includes(file.extension))
+          download(file.text, file.title + file.extension)
+      }
+      frame.contentWindow?.postMessage(data, target.origin, [channel.port2])
+    }
+    window.addEventListener('message', ready)
+    dialog.onclose = () => {
+      stop()
+      files?.close()
+    }
+    if (target.origin !== location.origin) {
+      // The SIM offline bundle also contains the complete board editor.
+      fallback = window.setTimeout(() => {
+        target = local
+        frame.src = local.href
+      }, 5000)
+    }
+    frame.src = target.href
     dialog.showModal()
   } catch (e) {
     fail(e)

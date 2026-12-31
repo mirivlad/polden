@@ -6,7 +6,7 @@ export no_proxy=127.0.0.1,localhost
 project="polden-deploy-test-$$-$RANDOM"
 compose=(docker compose --env-file /dev/null -p "$project" -f compose.yaml)
 legacy=(docker compose --env-file /dev/null -p "$project" -f webcad/compose.yaml)
-unset POLDEN_IMAGE SIM_IMAGE POLDEN_PUBLIC_URL POLDEN_OWNER_ORIGIN PLATFORM_URL SIM_PUBLIC_URL
+unset POLDEN_IMAGE SIM_IMAGE POLDEN_PUBLIC_URL POLDEN_OWNER_ORIGIN PLATFORM_URL SIM_PUBLIC_URL CAD_PUBLIC_URL PCB_PUBLIC_URL
 "${compose[@]}" config --images | sort | grep -cEx 'ghcr\.io/mirivlad/polden(-sim)?:v[0-9]+\.[0-9]+\.[0-9]+' | grep -qx 2
 POLDEN_IMAGE=registry.example/cad:pin SIM_IMAGE=registry.example/sim:pin \
     "${compose[@]}" config --images | sort | diff - <(printf 'registry.example/cad:pin\nregistry.example/sim:pin\n')
@@ -53,6 +53,27 @@ curl -fsS "$CAD_URL/" | grep 'id="launch-sim"' >/dev/null
 curl -fsS "$SIM_URL/" | grep "$CAD_URL" >/dev/null
 if [[ "${PLATFORM_BROWSER:-}" == 1 ]]; then
     node sim/tests/platform.mjs
+    (
+        export CAD_PUBLIC_URL="$CAD_URL" SIM_PUBLIC_URL="$SIM_URL"
+        export PLATFORM_URL="http://desk.localhost:$SIM_PORT" PCB_PUBLIC_URL="http://board.localhost:$SIM_PORT"
+        "${compose[@]}" "${up[@]}"
+        node sim/tests/addresses.mjs
+        # A second deployment uses different names with the same exact images.
+        export PLATFORM_URL=https://work.example.test SIM_PUBLIC_URL=https://lab.example.test
+        export CAD_PUBLIC_URL=https://model.example.test PCB_PUBLIC_URL=https://layout.example.test
+        "${compose[@]}" "${up[@]}"
+        site=$(curl -fsS -H 'Host: work.example.test' "$SIM_URL/")
+        for address in "$CAD_PUBLIC_URL" "$SIM_PUBLIC_URL" "$PCB_PUBLIC_URL"; do
+            grep -Fq "href=\"$address\"" <<< "$site"
+        done
+        curl -fsS -H 'Host: layout.example.test' "$SIM_URL/" | grep 'id="board"' >/dev/null
+        curl -fsS -H 'Host: model.example.test' "$CAD_URL/" | grep -F "$PLATFORM_URL" >/dev/null
+        # Older file-only deployments used PLATFORM_URL for the CAD site.
+        unset CAD_PUBLIC_URL PCB_PUBLIC_URL
+        export PLATFORM_URL=https://model.example.test
+        "${compose[@]}" "${up[@]}"
+        curl -fsS "$SIM_URL/platform/" | grep -F "href=\"$PLATFORM_URL\"" >/dev/null
+    )
 fi
 cleanup
 

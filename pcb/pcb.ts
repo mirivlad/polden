@@ -503,14 +503,18 @@ for (const id of ['file', 'footprint'])
       error(e)
     }
   }
+// Firefox needs the top-level page to own downloads from an embedded editor.
+let files: MessagePort | undefined
 function save(text: string, extension: string) {
+  if (files) {
+    files.postMessage({ text, title: board.title, extension })
+    return
+  }
   const url = URL.createObjectURL(new Blob([text]))
-  // Firefox reports downloads from the top-level browsing context.
-  const owner = window.frameElement ? parent.document : document
-  const a = owner.createElement('a')
+  const a = document.createElement('a')
   a.href = url
   a.download = board.title + extension
-  owner.body.append(a)
+  document.body.append(a)
   a.click()
   a.remove()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
@@ -557,12 +561,19 @@ field('from-kicad').onchange = async () => {
 }
 el('save').onclick = () => save(JSON.stringify(checkBoard(board)), '.ppcb')
 el('bom').onclick = () => save(bom(board), '.csv')
-if (parent !== window)
-  window.addEventListener('message', (e) => {
-    if (e.source !== parent || e.origin !== location.origin || e.data?.format !== 'polden.pcb/1') return
+if (parent !== window) {
+  const sim = document.getElementById('platform-home')?.dataset.sim
+  const sender = window.frameElement || !sim ? location.origin : new URL(sim).origin
+  function receive(e: MessageEvent) {
+    if (e.source !== parent || e.origin !== sender || e.data?.format !== 'polden.pcb/1') return
     try {
       load(e.data)
+      files = e.ports[0]
+      window.removeEventListener('message', receive)
     } catch (err) {
       error(err)
     }
-  })
+  }
+  window.addEventListener('message', receive)
+  parent.postMessage('polden.pcb.ready', sender)
+}
