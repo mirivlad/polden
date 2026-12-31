@@ -141,6 +141,42 @@ async function checkDevices(context, type, errors) {
     [1, 3, 2, 2],
   )
   assert.deepEqual(new Set(versions.at(-1).parents), new Set(versions.slice(1, 3).map((v) => v.id)))
+  // The same old v1 schematic is edited from two tabs opened at the same generation.
+  await fresh.fill('#author', 'Ирина')
+  for (const [page, name] of [
+    [fresh, 'Первая'],
+    [other, 'Вторая'],
+  ]) {
+    await page.bringToFront()
+    await page.locator('#documents button').filter({ hasText: 'divider.psim' }).click()
+    await page.getByText('Открыть в СИМ', { exact: true }).click()
+    await page.locator('#apply:enabled').waitFor()
+    const editor = page.frameLocator('#editor iframe')
+    await editor.locator('#title').fill(name)
+    await editor.locator('#title').press('Tab')
+    await page.click('#apply')
+    await page.locator('#editor').waitFor({ state: 'hidden' })
+    assert.equal(
+      await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('polden-sim:')).length),
+      0,
+    )
+  }
+  await save(fresh, 4)
+  await other.click('#server-save')
+  await other.locator('#status').filter({ hasText: 'другая версия' }).waitFor()
+  await other.click('#server-merge')
+  await other.getByText('Конфликт версий').waitFor()
+  assert.equal(await other.getByText('Открыть в СИМ', { exact: true }).count(), 0)
+  await other.getByText('Выбрать основной').first().click()
+  await save(other, 5)
+  const merged = other.waitForEvent('download')
+  await other.click('#save')
+  const history = JSON.parse(readFileSync(await (await merged).path())).revisions.slice(-3)
+  assert.deepEqual(
+    history.map((r) => JSON.parse(Buffer.from(r.data, 'base64')).title),
+    ['Вторая', 'Первая', 'Первая'],
+  )
+  assert.deepEqual(new Set(history[2].parents), new Set(history.slice(0, 2).map((r) => r.id)))
   await first.close()
   await other.close()
   console.log(type.name(), 'parallel edits, merge, server reopen and offline copy')

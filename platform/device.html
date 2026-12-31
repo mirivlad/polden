@@ -42,6 +42,7 @@
         <h1 id="title"></h1>
         <div class="row">
           <label>Имя автора<input id="author" maxlength="160" required placeholder="Для истории изменений"></label>
+          <button id="scheme" hidden>Новая схема в СИМ</button>
           <button id="add" class="primary">Добавить документы…</button>
         </div>
         <p>Поддерживаются .psim, .ppcb, .fshape и прошивки .bin, .rom, .hex, .elf. Имя автора указывается вручную.</p>
@@ -53,5 +54,14 @@
       </section>
     </fieldset>
   </main>
+  <dialog id="editor" aria-labelledby="editing">
+    <div class="row">
+      <strong id="editing"></strong>
+      <span role="status" id="feedback"></span>
+      <button id="apply" class="primary" disabled>Сохранить в устройство</button>
+      <button id="cancel">Вернуться без сохранения</button>
+    </div>
+    <iframe title="Редактор документа"></iframe>
+  </dialog>
 </body>
 </html>

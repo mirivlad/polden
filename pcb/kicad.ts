@@ -199,6 +199,8 @@ export function readRouting(data: Board, text: string) {
     const angle = at.length > 3 ? value(at, 3) : 0
     if (angle % 90) throw Error('Поддерживается поворот на кратный 90° угол')
     const turn = (angle * Math.PI) / 180
+    if (part.locked && (angle % 360 || !equal(part.x, value(at)) || !equal(part.y, value(at, 2))))
+      throw Error('Зафиксирована позиция ' + ref)
     part.x = value(at)
     part.y = value(at, 2)
     const pads = new Map(part.layout.map((p) => [p.pad, p]))

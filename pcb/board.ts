@@ -15,6 +15,7 @@ const pin = z.strictObject({
 const part = z.strictObject({
   ref: z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,47}$/),
   marking: name,
+  locked: z.literal(true).optional(),
   manufacturer: name.optional(),
   revision: name.optional(),
   package: name.optional(),

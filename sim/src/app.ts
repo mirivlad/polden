@@ -1,3 +1,4 @@
+import { deviceEditor, embedded } from './device-editor'
 import { transfer } from './pcb-transfer'
 import { namedTraces, netLayer } from './net-view'
 import { counterSource, synthesize } from './hdl'
@@ -163,7 +164,8 @@ function change(p: Project, record = true) {
   highlighted = ''
   bends = []
   gesture = undefined
-  if (record)
+  if (record && embedded) status('Изменения в редакторе · сохраните в устройство')
+  if (record && !embedded)
     try {
       checkpoint(project)
       status('Черновик сохранён · «Расчёт» для пересчёта')
@@ -292,7 +294,7 @@ async function save(as = false, copy = false) {
     } else status('Запрошено скачивание проекта')
     if (!target) download(text, name)
     if (current === project) dirty = false
-    remember(current)
+    if (!embedded) remember(current)
     return current === project
   } catch (e) {
     fail(e)
@@ -2056,7 +2058,19 @@ new ResizeObserver(() => {
   draw()
 }).observe(el('board'))
 render()
-chooser()
+if (embedded) {
+  for (const id of ['new', 'open', 'choose', 'close', 'pcb-transfer']) el(id).hidden = true
+  deviceEditor(
+    async (bytes) => {
+      const loaded = bytes ? await open(bytes.slice().buffer) : blank()
+      if (!replace(loaded)) throw Error('Не удалось открыть схему')
+    },
+    () => {
+      if (document.body.classList.contains('operating')) throw Error('Сначала выключите питание')
+      return serialize(project)
+    },
+  )
+} else chooser()
 el('offline').onclick = async () => {
   try {
     if (!navigator.serviceWorker) throw Error('Для офлайн-работы откройте СИМ на localhost или по HTTPS')

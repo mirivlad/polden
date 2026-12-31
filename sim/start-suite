@@ -40,6 +40,7 @@ sed -i "s|id=\"launch-sim\" href=\"/\"|id=\"launch-sim\" href=\"$sim\"|
         s|id=\"launch-pcb\" href=\"/pcb.html\"|id=\"launch-pcb\" href=\"$pcb\"|
         s|id=\"launch-cad\" hidden|id=\"launch-cad\" href=\"$cad\"|" platform/index.html
 sed -i "s|<!-- suite-navigation -->|<a id='platform-home' target='_blank' rel='noopener noreferrer' style='color:inherit' href='$home' data-sim='$sim' data-cad='$cad' data-pcb='$pcb'>← Полдень</a>|" index.html pcb.html
+sed -i "s|id=\"editor\"|id='editor' data-home='$home' data-cad='$cad'|" platform/device.html
 for file in index.html pcb.html; do grep -q 'id=.platform-home' "$file"; done
 connect=
 if [ -n "${ACCOUNT_URL:-}" ] && [ -n "${POLDEN_WORKSPACE_ORIGINS:-}" ]; then
@@ -64,5 +65,5 @@ sed -i "s/polden-sim-\([0-9]\)/polden-sim-$key-\1/" sw.js
 sed "s|root /srv/sim;|root /tmp/site;|
      s|# suite-hosts|include /tmp/hosts;|
      s|# suite-index|location = / { rewrite ^ \$entry last; }|
-     s|base-uri 'none'|base-uri 'none'; frame-src 'self' ${pcb%/pcb.html}; frame-ancestors 'self' $sim$connect|" /etc/nginx/nginx.conf > /tmp/nginx.conf
+     s|base-uri 'none'|base-uri 'none'; frame-src 'self' ${pcb%/pcb.html} $cad; frame-ancestors 'self' $sim$connect|" /etc/nginx/nginx.conf > /tmp/nginx.conf
 exec nginx -c /tmp/nginx.conf -g 'daemon off;'

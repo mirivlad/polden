@@ -1,3 +1,4 @@
+import { deviceEditor, embedded } from '../sim/src/device-editor'
 import { exportBoard, readRouting } from './kicad'
 import { contactGroup } from './copper'
 import { routing } from './routing'
@@ -20,11 +21,11 @@ const router = routing(
 )
 function editFootprint(item: Item, change: (copy: Item) => void) {
   if (
-    router.active() ||
+    item.locked || router.active() ||
     (board.format === 'polden.pcb/3' &&
       board.tracks.some((t) => t.from.ref === item.ref || t.to.ref === item.ref))
   )
-    throw Error('Перед сменой посадочного места завершите прокладку и удалите дорожки этой позиции')
+    throw Error('Перед сменой посадочного места снимите фиксацию, завершите прокладку и удалите дорожки этой позиции')
   const copy = structuredClone(item)
   change(copy)
   Object.assign(item, copy)
@@ -330,7 +331,9 @@ function draw() {
     contacts +
     (board.nets[active - 1]?.external ? ' · Есть связь со стендом' : '')
   const item = selected()
-  field('turn').disabled = !item.layout
+  field('locked').checked = !!item.locked
+  field('x').disabled = field('y').disabled = !!item.locked
+  field('turn').disabled = !!item.locked || !item.layout
   router.paint()
   el('package').textContent = [
     item.marking,
@@ -477,6 +480,11 @@ for (const k of ['x', 'y'] as const)
     if (Number.isFinite(v) && Math.abs(v) <= 2000) selected()[k] = v
     draw()
   }
+field('locked').onchange = () => {
+  if (field('locked').checked) selected().locked = true
+  else delete selected().locked
+  draw()
+}
 el('turn').onclick = () => {
   const item = selected()
   item.layout = item.layout?.map(({ pad, x, y }) => ({ pad, x: -y, y: x }))
@@ -561,7 +569,19 @@ field('from-kicad').onchange = async () => {
 }
 el('save').onclick = () => save(JSON.stringify(checkBoard(board)), '.ppcb')
 el('bom').onclick = () => save(bom(board), '.csv')
-if (parent !== window) {
+if (embedded) {
+  el('open').hidden = true
+  deviceEditor(
+    async (bytes) => {
+      if (!bytes || bytes.length > 32 * 1024 * 1024) throw Error('Проверьте размер платы (до 32 МиБ)')
+      load(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)))
+    },
+    () => {
+      readyForExchange()
+      return JSON.stringify(checkBoard(board))
+    },
+  )
+} else if (parent !== window) {
   const sim = document.getElementById('platform-home')?.dataset.sim
   const sender = window.frameElement || !sim ? location.origin : new URL(sim).origin
   function receive(e: MessageEvent) {

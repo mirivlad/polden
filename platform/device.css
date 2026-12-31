@@ -35,3 +35,13 @@ select { padding:8px; max-width:100%; font:inherit; border:1px solid #c2d1d9; bo
 #devices { flex:1 1 220px; min-width:0 }
 #sync { margin-top:10px }
 button:disabled { opacity:.6; cursor:default }
+
+#editor { padding:0; border:0; color:inherit; width:100%; height:100%; max-width:none; max-height:none }
+#editor[open] { display:flex; flex-direction:column }
+#editor .row { padding:8px 16px; background:#e2edf4 }
+#editing { flex:1 1 190px }
+#feedback { color:#753300 }
+#editor iframe { flex:1; width:100%; border:0 }
+#editor.locked iframe, #editor.locked #editing, #editor.locked #apply { visibility:hidden }
+#editor.locked .row::before { content:"Сеанс изменился. Войдите в прежний аккаунт в другой вкладке." }
+#differences { background:#fff4db; padding:14px; border-radius:10px; margin:0 0 16px }

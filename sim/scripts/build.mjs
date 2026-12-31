@@ -7,6 +7,8 @@ rmSync('dist', { recursive: true, force: true })
 cpSync('public', 'dist', { recursive: true })
 cpSync('../pcb/public', 'dist', { recursive: true })
 execFileSync(process.execPath, ['../platform/build.mjs', 'dist/platform'])
+const devicePage = 'dist/platform/device.html'
+writeFileSync(devicePage, readFileSync(devicePage, 'utf8').replace('id="scheme" hidden', 'id="scheme"'))
 cpSync('.engine', 'dist', { recursive: true })
 const define = {
   ENGINE: hash('.engine/ngspice.wasm'),

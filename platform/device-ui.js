@@ -49,6 +49,214 @@ function button(label, action) {
   button.onclick = action
   return button
 }
+const editor = el('editor')
+const frame = editor.querySelector('iframe')
+const feedback = el('feedback')
+const cad =
+  editor.dataset.home && new URL(editor.dataset.home).origin === location.origin ? editor.dataset.cad : null
+const extension = ({ name }) => name.split('.').pop().toLowerCase()
+const encode = (data) => new TextEncoder().encode(JSON.stringify(data))
+const decode = (r) => JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(contents(r)))
+const revisionById = (id) => project.revisions.find((r) => r.id === id)
+async function saveDocument(device, name, text, author, base, sources) {
+  let next = device
+  if (extension({ name }) === 'psim') {
+    const { open } = await import('../project.js')
+    const scheme = await open(new TextEncoder().encode(text).buffer)
+    const used = new Set(scheme.components.map((part) => part.firmware))
+    sources = sources.filter((id) => !['bin', 'rom'].includes(revisionById(id).format))
+    for (const image of scheme.resources.filter((r) => r.type === 'image' && used.has(r.id))) {
+      let resource = next.revisions.find(
+        (r) => r.sha256 === image.sha256 && ['bin', 'rom'].includes(r.format),
+      )
+      if (!resource) {
+        next = await append(next, new File([contents(image)], image.name), author)
+        resource = next.revisions.at(-1)
+      }
+      if (!sources.includes(resource.id)) sources.push(resource.id)
+    }
+  }
+  return append(next, new File([text], name), author, base?.document, sources)
+}
+
+function availableName(name) {
+  const names = new Set(project.revisions.map((r) => r.name))
+  if (!names.has(name)) return name
+  const [stem, ext] = name.split('.')
+  let number = 2
+  while (names.has(stem + ' ' + number + '.' + ext)) number++
+  return stem + ' ' + number + '.' + ext
+}
+
+function editDocument(name, bytes, base, sources = base?.sources ?? []) {
+  const author = authorName()
+  if (el('project').hidden) throw Error('Проверьте учётную запись')
+  if (!base) name = availableName(name)
+  const original = project
+  const type = extension({ name })
+  const target = new URL(type === 'psim' ? '/index.html' : type === 'ppcb' ? '/pcb.html' : cad, location.href)
+  target.hash = 'device'
+  let channel, saveTimeout
+  const timeout = setTimeout(
+    () => {
+      feedback.textContent = 'Редактор не ответил. Проверьте адрес и версию комплекта.'
+    },
+    type === 'fshape' ? 180000 : 15000,
+  )
+  function checkSession() {
+    if (original !== project || el('project').hidden || !editor.open)
+      throw Error('Проект или сеанс изменился. Проверьте учётную запись.')
+  }
+  function ready(event) {
+    if (
+      event.source !== frame.contentWindow ||
+      event.origin !== target.origin ||
+      event.data !== 'polden.device.ready'
+    )
+      return
+    removeEventListener('message', ready)
+    if (el('project').hidden) return
+    const pair = new MessageChannel()
+    channel = pair.port1
+    channel.onmessage = async ({ data }) => {
+      clearTimeout(timeout)
+      clearTimeout(saveTimeout)
+      try {
+        checkSession()
+        if (data.error) throw Error(data.error)
+        if (data.ready) {
+          feedback.textContent = 'Изменения пока только в редакторе'
+          el('apply').disabled = false
+          return
+        }
+        if (typeof data.text !== 'string' || !el('cancel').disabled) return
+        const next = await saveDocument(original, name, data.text, author, base, sources)
+        checkSession()
+        const saved = next.revisions.at(-1)
+        if (
+          !base ||
+          saved.sha256 !== base.sha256 ||
+          JSON.stringify(saved.sources) !== JSON.stringify(base.sources)
+        )
+          show(next, true, saved.document)
+        else status('Изменений нет. Редакция сохранена ранее.')
+        close()
+      } catch (e) {
+        feedback.textContent = e.message
+        if (el('cancel').disabled) el('apply').disabled = false
+        el('cancel').disabled = false
+        frame.inert = false
+      }
+    }
+    frame.contentWindow.postMessage({ type: 'polden.device.open', bytes }, target.origin, [pair.port2])
+  }
+  function close() {
+    el('apply').onclick = el('cancel').onclick = editor.oncancel = null
+    clearTimeout(timeout)
+    clearTimeout(saveTimeout)
+    removeEventListener('message', ready)
+    channel?.close()
+    editor.close()
+    frame.removeAttribute('src')
+  }
+  el('editing').textContent =
+    project.title +
+    ' · ' +
+    name +
+    (base ? ' · №' + documents(project).get(base.document).history.length : ' · новый документ')
+  feedback.textContent = 'Загрузка редактора…'
+  el('cancel').disabled = frame.inert = false
+  el('apply').disabled = true
+  el('apply').onclick = () => {
+    if (el('project').hidden) return
+    el('apply').disabled = el('cancel').disabled = frame.inert = true
+    feedback.textContent = 'Проверка документа…'
+    saveTimeout = setTimeout(() => {
+      feedback.textContent = 'Нет ответа редактора. Проверьте документ перед выходом.'
+      el('cancel').disabled = frame.inert = false
+    }, 90000)
+    channel.postMessage('save')
+  }
+  el('cancel').onclick = () => {
+    if (el('apply').disabled || confirm('Выйти без сохранения изменений в устройство?')) close()
+  }
+  editor.oncancel = (e) => {
+    e.preventDefault()
+    el('cancel').click()
+  }
+  addEventListener('message', ready)
+  editor.showModal()
+  frame.src = target.href
+}
+
+el('scheme').onclick = () => run(() => editDocument('Схема.psim'))
+
+async function boardFrom(revision) {
+  const { open } = await import('../project.js')
+  const { transfer } = await import('../pcb-transfer.js')
+  return transfer(await open(contents(revision).buffer))
+}
+
+function linkedActions(history, current, docs) {
+  const type = extension(current)
+  const tool = { psim: 'СИМ', ppcb: 'ПП', fshape: cad && 'САПР' }[type]
+  const action = (label, fn) => history.append(button(label, () => run(fn)))
+  if (tool) action('Открыть в ' + tool, () => editDocument(current.name, contents(current), current))
+  if (type !== 'psim' && type !== 'ppcb') return
+  const child = type === 'psim' ? 'ppcb' : 'fshape'
+  const linked = [...docs.values()].filter((doc) =>
+    doc.history.some(
+      (r) =>
+        doc.tips.has(r.id) &&
+        extension(r) === child &&
+        r.sources.some((id) => revisionById(id).document === current.document),
+    ),
+  )
+  if (!linked.length && type === 'psim')
+    action('Создать плату', async () => {
+      const board = await boardFrom(current)
+      if (!board.parts.length) throw Error('На схеме нет позиций для платы')
+      editDocument('Плата.ppcb', encode(board), null, [current.id])
+    })
+  if (!linked.length && type === 'ppcb' && cad)
+    action('Создать модель в САПР', async () => {
+      const { housingModel } = await import('../mechanical.js')
+      editDocument('Плата.fshape', encode(housingModel(decode(current))), null, [current.id])
+    })
+  for (const doc of linked) {
+    const target = doc.history.at(-1)
+    history.append(button('Перейти к ' + target.name, () => show(project, dirty, target.document)))
+    if (doc.tips.size !== 1 || target.sources.includes(current.id)) continue
+    if (type === 'ppcb') {
+      history.append(node('p', 'Модель ' + target.name + ' построена по прежней плате. Проверьте корпус.'))
+      continue
+    }
+    action('Сравнить с ' + target.name, async () => {
+      const { updateBoard } = await import('../pcb-transfer.js')
+      const result = updateBoard(decode(target), await boardFrom(current))
+      if (target.sources.filter((id) => revisionById(id).document === current.document).length !== 1)
+        throw Error('У платы несколько исходных редакций. Уточните привязку перед обновлением.')
+      const sources = target.sources.map((id) =>
+        revisionById(id).document === current.document ? current.id : id,
+      )
+      const preview = node('section', '')
+      preview.id = 'differences'
+      preview.append(node('b', 'Обновление ' + target.name + ' · изменений ' + result.changes.length))
+      if (!result.changes.length)
+        preview.append(node('p', 'Соединения и позиции совпадают. Изменится привязка к схеме.'))
+      for (const change of result.changes) preview.append(node('small', change))
+      preview.append(
+        button('Проверить в ПП', () =>
+          run(() => editDocument(target.name, encode(result.board), target, sources)),
+        ),
+        button('Отмена', () => preview.remove()),
+      )
+      el('differences')?.remove()
+      history.prepend(preview)
+    })
+  }
+}
+
 function show(next, changed, doc) {
   project = next
   dirty = changed
@@ -96,8 +304,10 @@ function show(next, changed, doc) {
   const { history: versions, tips } = docInfo
   const latest = versions.at(-1)
   history.append(node('h2', latest.name))
-  if (tips.size === 1) history.append(button('Добавить редакцию…', () => pickRevision(selected)))
-  else
+  if (tips.size === 1) {
+    if (!el('scheme').hidden) linkedActions(history, latest, docs)
+    history.append(button('Добавить редакцию…', () => pickRevision(selected)))
+  } else
     history.append(
       node(
         'p',
@@ -119,7 +329,11 @@ function show(next, changed, doc) {
       const detail = node('small', 'Источник — ' + labels.get(id))
       if (tips.size !== 1 || !tips.has(id)) {
         detail.className = 'conflict'
-        detail.append(' · проверьте изменения')
+        detail.append(
+          extension(v) === 'fshape' && extension(source) === 'ppcb'
+            ? ' · плата изменилась, проверьте корпус'
+            : ' · проверьте изменения',
+        )
       }
       section.append(detail)
     }
@@ -142,7 +356,10 @@ function show(next, changed, doc) {
   }
 }
 function authorName() {
-  if (!el('author').value.trim()) throw Error('Введите имя автора')
+  if (!el('author').value.trim()) {
+    el('author').focus()
+    throw Error('Введите имя автора')
+  }
   return el('author').value
 }
 function pickRevision(id) {
@@ -209,7 +426,7 @@ el('save').onclick = () => {
   status('Загрузка запрошена. Перед закрытием проверьте сохранённый файл.')
 }
 addEventListener('beforeunload', (event) => {
-  if (dirty) {
+  if (dirty || editor.open) {
     event.preventDefault()
     event.returnValue = true
   }
@@ -234,6 +451,7 @@ function syncControls() {
     document.title = project.title + ' · Полдень'
     status('Доступ к открытой копии восстановлен.')
   }
+  editor.classList.toggle('locked', !!binding && el('project').hidden)
 }
 function checkAccount(user) {
   if (!user || account !== user) throw Error('Сеанс изменился. Проверьте учётную запись.')
