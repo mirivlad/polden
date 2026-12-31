@@ -29,7 +29,7 @@ for (const type of [chromium, firefox]) {
     }
     await page.goto(new URL('/pcb.html', process.env.SIM_URL).href)
     await use(Buffer.from(JSON.stringify(initial)))
-    await page.click('summary')
+    await page.click('#mechanics summary')
     const edit = async (locator, value) => {
       await locator.fill(String(value))
       await locator.press('Tab')
@@ -57,7 +57,7 @@ for (const type of [chromium, firefox]) {
     assert.deepEqual(project.nets, initial.nets)
     await page.reload()
     await use(data)
-    await page.click('summary')
+    await page.click('#mechanics summary')
     assert.equal(await y.inputValue(), '18')
     const model = await download('#cad')
     const json = JSON.parse(model)
