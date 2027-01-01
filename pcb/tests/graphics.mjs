@@ -12,11 +12,16 @@ for (const type of [chromium, firefox]) {
       errors.push(e.message)
       console.error(e.message)
     })
+    page.on('dialog',async dialog=>{
+      if(dialog.type()==='confirm'&&dialog.message().includes('свободном режиме'))await dialog.accept()
+      else await dialog.dismiss()
+    })
     await page.goto(process.env.PCB_URL)
     const source = '../sim/tests/pcb/divider.ppcb'
     const original = JSON.parse(await readFile(source))
     await page.setInputFiles('#file', source)
     await page.waitForSelector('[data-ref="R1"]')
+    await page.selectOption('#angle','free')
     const { screen, shot, drag } = mouse(page, type)
     const assertCoord = async (x, y) =>
       assert.deepEqual([Number(await page.inputValue('#x')), Number(await page.inputValue('#y'))], [x, y])

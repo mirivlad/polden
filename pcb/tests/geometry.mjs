@@ -61,6 +61,7 @@ for (const type of [chromium, firefox]) {
     assert.ok(size.x + size.width <= canvas.x + canvas.width)
     assert.ok(size.y + size.height <= canvas.y + canvas.height)
     await shot('outline')
+    await page.selectOption('#angle','free')
     await page.click('#copper summary')
     await page.selectOption('#tracks', '1')
     await drag([85, 40], [81, 40])

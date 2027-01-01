@@ -52,9 +52,11 @@
 <button id="draw-outline">Контур</button><button id="finish" hidden>Замкнуть</button>
 <button id="draw-hole">⊙ Отверстие</button><button id="draw-port">▣ Разъём</button>
 <button id="trace" aria-pressed="false">⌁ Дорожка</button>
+<select id="angle" aria-label="Режим трассировки" title="Режим новых участков · A"><option value="45">45°</option><option value="90">90°</option><option value="free">Свободный</option></select>
+<button id="flip" title="Сменить изгиб · B">⌝</button><button id="commit-route" hidden>Применить ↵</button>
 <select id="layer" aria-label="Слой"><option value="F.Cu">Верх · F.Cu</option><option value="B.Cu">Низ · B.Cu</option></select>
 <label title="Ширина дорожки, мм">мм<input id="trace-width" type="number" step="0.05" min="0.05" max="10" value="0.4"></label>
-<button id="back" disabled title="Убрать точку">↶ Точка</button>
+<button id="back" disabled title="Убрать точку">↶ Участок</button>
 <button id="cancel" disabled>Отмена</button>
 <button id="check-copper">✓ Проверить</button>
 </div>
@@ -97,6 +99,8 @@
 </div>
 <button id="rules">Применить размеры</button>
 <label>Дорожка <select id="tracks"></select></label>
+<label>Сегмент <select id="segment"></select></label>
+<button id="reroute">Переложить участок</button> <button id="convert">Преобразовать</button>
 <button id="track-style">Применить ширину и слой</button> <button id="retrace">Переложить</button> <button id="remove-track">Удалить</button>
 </details>
 <details id="mechanics">
@@ -135,7 +139,7 @@
 <table><thead><tr><th>Ножка</th><th>Имя</th><th>Площадка</th><th>Сеть</th></tr></thead><tbody></tbody></table></div>
 </aside>
 </main>
-<footer id="statusbar"><span id="tool">Выбор</span><span id="position">X — Y —</span><span id="pitch"></span><span id="zoom">100%</span><button id="draft-state"></button><span id="status" role="status"></span></footer>
+<footer id="statusbar"><span id="tool">Выбор</span><span id="position">X — Y —</span><span id="mode"></span><span id="pitch"></span><span id="zoom">100%</span><button id="draft-state"></button><span id="status" role="status"></span></footer>
 <dialog id="project-dialog">
 <form id="project-form">
 <h2 id="project-heading">Параметры платы</h2>

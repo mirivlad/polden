@@ -44,6 +44,7 @@ for (const type of [chromium, firefox]) {
     assert.equal(await page.locator('#net option').count(), 3)
     await drag([15, 15], [30, 25])
     await drag([40, 15], [65, 40])
+    await page.selectOption('#angle','free')
     await page.click('#trace')
     await page.click('[data-pad="R1.2"]')
     await page.mouse.click(...(await screen(48, 25)))

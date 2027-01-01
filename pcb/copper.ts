@@ -105,17 +105,9 @@ export function contactGroup(board: Board) {
     }
   return root
 }
-export function inspectCopper(board: Routed, mark?: (edge: Edge, radius: number) => void) {
-  const { pads, tracks } = resolveTracks(board)
-  const { diameter, clearance } = board.rules
-  const errors = new Set<string>()
+function obstacles(board: Routed, { pads, tracks }: ReturnType<typeof resolveTracks>) {
+  const { diameter } = board.rules
   const segments: Segment[] = []
-  const root = contactGroup(board)
-  for (const p of board.parts)
-    if (!p.layout) {
-      errors.add(p.ref + ' без посадочного места')
-      mark?.({ a: p, b: p }, 3)
-    }
   for (const p of pads.values())
     segments.push({ a: p, b: p, name: terminal(p), radius: diameter / 2, net: p.net })
   board.mechanics.holes.forEach((h, i) =>
@@ -126,13 +118,78 @@ export function inspectCopper(board: Routed, mark?: (edge: Edge, radius: number)
     for (let i = 1; i < t.points.length; i++) {
       const a = t.points[i - 1],
         b = t.points[i]
-      if (Math.hypot(a.x - b.x, a.y - b.y) < 0.000001) {
-        errors.add(name + ' · нулевой сегмент')
-        mark?.({ a, b }, 1)
-      }
       segments.push({ a, b, name, net: t.net, layer: t.layer, radius: t.width / 2 })
     }
   })
+  return segments
+}
+
+function boundary(board: Routed) {
+  const contour = 'outline' in board ? edges(board.outline) : []
+  return (s: Segment) => {
+    const margin = s.radius + board.rules.clearance - 1e-8
+    return (
+      !s.hole &&
+      ('outline' in board
+        ? !inside(s.a, board.outline) || contour.some((e) => gap(s, e) < margin)
+        : [s.a, s.b].some((p) => Math.min(p.x, p.y, board.width - p.x, board.height - p.y) < margin))
+    )
+  }
+}
+
+function conflict(s: Segment, t: Segment, clearance: number) {
+  if ((s.layer && t.layer && s.layer !== t.layer) || (s.net === t.net && (s.layer || t.layer || s.hole)))
+    return
+  const free = gap(s, t) - s.radius - t.radius
+  if (free < clearance - 1e-8)
+    return s.name + ' ↔ ' + t.name + ' · ' + (free <= 0 ? 'пересечение' : 'зазор ' + free.toFixed(3) + ' мм')
+}
+
+// Cache the stationary copper for the lifetime of one gesture. Never invent a second terminal.
+export function previewCopper(board: Routed, index: number, net: number) {
+  const name = 'Дорожка ' + (index + 1)
+  const fixed = obstacles(board, resolveTracks(board)).filter((s) => s.name !== name && s.net !== net)
+  const outside = boundary(board)
+  return (points: Point[], width: number, layer: Track['layer']) => {
+    const radius = width / 2
+    let budget = 200000
+    for (let i = 1; i < points.length; i++) {
+      const s = { a: points[i - 1], b: points[i], net, layer, radius, name }
+      if (outside(s)) return 'Край платы'
+      for (const t of fixed) {
+        if (--budget < 0) return 'Нужна полная проверка'
+        const r = radius + t.radius + board.rules.clearance
+        if (
+          Math.max(t.a.x, t.b.x) + r < Math.min(s.a.x, s.b.x) ||
+          Math.max(s.a.x, s.b.x) + r < Math.min(t.a.x, t.b.x) ||
+          Math.max(t.a.y, t.b.y) + r < Math.min(s.a.y, s.b.y) ||
+          Math.max(s.a.y, s.b.y) + r < Math.min(t.a.y, t.b.y)
+        )
+          continue
+        const msg = conflict(s, t, board.rules.clearance)
+        if (msg) return msg
+      }
+    }
+  }
+}
+
+export function inspectCopper(board: Routed, mark?: (edge: Edge, radius: number) => void) {
+  const { pads, tracks } = resolveTracks(board)
+  const { clearance } = board.rules
+  const errors = new Set<string>()
+  const segments = obstacles(board, { pads, tracks })
+  const root = contactGroup(board)
+  for (const p of board.parts)
+    if (!p.layout) {
+      errors.add(p.ref + ' без посадочного места')
+      mark?.({ a: p, b: p }, 3)
+    }
+  for (const { a, b, name, layer } of segments) {
+    if (layer && Math.hypot(a.x - b.x, a.y - b.y) < 0.000001) {
+      errors.add(name + ' · нулевой сегмент')
+      mark?.({ a, b }, 1)
+    }
+  }
   // Count only deliberately routed links. An overlap is never a substitute for an endpoint.
   const groups = new Map<number, Set<string>>()
   for (const p of pads.values()) {
@@ -142,17 +199,11 @@ export function inspectCopper(board: Routed, mark?: (edge: Edge, radius: number)
   const pending = Array.from(groups, ([net, g]) => ({ net, count: g.size - 1 })).filter((n) => n.count > 0)
   const left = (s: Segment) => Math.min(s.a.x, s.b.x) - s.radius
   segments.sort((a, b) => left(a) - left(b))
-  const contour = 'outline' in board ? edges(board.outline) : []
+  const outside = boundary(board)
   let budget = 2000000
   for (let i = 0; i < segments.length; i++) {
     const s = segments[i]
-    const margin = s.radius + clearance - 1e-8
-    if (
-      !s.hole &&
-      ('outline' in board
-        ? !inside(s.a, board.outline) || contour.some((e) => gap(s, e) < margin)
-        : [s.a, s.b].some((p) => Math.min(p.x, p.y, board.width - p.x, board.height - p.y) < margin))
-    ) {
+    if (outside(s)) {
       errors.add(s.name + ' · край платы')
       mark?.(s, s.radius)
     }
@@ -161,15 +212,11 @@ export function inspectCopper(board: Routed, mark?: (edge: Edge, radius: number)
       if (--budget < 0 || errors.size >= 100)
         return { errors: [...errors, 'Проверка не завершена · сократите число пересечений'], pending }
       const t = segments[j]
-      if ((s.layer && t.layer && s.layer !== t.layer) || (s.net === t.net && (s.layer || t.layer || s.hole)))
-        continue
-      const free = gap(s, t) - s.radius - t.radius
-      if (free < clearance - 1e-8) {
+      const message = conflict(s, t, clearance)
+      if (message) {
         mark?.(s, s.radius)
         mark?.(t, t.radius)
-        errors.add(
-          s.name + ' ↔ ' + t.name + ' · ' + (free <= 0 ? 'пересечение' : 'зазор ' + free.toFixed(3) + ' мм'),
-        )
+        errors.add(message)
       }
     }
   }

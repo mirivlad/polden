@@ -8,7 +8,8 @@ import type { Point } from './copper'
 import { blank, component, properties, removeParts, nextRef, network } from './project'
 import { deviceEditor, embedded } from '../shared/device-editor'
 import { exportBoard, readRouting } from './kicad'
-import { contactGroup } from './copper'
+import { reconnect } from './angles'
+import { contactGroup, inspectCopper, resolveTracks } from './copper'
 import { routing } from './routing'
 import { geometry, housingModel } from './mechanical'
 import { footprints } from '../components/footprints'
@@ -175,13 +176,61 @@ function targetOf(e: MouseEvent) {
   const node = (e.target as Element).closest<SVGElement>('[data-pad],[data-ref]')
   return node?.dataset.ref ?? node?.dataset.pad?.split('.')[0]
 }
+function moveParts(parts: Item[], preview = false) {
+  try {
+    const next = reconnect(board, parts, router.mode())
+    if ('tracks' in next && 'tracks' in board && next.tracks.length) {
+      if (preview) {
+        resolveTracks(next).tracks.forEach((track, i) => {
+          if (!selection.has(track.from.ref) && !selection.has(track.to.ref)) return
+          scene
+            .querySelector('[data-track="' + i + '"]')
+            ?.setAttribute('d', track.points.map((p, j) => (j ? 'L' : 'M') + p.x + ' ' + p.y).join(' '))
+        })
+      }
+      const errors = inspectCopper(next).errors
+      if (errors.length) {
+        const previous = inspectCopper(board).errors
+        const conflict = errors.find((msg) => !previous.includes(msg) || msg.includes('не завершена'))
+        if (conflict) {
+          const message = conflict + ' · Измените положение или переложите дорожку вручную.'
+          if (
+            preview ||
+            router.mode() !== 'free' ||
+            !confirm(message + ' Оставить нарушение в свободном режиме?')
+          )
+            throw Error(message)
+        }
+      }
+    }
+    if (preview) {
+      el('route-info').classList.remove('conflict')
+      el('route-info').textContent = 'Отпустите для перемещения · Esc — отмена'
+    } else {
+      board = checkBoard(next)
+      draw()
+    }
+  } catch (e) {
+    if (!preview) draw()
+    el('route-info').classList.add('conflict')
+    el('route-info').textContent = '⚠ ' + (e as Error).message
+  }
+}
+function translated(dx: number, dy: number) {
+  return board.parts.map((p) =>
+    selection.has(p.ref) ? { ...p, x: +(p.x + dx).toFixed(4), y: +(p.y + dy).toFixed(4) } : p,
+  )
+}
 function rotate() {
   if (router.active() || !selection.size) return
   const parts = board.parts.filter((p) => selection.has(p.ref))
   if (parts.some((p) => p.locked || !p.layout))
     return error(Error('Снимите фиксацию и проверьте посадочные места'))
-  for (const item of parts) item.layout = item.layout!.map(({ pad, x, y }) => ({ pad, x: -y, y: x }))
-  draw()
+  moveParts(
+    board.parts.map((p) =>
+      selection.has(p.ref) ? { ...p, layout: p.layout!.map(({ pad, x, y }) => ({ pad, x: -y, y: x })) } : p,
+    ),
+  )
 }
 function marquee(start: Point, extend: boolean) {
   const rect = svg('rect', { fill: '#50dfdb', 'fill-opacity': 0.15, stroke: '#94fff9', 'stroke-width': 0.3 })
@@ -254,23 +303,11 @@ const dragging = viewport((start, e) => {
         node.setAttribute('transform', 'translate(' + dx + ' ' + dy + ') ' + original)
       field('x').value = String(at.x)
       field('y').value = String(at.y)
+      moveParts(translated(dx, dy), true)
     },
     end(commit) {
-      if (commit) {
-        try {
-          board = checkBoard({
-            ...board,
-            parts: board.parts.map((p) =>
-              selection.has(p.ref) ? { ...p, x: +(p.x + dx).toFixed(4), y: +(p.y + dy).toFixed(4) } : p,
-            ),
-          })
-        } catch (e) {
-          draw()
-          error(e)
-          return
-        }
-      }
-      draw()
+      if (commit) moveParts(translated(dx, dy))
+      else draw()
     },
   }
 })
@@ -827,8 +864,9 @@ function error(e: unknown) {
 for (const k of ['x', 'y'] as const)
   field(k).onchange = () => {
     const v = field(k).valueAsNumber
-    if (Number.isFinite(v) && Math.abs(v) <= 2000) selected()[k] = v
-    draw()
+    if (!router.active() && Number.isFinite(v) && Math.abs(v) <= 2000)
+      moveParts(board.parts.map((p) => (p === selected() ? { ...p, [k]: v } : p)))
+    else draw()
   }
 field('locked').onchange = () => {
   if (field('locked').checked) selected().locked = true

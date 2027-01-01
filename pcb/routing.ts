@@ -1,6 +1,7 @@
-import { cursor, snap } from './viewport'
+import { cursor, snap, typing } from './viewport'
+import { convert, moveHandle, route, simplify, withPath, type Mode } from './angles'
 import { checkBoard, netName, type Board, type Track, type Routed } from './board'
-import { routed, resolveTracks, terminal, inspectCopper, type Point } from './copper'
+import { routed, resolveTracks, terminal, inspectCopper, previewCopper, type Point } from './copper'
 const el = (id: string) => document.getElementById(id)!
 const field = (id: string) => el(id) as HTMLInputElement
 const pick = el('tracks') as HTMLSelectElement
@@ -15,14 +16,72 @@ type End = Track['from']
 export function routing(current: () => Board, replace: (board: Board) => void, redraw: () => void) {
   let active = false,
     from: End | undefined,
-    bends: Point[] = [],
+    steps: Point[][] = [],
     edit = -1,
     checking = false
   let ghost: SVGPathElement | undefined, start: Point | undefined
+  const angle = field('angle')
+  const segment = el('segment') as HTMLSelectElement
+  const mode = () => angle.value as Mode
+  let flip = false,
+    hover: Point | undefined,
+    section: number | undefined
+  let original: Point[] = [],
+    check: ReturnType<typeof previewCopper>
+  const width = () => field('trace-width').valueAsNumber || 0.4
+  const layer = () => field('layer').value as Track['layer']
+  try {
+    const saved = localStorage.getItem('pcb.angle')
+    if (saved && ['45', '90', 'free'].includes(saved)) angle.value = saved
+  } catch {}
+  function hint(message: string, conflict?: string) {
+    info.classList.toggle('conflict', !!conflict)
+    info.textContent = conflict ? '⚠ ' + conflict + ' · ' + message : message
+  }
+  function geometry(p?: Point) {
+    if (section === -1) return convert(original, mode(), flip)
+    const points = [start!, ...steps.flat()]
+    if (p) points.push(...route(points.at(-1)!, p, mode(), flip).slice(1))
+    if (section === undefined) return simplify(points)
+    const end = original[section + 1]
+    return simplify([
+      ...original.slice(0, section),
+      ...points,
+      ...route(points.at(-1)!, end, mode(), flip),
+      ...original.slice(section + 2),
+    ])
+  }
+  function preview() {
+    if (!ghost || !start) return
+    const points = geometry(hover)
+    ghost.setAttribute('d', path(points))
+    const warning = points.length > 130 ? 'Больше 128 изгибов' : check(points, width(), layer())
+    ghost.setAttribute('stroke', warning ? '#ff5262' : color(layer()))
+    hint(
+      section === undefined
+        ? 'Щелчок — участок · B — изгиб · Backspace — назад · Esc — отмена'
+        : (section === -1 ? 'Вся дорожка' : 'Участок ' + (section + 1)) +
+            ' · Enter — применить · Esc — отмена',
+      warning,
+    )
+  }
+  function change(index: number, points: Point[]) {
+    try {
+      const b = routed(current()),
+        tracks = b.tracks.slice()
+      tracks[index] = withPath(tracks[index], points)
+      apply({ ...b, tracks })
+    } catch (e) {
+      hint('Переложите участок', (e as Error).message)
+    }
+  }
   function reset() {
     active = false
     from = undefined
-    bends = []
+    steps = []
+    section = undefined
+    hover = undefined
+    info.classList.remove('conflict')
     edit = -1
     info.textContent = help
   }
@@ -57,37 +116,33 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
     if (!handle) return
     const k = Number(node.dataset.index)
     const original = t.points.map(({ x, y }) => ({ x, y }))
+    const inspect = previewCopper(b, index, t.net)
     let points = original
     const preview = line(original, t.width, t.layer)
-    preview.setAttribute('stroke', '#fff5a2')
+    preview.setAttribute('pointer-events', 'none')
     preview.setAttribute('stroke-dasharray', '1 .6')
+    if (handle === 'segment') segment.value = String(k)
+    const angle = mode()
     return {
       move(p: Point, event: PointerEvent) {
-        points = original.slice()
-        if (handle === 'bend') points[k] = snap(p, event)
-        else {
-          const delta = snap({ x: p.x - start.x, y: p.y - start.y }, event)
-          const shift = (q: Point) => ({ x: +(q.x + delta.x).toFixed(5), y: +(q.y + delta.y).toFixed(5) })
-          points[k] = shift(original[k])
-          points[k + 1] = shift(original[k + 1])
-          // Terminal centres never move. Insert a dogleg at a terminal segment.
-          if (k === 0) points.unshift(original[0])
-          if (k + 2 === original.length) points.push(original.at(-1)!)
-        }
+        const value = handle === 'bend' ? snap(p, event) : snap({ x: p.x - start.x, y: p.y - start.y }, event)
+        points = moveHandle(original, k, handle, value, angle)
         preview.setAttribute('d', path(points))
+        const warning = inspect(points, t.width, t.layer)
+        preview.setAttribute('stroke', warning ? '#ff5262' : '#fff5a2')
+        hint('Отпустите для фиксации · Esc — отмена', warning)
       },
       end(commit: boolean) {
         preview.remove()
-        if (!commit) return
-        const tracks = b.tracks.slice()
-        tracks[index] = { ...tracks[index], bends: points.slice(1, -1) }
-        apply({ ...b, tracks })
+        if (commit) change(index, points)
+        else redraw()
       },
     }
   }
   function paint() {
     const b = routed(current())
     const { pads, tracks } = resolveTracks(b)
+    padMap = pads
     const prev = pick.value
     pick.replaceChildren(
       new Option('Выберите дорожку', ''),
@@ -98,11 +153,27 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
     )
     pick.value = prev
     const index = Number(pick.value)
+    const selectedTrack = pick.value ? tracks[index] : undefined
+    const selectedSegment = segment.value
+    segment.replaceChildren(
+      ...(selectedTrack?.points.slice(1) ?? []).map((_, i) => new Option(String(i + 1), String(i))),
+    )
+    if (+selectedSegment < segment.length) segment.selectedIndex = +selectedSegment
+    segment.disabled = field('reroute').disabled = active || !selectedTrack
+    field('convert').disabled = active || !selectedTrack || mode() === 'free'
+    field('convert').textContent = mode() === 'free' ? 'Преобразовать' : 'В ' + mode() + '°'
+    field('commit-route').hidden = section === undefined
+    angle.disabled = section === -1
+    field('layer').disabled = field('trace-width').disabled = section !== undefined
+    field('flip').disabled = mode() === 'free'
+    el('flip').textContent = flip ? '⌞' : '⌝'
+    el('mode').textContent = layer() + ' · ' + (mode() === 'free' ? 'Свободный' : mode() + '°')
+    info.classList.remove('conflict')
     field('track-style').disabled =
       field('retrace').disabled =
       field('remove-track').disabled =
         active || !pick.value
-    field('back').disabled = bends.length === 0
+    field('back').disabled = steps.length === 0
     field('cancel').disabled = !active
     field('rules').disabled = pick.disabled = active
     el('trace').setAttribute('aria-pressed', String(active))
@@ -153,13 +224,27 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
     ghost = undefined
     start = from ? pads.get(terminal(from)) : undefined
     if (active) {
-      info.textContent = from
-        ? 'Начало ' + terminal(from) + ' · Щёлкните для изгиба или выберите вторую площадку. Esc — отмена.'
-        : 'Выберите площадку первого вывода. Нужны проверенные посадочные места.'
-      if (start) {
-        ghost = line([start, ...bends], field('trace-width').valueAsNumber || 0.4, field('layer').value)
+      info.textContent = 'Выберите площадку первого вывода'
+      if (start && from) {
+        const source = pads.get(terminal(from))!
+        original = edit >= 0 ? tracks[edit].points : []
+        if (section !== undefined && section >= 0) start = original[section]
+        for (const pad of scene.querySelectorAll<SVGElement>('[data-pad]')) {
+          const target = pads.get(pad.dataset.pad!)
+          if (
+            section === undefined &&
+            target &&
+            target !== source &&
+            target.net === source.net &&
+            (edit < 0 || terminal(target) === terminal(tracks[edit].to))
+          )
+            pad.classList.add('target')
+        }
+        check = previewCopper(b, edit < 0 ? tracks.length : edit, source.net)
+        ghost = line([], width(), layer())
         ghost.setAttribute('pointer-events', 'none')
         ghost.setAttribute('stroke-dasharray', '1 .6')
+        preview()
       }
     } else if (pick.value) {
       const t = tracks[index]
@@ -205,34 +290,53 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
     } else el('violations').textContent = ''
   }
   function pin(end: End) {
-    if (!active) return false
+    if (!active || section !== undefined) return
     if (!from) {
       from = end
       redraw()
-      return true
+      return
     }
-    const b = routed(current())
-    const t: Track = {
-      from,
-      to: end,
-      bends,
-      width: field('trace-width').valueAsNumber,
-      layer: field('layer').value as Track['layer'],
+    const b = routed(current()),
+      tracks = b.tracks.slice()
+    const { pads } = resolveTracks(b)
+    const dest = pads.get(terminal(end))!
+    if (dest.net !== pads.get(terminal(from))!.net || terminal(end) === terminal(from))
+      return hint('Выберите другой вывод', 'Нужны две разные площадки одной сети')
+    if (edit >= 0 && terminal(end) !== terminal(tracks[edit].to))
+      return hint('Выберите ' + terminal(tracks[edit].to), 'Нельзя менять связь при перекладке')
+    if (!field('trace-width').reportValidity()) return
+    try {
+      tracks[edit < 0 ? tracks.length : edit] = withPath(
+        { from, to: end, bends: [], width: width(), layer: layer() },
+        geometry(dest),
+      )
+      apply({ ...b, tracks })
+    } catch (e) {
+      hint('Исправьте маршрут', (e as Error).message)
     }
-    const tracks = b.tracks.slice()
-    tracks[edit < 0 ? tracks.length : edit] = t
-    apply({ ...b, tracks })
-    return true
   }
+  let padMap: ReturnType<typeof resolveTracks>['pads']
   scene.addEventListener('pointermove', (event) => {
-    if (start && ghost) ghost.setAttribute('d', path([start, ...bends, snap(cursor(event), event)]))
+    if (!ghost || section === -1) return
+    const key = (event.target as Element).closest<SVGElement>('[data-pad]')?.dataset.pad
+    hover = (key && padMap.get(key)) || snap(cursor(event), event)
+    preview()
+  })
+  scene.addEventListener('pointerleave', () => {
+    hover = undefined
+    preview()
   })
   scene.addEventListener('click', (event) => {
-    if (!active || !from) return
+    if (!active || !start || section === -1) return
     const p = snap(cursor(event), event)
-    if (p.x < 0 || p.y < 0 || p.x > current().width || p.y > current().height || bends.length >= 128) return
-    bends.push(p)
-    redraw()
+    if (p.x < 0 || p.y < 0 || p.x > current().width || p.y > current().height) return
+    const leg = route(steps.at(-1)?.at(-1) ?? start, p, mode(), flip).slice(1)
+    if (!leg.length) return
+    if (geometry(p).length > 130) return hint('Отмените последний участок', 'Больше 128 изгибов')
+    steps.push(leg)
+    hover = undefined
+    field('back').disabled = false
+    preview()
   })
   function cancel() {
     reset()
@@ -246,16 +350,47 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
     redraw()
   }
   el('cancel').onclick = cancel
+  el('commit-route').onclick = () => {
+    if (section !== undefined) change(edit, geometry(hover))
+  }
+  el('back').onclick = () => {
+    steps.pop()
+    hover = undefined
+    redraw()
+  }
+  el('flip').onclick = () => {
+    flip = !flip
+    el('flip').textContent = flip ? '⌞' : '⌝'
+    preview()
+  }
+  angle.onchange = () => {
+    try {
+      localStorage.setItem('pcb.angle', mode())
+    } catch {}
+    redraw()
+  }
   document.addEventListener('keydown', (e) => {
     if (active && e.key === 'Escape') {
       e.preventDefault()
       cancel()
+      return
+    }
+    if (typing(e)) return
+    if (e.code === 'KeyA' && !angle.disabled) {
+      angle.value = mode() === '45' ? '90' : mode() === '90' ? 'free' : '45'
+      angle.dispatchEvent(new Event('change'))
+    }
+    if (!active) return
+    if (e.code === 'KeyB') el('flip').click()
+    if (e.key === 'Backspace') {
+      e.preventDefault()
+      el('back').click()
+    }
+    if (e.key === 'Enter' && section !== undefined) {
+      e.preventDefault()
+      el('commit-route').click()
     }
   })
-  el('back').onclick = () => {
-    bends.pop()
-    redraw()
-  }
   el('track-style').onclick = () => {
     if (!field('trace-width').reportValidity()) return
     const b = routed(current())
@@ -268,7 +403,11 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
     }
     apply({ ...b, tracks })
   }
-  el('retrace').onclick = () => {
+  el('convert').onclick = () => begin(-1)
+  el('reroute').onclick = () => begin(+segment.value)
+  el('retrace').onclick = () => begin()
+  function begin(part?: number) {
+    section = part
     edit = Number(pick.value)
     const t = routed(current()).tracks[edit]
     from = t.from
@@ -299,6 +438,7 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
     apply({ ...b, rules })
   }
   return {
+    mode,
     pin,
     drag,
     paint,

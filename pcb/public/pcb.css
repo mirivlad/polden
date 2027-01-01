@@ -128,3 +128,5 @@ input[type=file]{display:block;width:100%;margin-top:5px}
   #status{margin-left:0}
   nav details>div{left:8px;max-width:95vw}
 }
+[data-pad].target>*:first-child{stroke:#70ffaf;stroke-width:.35}
+#route-info.conflict{color:#982d20;background:#fff0d9}
