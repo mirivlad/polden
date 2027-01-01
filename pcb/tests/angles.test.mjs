@@ -88,3 +88,10 @@ test('local rules include other copper, edge and drill', () => {
   const hole = board.mechanics.holes[0]
   assert.match(test([p(hole.x - 2, hole.y), hole], 0.4, 'F.Cu'), /Отверстие/)
 })
+
+test('remove short reversals next to off-grid pads', () =>
+  assert.deepEqual(simplify([p(55, 13), p(80, 13), p(79.92, 13), p(79.92, 25)]), [
+    p(55, 13),
+    p(79.92, 13),
+    p(79.92, 25),
+  ]))

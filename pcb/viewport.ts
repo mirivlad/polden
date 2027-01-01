@@ -4,9 +4,15 @@ const field = (id: string) => document.getElementById(id) as HTMLInputElement
 let fitBox: number[] = []
 let zoom = 1
 
+// All tools processing the same input sample use the same transform.
+const positions = new WeakMap<MouseEvent, Point>()
 export function cursor(event: MouseEvent) {
+  const cached = positions.get(event)
+  if (cached) return cached
   const { x, y } = new DOMPoint(event.clientX, event.clientY).matrixTransform(scene.getScreenCTM()!.inverse())
-  return { x, y }
+  const position = { x, y }
+  positions.set(event, position)
+  return position
 }
 export function snap(p: Point, event: MouseEvent) {
   const step = !event.altKey && field('snap').checked ? Number(field('step').value) : 0.001
@@ -15,14 +21,15 @@ export function snap(p: Point, event: MouseEvent) {
 }
 
 function setView(box: number[]) {
+  // Read before changing the viewBox. A getScreenCTM() after it forces layout of every SVG element.
+  const scale = Math.min(scene.clientWidth / box[2], scene.clientHeight / box[3])
   scene.setAttribute('viewBox', box.join(' '))
   field('zoom').textContent = Math.round(100 * zoom) + '%'
   const spacing = Number(field('step').value)
   field('pitch').textContent =
     (field('snap').checked ? 'Шаг ' : 'Без привязки · ') + display(spacing) + ' ' + field('units').value
   const pattern = scene.querySelector('pattern')
-  if (!pattern) return
-  const scale = scene.getScreenCTM()!.a
+  if (!pattern || scale <= 0) return
   let visible = spacing
   while (scale > 0 && visible * scale < 5) visible *= 2
   for (const key of ['width', 'height']) pattern.setAttribute(key, String(visible))

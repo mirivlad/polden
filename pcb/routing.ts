@@ -37,7 +37,8 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
   } catch {}
   function hint(message: string, conflict?: string) {
     info.classList.toggle('conflict', !!conflict)
-    info.textContent = conflict ? '⚠ ' + conflict + ' · ' + message : message
+    const text = conflict ? '⚠ ' + conflict + ' · ' + message : message
+    if (info.textContent !== text) info.textContent = text
   }
   function geometry(p?: Point) {
     if (section === -1) return convert(original, mode(), flip)
@@ -399,7 +400,7 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
   }
   let padMap: ReturnType<typeof resolveTracks>['pads']
   scene.addEventListener('pointermove', (event) => {
-    if (!ghost || section === -1) return
+    if (!ghost || section === -1 || scene.classList.contains('drag')) return
     const key = (event.target as Element).closest<SVGElement>('[data-pad]')?.dataset.pad
     hover = (key && padMap.get(key)) || snap(cursor(event), event)
     preview()
@@ -446,6 +447,7 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
     preview()
   }
   angle.onchange = () => {
+    angle.blur()
     try {
       localStorage.setItem('pcb.angle', mode())
     } catch {}

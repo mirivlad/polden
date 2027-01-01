@@ -564,10 +564,11 @@ document.addEventListener('keydown', (e) => {
     const pad =
       (pointer?.target as Element | undefined)?.closest<SVGElement>('[data-pad]')?.dataset.pad ?? selectedPad
     el('trace').click()
-    if (pad)
-      scene
-        .querySelector<SVGElement>('[data-pad="' + CSS.escape(pad) + '"]')
-        ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    if (pad) {
+      const [ref, id] = pad.split('.')
+      if (board.parts.find((p) => p.ref === ref)?.layout?.some((p) => p.pad === id))
+        router.pin({ ref, pad: id })
+    }
     return
   }
   if (!['turn', 'edit', 'move', 'glide'].includes(cmd ?? '') && e.key !== 'Delete') return
@@ -770,6 +771,7 @@ function inspectSelection() {
             : item
               ? 'Компонент ' + item.ref
               : 'Плата'
+  if (el('inspector').textContent !== label) el('right').scrollTop = 0
   el('inspector').textContent = label
   el('details').textContent = t
     ? 'Сегмент ' + (+field('segment').value + 1) + ' · ' + el('route-info').textContent
@@ -784,7 +786,7 @@ function inspectSelection() {
   const hide = !!t || !!mechanicalFocus || !item
   el('properties').hidden = hide
   el('focus').hidden = hide
-  if (mechanicalFocus) {
+  if (mechanicalFocus && !t) {
     const h = geometry(board).holes[handleIndex]
     if (mechanicalFocus === 'hole' && h)
       el('details').textContent =
@@ -884,8 +886,8 @@ function draw() {
     }
     const extents = bounds(part)
     for (const [kind, text, at] of [
-      ['refs', part.ref, Math.min(-1, extents.top) - 0.65],
-      ['values', part.marking, Math.max(1, extents.bottom) + 1.9],
+      ['refs', part.ref, Math.min(-dy + 0.4, extents.top) - 0.65],
+      ['values', part.marking, Math.max(dy - 0.4, extents.bottom) + 1.9],
     ] as const) {
       const size = kind === 'refs' ? 1.9 : 1.55
       svg(
@@ -920,7 +922,7 @@ function draw() {
         visited.add(key)
       }
       const contact = svg('g', { 'data-pad': part.ref + '.' + (pin.pad ?? pin.role) }, group)
-      if (pin.pad === '1')
+      if (pin.pad === '1' && layout)
         svg(
           'rect',
           {
@@ -1040,7 +1042,10 @@ function draw() {
   el('part-count').textContent = String(board.parts.length)
   el('focus').textContent =
     selection.size > 1 ? 'Выбрано ' + selection.size + ' · ' + ref.value : ref.value || 'Нет выделения'
-  el('pointer').setAttribute('aria-pressed', String(!router.active()))
+  el('pointer').setAttribute(
+    'aria-pressed',
+    String(!router.active() && !placing && !measuring && !scene.classList.contains('track-tool')),
+  )
   el('tool').textContent = router.active() ? 'Дорожка' : 'Выбор · ' + selection.size
   el('status').textContent =
     board.parts.length +

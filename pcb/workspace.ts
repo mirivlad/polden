@@ -164,6 +164,7 @@ export function workspace(redraw: () => void) {
     else if (node instanceof HTMLSelectElement && Array.from(node.options).some((o) => o.value === prefs[id]))
       node.value = prefs[id]
     node.onchange = () => {
+      if (node instanceof HTMLSelectElement) node.blur()
       prefs[id] = check ? String(+node.checked) : node.value
       save()
       units()

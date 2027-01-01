@@ -20,7 +20,7 @@ export function simplify(points: Point[]) {
         b = result.at(-1)!
       const ab = delta(a, b),
         bp = delta(b, p)
-      if (Math.abs(cross(ab, bp)) > 1e-10 * Math.min(length(ab), length(bp)) || dot(ab, bp) < 0) break
+      if (Math.abs(cross(ab, bp)) > 1e-10 * Math.min(length(ab), length(bp))) break
       result.pop()
     }
     if (!result.length || !same(result.at(-1)!, p)) result.push(p)
@@ -31,7 +31,13 @@ export function simplify(points: Point[]) {
 // Each click fixes one leg, including its optional elbow.
 export function route(a: Point, b: Point, mode: Mode, flip = false) {
   const { x, y } = delta(a, b)
-  if (mode === 'free' || !x || !y) return simplify([a, b])
+  if (
+    mode === 'free' ||
+    Math.abs(x) < 1e-10 ||
+    Math.abs(y) < 1e-10 ||
+    (mode === '45' && Math.abs(Math.abs(x) - Math.abs(y)) < 1e-10)
+  )
+    return simplify([a, b])
   const diagonal = Math.min(Math.abs(x), Math.abs(y))
   const dx = Math.sign(x) * diagonal,
     dy = Math.sign(y) * diagonal
