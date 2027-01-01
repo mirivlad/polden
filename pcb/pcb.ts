@@ -266,7 +266,16 @@ let handleIndex = 0
 let selectedPad = '',
   mechanicalFocus = ''
 let pointer: PointerEvent | undefined
-let placing = false
+function movePreview() {
+  const nodes = Array.from(scene.querySelectorAll<SVGElement>('[data-ref],[data-pad]'))
+    .filter((node) => selection.has(node.dataset.ref ?? node.dataset.pad!.split('.')[0]))
+    .map((node) => ({ node, original: node.getAttribute('transform') }))
+  return (dx: number, dy: number) => {
+    for (const { node, original } of nodes)
+      node.setAttribute('transform', 'translate(' + dx + ' ' + dy + ') ' + original)
+  }
+}
+let placing: ReturnType<typeof movePreview> | undefined
 function chooseHover() {
   if (!pointer) return
   const id = targetOf(pointer)
@@ -292,13 +301,13 @@ function beginMove(connected: boolean) {
     return
   }
   if (board.parts.some((p) => selection.has(p.ref) && p.locked)) return error(Error('Снимите фиксацию'))
-  placing = true
+  placing = movePreview()
   el(connected ? 'glide' : 'move').setAttribute('aria-pressed', 'true')
   el('pointer').setAttribute('aria-pressed', 'false')
   el('route-info').textContent = 'Выберите новое положение · Esc — отмена'
 }
 function stopMove() {
-  placing = false
+  placing = undefined
   for (const id of ['move', 'glide']) el(id).setAttribute('aria-pressed', 'false')
 }
 function position(e: PointerEvent) {
@@ -309,11 +318,7 @@ scene.addEventListener('pointermove', (e) => {
   pointer = e
   if (!placing) return
   const d = position(e)
-  for (const node of scene.querySelectorAll<SVGElement>('[data-ref],[data-pad]')) {
-    const item = board.parts.find((p) => p.ref === (node.dataset.ref ?? node.dataset.pad?.split('.')[0]))
-    if (item && selection.has(item.ref))
-      node.setAttribute('transform', 'translate(' + (item.x + d.x) + ' ' + (item.y + d.y) + ')')
-  }
+  placing(d.x, d.y)
   moveParts(translated(d.x, d.y), true)
 })
 scene.addEventListener('pointerleave', () => (pointer = undefined))
@@ -429,9 +434,7 @@ const dragging = viewport((start, e) => {
     error(Error('Позиция зафиксирована'))
     return
   }
-  const nodes = Array.from(scene.querySelectorAll<SVGElement>('[data-ref],[data-pad]'))
-    .filter((node) => selection.has(node.dataset.ref ?? node.dataset.pad!.split('.')[0]))
-    .map((node) => ({ node, original: node.getAttribute('transform') }))
+  const previewMove = movePreview()
   let dx = 0,
     dy = 0
   return {
@@ -439,8 +442,7 @@ const dragging = viewport((start, e) => {
       const at = snap({ x: part.x + p.x - start.x, y: part.y + p.y - start.y }, ev)
       dx = at.x - part.x
       dy = at.y - part.y
-      for (const { node, original } of nodes)
-        node.setAttribute('transform', 'translate(' + dx + ' ' + dy + ') ' + original)
+      previewMove(dx, dy)
       field('x').value = String(at.x)
       field('y').value = String(at.y)
       moveParts(translated(dx, dy), true)
@@ -618,7 +620,7 @@ const log = new BoardHistory()
 let draftId = ''
 const standalone = parent === window
 function dirty() {
-  return placing || log.dirty || !!el('mechanical-error').textContent || router.active() || mechanics.active()
+  return !!placing || log.dirty || !!el('mechanical-error').textContent || router.active() || mechanics.active()
 }
 function canReplace() {
   return !dirty() || confirm('В проекте есть несохранённые изменения. Заменить текущую плату?')
@@ -1162,6 +1164,10 @@ function draw() {
   field('replace-part').disabled = field('delete-part').disabled =
     !item || !!item.locked || selection.size > 1
   inspectSelection()
+  if (placing) {
+    if (item) placing = movePreview()
+    else stopMove()
+  }
   if (!item) return
   field('locked').checked = !!item.locked
   field('x').disabled = field('y').disabled = !!item.locked

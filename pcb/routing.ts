@@ -43,7 +43,7 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
   function validate(next: Board, moving?: Set<string>) {
     const conflict = copperChange(current(), next, moving)
     if (!conflict) return
-    const message = conflict + ' · Измените положение или переложите дорожку вручную.'
+    const message = active ? conflict : conflict + ' · Измените положение или переложите дорожку вручную.'
     if (moving || mode() !== 'free' || !confirm(message + ' Оставить нарушение в свободном режиме?'))
       throw Error(message)
   }

@@ -130,11 +130,16 @@ for (const type of [chromium, firefox]) {
         await page.selectOption('#angle', 'free')
         if (action === 'route') {
           await page.click('#trace')
-          await click(65.08, 20)
+          await page.click('[data-pad="R1.2"]')
+          await page.waitForSelector('[data-pad="R2.1"].target')
           await click(6, 20)
           await click(6, 6)
         }
         for (const allow of [false, true]) {
+          if (action === 'route') {
+            await page.hover('[data-pad="R2.1"].target')
+            await page.waitForSelector('path[stroke="#ff5262"]')
+          }
           const dialog = page.waitForEvent('dialog').then(async (d) => {
             assert.equal(d.type(), 'confirm')
             assert.match(d.message(), /свободном режиме/)
@@ -142,9 +147,12 @@ for (const type of [chromium, firefox]) {
             else await d.dismiss()
           })
           if (action === 'move') await drag([60, 20], [65, 60])
-          else await click(70.08, 60)
+          else await page.click('[data-pad="R2.1"].target')
           await dialog
-          if (!allow) await clean()
+          if (!allow) {
+            await clean()
+            assert.match(await page.textContent('#route-info'), /пересечение/)
+          }
         }
         const changed = await save()
         assert.ok(inspectCopper(changed).errors.length >= 2)
