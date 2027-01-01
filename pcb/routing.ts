@@ -2,7 +2,15 @@ import { action } from './workspace'
 import { cursor, snap, typing, focusPoint, display } from './viewport'
 import { convert, moveHandle, route, simplify, withPath, type Mode } from './angles'
 import { checkBoard, netName, type Board, type Track, type Routed } from './board'
-import { routed, resolveTracks, terminal, inspectCopper, previewCopper, type Point } from './copper'
+import {
+  copperChange,
+  routed,
+  resolveTracks,
+  terminal,
+  inspectCopper,
+  previewCopper,
+  type Point,
+} from './copper'
 const el = (id: string) => document.getElementById(id)!
 const field = (id: string) => el(id) as HTMLInputElement
 const pick = el('tracks') as HTMLSelectElement
@@ -29,8 +37,16 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
     section: number | undefined
   let original: Point[] = [],
     check: ReturnType<typeof previewCopper>
-  const width = () => field('trace-width').valueAsNumber || 0.4
-  const layer = () => field('layer').value as Track['layer']
+  const editing = () => (edit < 0 ? undefined : routed(current()).tracks[edit])
+  const width = () => editing()?.width ?? (field('trace-width').valueAsNumber || 0.4)
+  const layer = () => editing()?.layer ?? (field('layer').value as Track['layer'])
+  function validate(next: Board, moving?: Set<string>) {
+    const conflict = copperChange(current(), next, moving)
+    if (!conflict) return
+    const message = conflict + ' · Измените положение или переложите дорожку вручную.'
+    if (moving || mode() !== 'free' || !confirm(message + ' Оставить нарушение в свободном режиме?'))
+      throw Error(message)
+  }
   try {
     const saved = localStorage.getItem('pcb.angle')
     if (saved && ['45', '90', 'free'].includes(saved)) angle.value = saved
@@ -90,11 +106,13 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
   function apply(b: Routed) {
     try {
       const next = checkBoard(b)
+      validate(next)
       reset()
       checking = true
       replace(next)
     } catch (e) {
-      info.textContent = (e as Error).message
+      if (!active) redraw()
+      hint(active ? 'Исправьте маршрут или нажмите Esc' : 'Изменение отменено', (e as Error).message)
     }
   }
   function line(points: Point[], width: number, layer: string) {
@@ -171,6 +189,10 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
     pick.value = prev
     const index = Number(pick.value)
     const selectedTrack = pick.value ? tracks[index] : undefined
+    el('track-fields').hidden = !selectedTrack
+    field('track-width').value = selectedTrack ? String(selectedTrack.width) : ''
+    field('track-layer').value = selectedTrack?.layer ?? ''
+    field('track-width').disabled = field('track-layer').disabled = active
     const selectedSegment = segment.value
     segment.replaceChildren(
       ...(selectedTrack?.points.slice(1) ?? []).map((_, i) => new Option(String(i + 1), String(i))),
@@ -181,7 +203,7 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
     field('convert').textContent = mode() === 'free' ? 'Преобразовать' : 'В ' + mode() + '°'
     field('commit-route').hidden = section === undefined
     angle.disabled = section === -1
-    field('layer').disabled = field('trace-width').disabled = section !== undefined
+    field('layer').disabled = field('trace-width').disabled = edit >= 0
     field('flip').disabled = mode() === 'free'
     el('flip').textContent = flip ? '⌞' : '⌝'
     el('mode').textContent = layer() + ' · ' + (mode() === 'free' ? 'Свободный' : mode() + '°')
@@ -246,9 +268,7 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
           }
         })
         pick.value = String(i)
-        field('net').value = String(t.net)
-        el('copper').setAttribute('open', '')
-        redraw()
+        pick.dispatchEvent(new Event('change'))
         segment.value = String(nearest)
         segment.dispatchEvent(new Event('change'))
       }
@@ -319,7 +339,8 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
         scene.append(marker)
       })
       const count = pending.reduce((sum, p) => sum + p.count, 0)
-      el('violations').classList.toggle('clean', !errors.length && !count)
+      if (!errors.length && !count && !panel.classList.contains('clean')) panel.open = false
+      panel.classList.toggle('clean', !errors.length && !count)
       el('totals').textContent =
         'Дорожек ' + tracks.length + ' · нарушений ' + errors.length + ' · осталось соединений ' + count
       const findings = el('findings')
@@ -387,7 +408,7 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
       return hint('Выберите другой вывод', 'Нужны две разные площадки одной сети')
     if (edit >= 0 && terminal(end) !== terminal(tracks[edit].to))
       return hint('Выберите ' + terminal(tracks[edit].to), 'Нельзя менять связь при перекладке')
-    if (!field('trace-width').reportValidity()) return
+    if (edit < 0 && !field('trace-width').reportValidity()) return
     try {
       tracks[edit < 0 ? tracks.length : edit] = withPath(
         { from, to: end, bends: [], width: width(), layer: layer() },
@@ -479,14 +500,14 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
     }
   })
   el('track-style').onclick = () => {
-    if (!field('trace-width').reportValidity()) return
+    if (!pick.value || !field('track-width').reportValidity()) return
     const b = routed(current())
     const tracks = b.tracks.slice()
     const i = Number(pick.value)
     tracks[i] = {
       ...tracks[i],
-      layer: field('layer').value as Track['layer'],
-      width: field('trace-width').valueAsNumber,
+      layer: field('track-layer').value as Track['layer'],
+      width: field('track-width').valueAsNumber,
     }
     apply({ ...b, tracks })
   }
@@ -499,8 +520,6 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
     const t = routed(current()).tracks[edit]
     from = t.from
     active = true
-    field('trace-width').value = String(t.width)
-    field('layer').value = t.layer
     redraw()
   }
   el('remove-track').onclick = () => {
@@ -510,14 +529,23 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
     apply({ ...b, tracks: b.tracks.filter((_, k) => k !== i) })
   }
   pick.onchange = () => {
-    if (pick.value) field('net').value = String(resolveTracks(routed(current())).tracks[+pick.value].net)
+    if (pick.value) {
+      field('net').value = String(resolveTracks(routed(current())).tracks[+pick.value].net)
+      el('copper').setAttribute('open', '')
+      segment.value = ''
+    }
     redraw()
   }
-  for (const k of ['layer', 'trace-width']) field(k).onchange = redraw
+  field('trace-width').oninput = () => {
+    if (ghost) {
+      ghost.setAttribute('stroke-width', String(width()))
+      preview()
+    }
+  }
   el('check-copper').onclick = () => {
-    panel.open = true
     checking = true
     redraw()
+    panel.open = !panel.classList.contains('clean')
   }
   el('rules').onclick = () => {
     const b = routed(current())
@@ -530,6 +558,7 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
   }
   return {
     mode,
+    validate,
     pin,
     drag,
     paint,
@@ -537,7 +566,7 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
     load() {
       reset()
       pick.value = ''
-      checking = 'tracks' in current()
+      checking = true
       const { rules } = routed(current())
       for (const k of keys) field(k).value = String(rules[k])
     },

@@ -128,8 +128,40 @@
 <option value="space-x">Распределить по X</option><option value="space-y">Распределить по Y</option>
 </select></label><button id="align">Выровнять группу</button></div>
 
+<div id="part-tools"><button id="turn" title="Повернуть на 90° по часовой стрелке">↻ 90°</button>
+<button data-action="glide" id="group-move">Переместить с дорожками</button></div>
+<div id="vertex-fields" hidden><label>X, мм<input id="vertex-x" type="number" step="any"></label>
+<label>Y, мм<input id="vertex-y" type="number" step="any"></label></div>
+<div id="properties"><button id="edit-part">Свойства</button><button id="replace-part">Заменить</button><button id="delete-part">Удалить</button><p id="package"></p>
+<label><input id="locked" type="checkbox"> Зафиксировать позицию и поворот</label>
+<div id="coords">
+<label>X, мм<input id="x" type="number" step="0.1"></label>
+<label>Y, мм<input id="y" type="number" step="0.1"></label>
+</div>
+<table><thead><tr><th>Ножка</th><th>Имя</th><th title="Контактная площадка">Контакт</th><th>Сеть</th></tr></thead><tbody></tbody></table>
+<details id="catalog">
+<summary>Выбрать посадочное место</summary>
+<label>Фильтр<input id="pattern" type="search" placeholder="DIP, TO-92, 2.54…"></label>
+<select id="patterns" size="5" aria-label="Посадочные места"></select>
+<p id="pattern-info"></p>
+<svg id="preview" aria-label="Центры площадок со стороны деталей"></svg>
+<div id="pin-map"></div>
+<button id="place">Применить к позиции</button>
+<p id="place-error" role="alert"></p>
+</details>
+<label class="pad-file">Проверить площадки KiCad…<input id="footprint" type="file" accept=".kicad_mod"></label>
+<p id="report"></p>
+</div>
 <details id="copper">
 <summary>Дорожки и зазоры</summary>
+<label>Дорожка <select id="tracks"></select></label>
+<div id="track-fields" hidden>
+<label>Слой<select id="track-layer"><option value="F.Cu">Верх · F.Cu</option><option value="B.Cu">Низ · B.Cu</option></select></label>
+<label>Ширина, мм<input id="track-width" type="number" step="any" min="0.05" max="10" required></label>
+<label>Сегмент <select id="segment"></select></label>
+<button id="reroute">Переложить участок</button> <button id="convert">Преобразовать</button>
+<button id="track-style">Применить ширину и слой</button> <button id="retrace">Переложить</button> <button id="remove-track">Удалить</button>
+</div>
 <p>Сквозные круглые площадки по всей плате. Размеры в мм. Уточните по чертежам деталей.</p>
 <div class="sizes">
 <label>Площадка Ø<input type="number" id="diameter" min="0.2" max="12" step="0.05"></label>
@@ -137,10 +169,6 @@
 <label>Зазор<input type="number" id="clearance" min="0.05" max="10" step="0.05"></label>
 </div>
 <button id="rules">Применить размеры</button>
-<label>Дорожка <select id="tracks"></select></label>
-<label>Сегмент <select id="segment"></select></label>
-<button id="reroute">Переложить участок</button> <button id="convert">Преобразовать</button>
-<button id="track-style">Применить ширину и слой</button> <button id="retrace">Переложить</button> <button id="remove-track">Удалить</button>
 </details>
 <details id="mechanics">
 <summary>Плата, крепления и разъёмы</summary>
@@ -155,27 +183,6 @@
 <p>САПР получит контур, крепёжные отверстия и заданные здесь габариты разъёмов. Разъём можно вынести за край. Электрические связи остаются в .ppcb.</p>
 <p id="mechanical-error" role="alert"></p>
 </details>
-<h3 id="focus">Позиция</h3>
-<div id="properties"><button id="edit-part">Свойства</button><button id="replace-part">Заменить</button><button id="delete-part">Удалить</button><p id="package"></p>
-<label><input id="locked" type="checkbox"> Зафиксировать позицию и поворот</label>
-<div id="coords">
-<label>X, мм<input id="x" type="number" step="0.1"></label>
-<label>Y, мм<input id="y" type="number" step="0.1"></label>
-<button id="turn" title="Повернуть на 90° по часовой стрелке">↻ 90°</button>
-</div>
-<details id="catalog">
-<summary>Выбрать посадочное место</summary>
-<label>Фильтр<input id="pattern" type="search" placeholder="DIP, TO-92, 2.54…"></label>
-<select id="patterns" size="5" aria-label="Посадочные места"></select>
-<p id="pattern-info"></p>
-<svg id="preview" aria-label="Центры площадок со стороны деталей"></svg>
-<div id="pin-map"></div>
-<button id="place">Применить к позиции</button>
-<p id="place-error" role="alert"></p>
-</details>
-<label>Проверить площадки KiCad<input id="footprint" type="file" accept=".kicad_mod"></label>
-<p id="report"></p>
-<table><thead><tr><th>Ножка</th><th>Имя</th><th>Площадка</th><th>Сеть</th></tr></thead><tbody></tbody></table></div>
 </aside>
 </main>
 <footer id="statusbar"><span id="tool">Выбор</span><span id="position">X — Y —</span><span id="mode"></span><span id="pitch"></span><span id="zoom">100%</span><button id="draft-state"></button><span id="status" role="status"></span></footer>

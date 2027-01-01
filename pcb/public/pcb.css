@@ -211,3 +211,23 @@ nav details>div,#context{max-height:70vh;overflow-y:auto}
 #findings button{text-align:left;font-size:12px}
 #findings button[data-level=error]{border-left:4px solid #ec604e}
 #findings button[data-level=pending]{border-left:4px solid #e8ad36}
+#right>details{border-top:1px solid var(--line);margin-top:10px;padding-block:10px}
+#right.mechanical #copper{order:1}
+#details{white-space:pre-line;line-height:1.55}
+#part-tools{margin:0 0 9px}
+#properties table{table-layout:fixed;margin-bottom:12px}
+#properties th{font-size:11px}
+#package{font-size:12px;line-height:1.5;margin:8px 0}
+#track-fields{padding-bottom:10px;border-bottom:1px solid var(--line)}
+#track-fields button{margin-bottom:4px}
+#holes .current{outline:2px solid var(--green);outline-offset:2px}
+#mechanics:has(.current) #holes{display:flex;flex-direction:column}
+#holes .current{order:-1}
+@media(max-width:760px){.toggle-right #right{display:grid}}
+
+.pad-file{position:relative;border:1px solid var(--line);border-radius:5px;padding:7px;cursor:pointer}
+.pad-file input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.pad-file:focus-within{outline:2px solid var(--green)}
+#package span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#properties>button{margin:0 3px 4px 0}
+#properties th:nth-child(3){width:29%}

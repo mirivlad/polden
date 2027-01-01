@@ -91,6 +91,9 @@ const icons: Record<string, string> = {
   'zoom-in': 'M3 10a7 7 0 1 0 14 0 7 7 0 1 0-14 0 M15 15l6 6 M6 10h8 M10 6v8',
   'zoom-out': 'M3 10a7 7 0 1 0 14 0 7 7 0 1 0-14 0 M15 15l6 6 M6 10h8',
 }
+export function showInspector() {
+  if (!get('right').getClientRects().length) get('toggle-right').click()
+}
 export function workspace(redraw: () => void) {
   for (const [id, path] of Object.entries(icons)) {
     const b = get(id)
@@ -187,6 +190,7 @@ export function workspace(redraw: () => void) {
   }
   get('import-board').onclick = () => get('from-kicad').click()
   get('rules-view').onclick = () => {
+    showInspector()
     get('copper').setAttribute('open', '')
     get('clearance').focus()
   }

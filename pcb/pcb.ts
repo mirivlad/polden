@@ -5,14 +5,14 @@ import { installOffline } from '../shared/install'
 import { BoardHistory } from './history'
 import { drafts, checkpoint, forget } from './drafts'
 import { dimensions, geometryEditor } from './geometry-editor'
-import { workspace, action } from './workspace'
+import { workspace, action, showInspector } from './workspace'
 import { cursor, focusPoint, grid, fit, snap, typing, viewport } from './viewport'
 import type { Point } from './copper'
 import { blank, component, properties, removeParts, nextRef, network } from './project'
 import { deviceEditor, embedded } from '../shared/device-editor'
 import { exportBoard, readRouting } from './kicad'
 import { reconnect } from './angles'
-import { contactGroup, inspectCopper, resolveTracks } from './copper'
+import { contactGroup, resolveTracks, routed } from './copper'
 import { routing } from './routing'
 import { geometry, housingModel } from './mechanical'
 import { footprints } from '../components/footprints'
@@ -185,35 +185,24 @@ function targetOf(e: MouseEvent) {
 function moveParts(parts: Item[], preview = false) {
   try {
     const next = reconnect(board, parts, router.mode())
-    if ('tracks' in next && 'tracks' in board && next.tracks.length) {
-      if (preview) {
-        resolveTracks(next).tracks.forEach((track, i) => {
-          if (!selection.has(track.from.ref) && !selection.has(track.to.ref)) return
-          scene
-            .querySelector('[data-track="' + i + '"]')
-            ?.setAttribute('d', track.points.map((p, j) => (j ? 'L' : 'M') + p.x + ' ' + p.y).join(' '))
-        })
-      }
-      const errors = inspectCopper(next).errors
-      if (errors.length) {
-        const previous = inspectCopper(board).errors
-        const conflict = errors.find((msg) => !previous.includes(msg) || msg.includes('не завершена'))
-        if (conflict) {
-          const message = conflict + ' · Измените положение или переложите дорожку вручную.'
-          if (
-            preview ||
-            router.mode() !== 'free' ||
-            !confirm(message + ' Оставить нарушение в свободном режиме?')
-          )
-            throw Error(message)
-        }
-      }
+    if (parts.some((p, i) => board.parts[i].locked && p !== board.parts[i]))
+      throw Error('Снимите фиксацию позиции')
+    if (preview && 'tracks' in next && next.tracks.length) {
+      resolveTracks(next).tracks.forEach((track, i) => {
+        if (!selection.has(track.from.ref) && !selection.has(track.to.ref)) return
+        scene
+          .querySelector('[data-track="' + i + '"]')
+          ?.setAttribute('d', track.points.map((p, j) => (j ? 'L' : 'M') + p.x + ' ' + p.y).join(' '))
+      })
     }
     if (preview) {
+      router.validate(next, selection)
       el('route-info').classList.remove('conflict')
       el('route-info').textContent = 'Отпустите для перемещения · Esc — отмена'
     } else {
-      board = checkBoard(next)
+      const validated = checkBoard(next)
+      router.validate(validated)
+      board = validated
       draw()
     }
   } catch (e) {
@@ -286,6 +275,7 @@ function chooseHover() {
     if (!selection.has(id)) select([id])
     ref.value = id
     field('tracks').value = ''
+    mechanicalFocus = ''
     selectedPad = (pointer.target as Element).closest<SVGElement>('[data-pad]')?.dataset.pad || ''
     draw()
   } else if (target) {
@@ -410,7 +400,8 @@ const dragging = viewport((start, e) => {
     return
   }
   const target = e.target as SVGElement
-  if (target.dataset.handle) {
+  if (target.dataset.handle && !mechanics.active()) {
+    select([])
     handleIndex = Number(target.dataset.index)
     mechanicalFocus = target.dataset.handle
     field('tracks').value = ''
@@ -476,6 +467,8 @@ scene.oncontextmenu = (e) => {
       choices.set(id, () => {
         if (!selection.has(id)) select([id])
         ref.value = id
+        selectedPad = node.closest<SVGElement>('[data-pad]')?.dataset.pad || ''
+        mechanicalFocus = ''
         field('tracks').value = ''
         draw()
       })
@@ -519,6 +512,11 @@ document.addEventListener('click', (e) => {
 el('move').onclick = () => beginMove(false)
 el('glide').onclick = () => beginMove(true)
 el('edit-object').onclick = () => {
+  showInspector()
+  if (mechanicalFocus || selectedPad || selection.size > 1) {
+    el('right').scrollTop = 0
+    return
+  }
   if (field('tracks').value) {
     el('copper').setAttribute('open', '')
     field('segment').focus()
@@ -526,6 +524,7 @@ el('edit-object').onclick = () => {
   else el('settings').click()
 }
 el('edit-track').onclick = () => {
+  showInspector()
   el('pointer').click()
   el('copper').setAttribute('open', '')
   el('route-info').textContent = 'Выберите дорожку на плате. Тяните за белый сегмент или жёлтый изгиб.'
@@ -755,9 +754,24 @@ el('offline').onclick = async () => {
   }
 }
 
+// Object selection and net highlighting have independent lifetimes.
+field('tracks').addEventListener(
+  'change',
+  () => {
+    const track = field('tracks').value
+    select([])
+    field('tracks').value = track
+  },
+  true,
+)
 function inspectSelection() {
   const item = selected(),
     t = field('tracks').value
+  if (
+    (mechanicalFocus === 'hole' && !geometry(board).holes[handleIndex]) ||
+    (mechanicalFocus === 'vertex' && (!('outline' in board) || !board.outline[handleIndex]))
+  )
+    mechanicalFocus = ''
   const label = t
     ? 'Дорожка ' + (+t + 1)
     : mechanicalFocus === 'hole'
@@ -771,36 +785,101 @@ function inspectSelection() {
             : item
               ? 'Компонент ' + item.ref
               : 'Плата'
-  if (el('inspector').textContent !== label) el('right').scrollTop = 0
-  el('inspector').textContent = label
-  el('details').textContent = t
-    ? 'Сегмент ' + (+field('segment').value + 1) + ' · ' + el('route-info').textContent
-    : mechanicalFocus
-      ? 'Параметры и размеры ниже'
-      : selectedPad && net.value
-        ? 'Сеть ' + netName(board, +net.value)
-        : !item
-          ? board.width + ' × ' + board.height + ' мм'
-          : ''
-  el('arrange').hidden = selection.size < 2 || !!t || !!mechanicalFocus
-  const hide = !!t || !!mechanicalFocus || !item
-  el('properties').hidden = hide
-  el('focus').hidden = hide
-  if (mechanicalFocus && !t) {
-    const h = geometry(board).holes[handleIndex]
-    if (mechanicalFocus === 'hole' && h)
-      el('details').textContent =
-        '№ ' + (handleIndex + 1) + ' · Ø ' + h.diameter + ' мм · X ' + h.x + ' · Y ' + h.y
-    else if (mechanicalFocus === 'vertex' && 'outline' in board) {
-      const p = board.outline[handleIndex]
-      if (p) el('details').textContent = 'Вершина ' + (handleIndex + 1) + ' · X ' + p.x + ' · Y ' + p.y
-    }
-    el('mechanics').setAttribute('open', '')
+  if (el('inspector').textContent !== label) {
+    el('right').scrollTop = 0
+    if (label === 'Плата') el('mechanics').setAttribute('open', '')
   }
+  el('inspector').textContent = label
+  const details = el('details')
+  const group = selection.size > 1 && !t && !mechanicalFocus
+  const pad = item?.pins.find((p) => item.ref + '.' + (p.pad ?? p.role) === selectedPad)
+  const component = !!item && !t && !mechanicalFocus && !pad && !group
+  el('arrange').hidden = !group
+  el('properties').hidden = !component
+  el('part-tools').hidden = !component && !group
+  field('group-move').disabled = field('glide').disabled
+  el('vertex-fields').hidden = true
+  const holes = el('holes')
+  for (const row of holes.children) row.classList.remove('current')
+  if (t) {
+    const track = routed(board).tracks[+t]
+    const pin = board.parts.find((p) => p.ref === track.from.ref)!.pins.find((p) => p.pad === track.from.pad)!
+    details.textContent =
+      'Сегмент ' +
+      (+field('segment').value + 1) +
+      ' · Сеть ' +
+      netName(board, pin.net) +
+      ' · ' +
+      track.from.ref +
+      '.' +
+      track.from.pad +
+      ' → ' +
+      track.to.ref +
+      '.' +
+      track.to.pad +
+      ' · ' +
+      track.layer +
+      ' · ' +
+      track.width +
+      ' мм'
+  } else if (mechanicalFocus === 'hole') {
+    const h = geometry(board).holes[handleIndex]
+    holes.children[handleIndex]?.classList.add('current')
+    details.textContent = '№ ' + (handleIndex + 1) + ' · Ø ' + h.diameter + ' мм · X ' + h.x + ' · Y ' + h.y
+    el('mechanics').setAttribute('open', '')
+  } else if (mechanicalFocus === 'vertex' && 'outline' in board) {
+    const p = board.outline[handleIndex]
+    details.textContent = 'Вершина ' + (handleIndex + 1) + ' · тяните за узел или введите координаты'
+    el('vertex-fields').hidden = false
+    field('vertex-x').value = String(p.x)
+    field('vertex-y').value = String(p.y)
+  } else if (group) {
+    details.textContent = [...selection].join(', ')
+  } else if (pad && item) {
+    const point = item.layout?.find((p) => p.pad === pad.pad)
+    const rules = routed(board).rules
+    details.textContent =
+      'Сеть ' +
+      netName(board, pad.net) +
+      ' · ' +
+      item.ref +
+      ' · ' +
+      item.marking +
+      (point
+        ? '\nX ' +
+          +(item.x + point.x).toFixed(6) +
+          ' мм · Y ' +
+          +(item.y + point.y).toFixed(6) +
+          ' мм' +
+          '\nОбщие размеры платы · площадка Ø ' +
+          rules.diameter +
+          ' мм · сверло Ø ' +
+          rules.drill +
+          ' мм'
+        : '\nПосадочное место не назначено')
+  } else if (component) details.textContent = item!.marking
+  else details.textContent = board.width + ' × ' + board.height + ' мм'
+  el('right').classList.toggle('mechanical', !!mechanicalFocus || (!t && !item))
   for (const b of document.querySelectorAll<HTMLButtonElement>('nav [data-action]')) {
     const src = field(b.dataset.action!)
     b.disabled =
       src.disabled || (src.hidden && !['cycle', 'import-board', 'rules-view', 'edit-object'].includes(src.id))
+  }
+}
+for (const axis of ['x', 'y'] as const) {
+  const input = field('vertex-' + axis)
+  input.onchange = () => {
+    if (mechanicalFocus !== 'vertex' || !('outline' in board)) return
+    try {
+      const outline = board.outline.map((p, i) =>
+        i === handleIndex ? { ...p, [axis]: input.valueAsNumber } : p,
+      )
+      board = checkBoard({ ...board, outline })
+      draw()
+    } catch (e) {
+      inspectSelection()
+      error(e)
+    }
   }
 }
 field('segment').onchange = inspectSelection
@@ -1040,8 +1119,6 @@ function draw() {
   const bottom = Math.max(board.height, ...mechanical.connectors.map((c) => c.y + c.depth / 2))
   grid([left - 5, top - 5, right - left + 10, bottom - top + 10])
   el('part-count').textContent = String(board.parts.length)
-  el('focus').textContent =
-    selection.size > 1 ? 'Выбрано ' + selection.size + ' · ' + ref.value : ref.value || 'Нет выделения'
   el('pointer').setAttribute(
     'aria-pressed',
     String(!router.active() && !placing && !measuring && !scene.classList.contains('track-tool')),
@@ -1068,9 +1145,11 @@ function draw() {
     (!field('tracks').value && (mechanicalFocus ? mechanicalFocus !== 'hole' : !selection.size)) ||
     router.active()
   field('turn').disabled =
-    !item || !!item.locked || !item.layout || router.active() || !!field('tracks').value
+    !item ||
+    router.active() ||
+    !!field('tracks').value ||
+    board.parts.some((p) => selection.has(p.ref) && (p.locked || !p.layout))
   field('edit-object').disabled = router.active()
-  inspectSelection()
   for (const k of ['show-grid', 'bodies', 'silk', 'refs', 'values'])
     scene.classList.toggle('no-' + k, !field(k).checked)
   for (const node of scene.querySelectorAll<SVGElement>('[data-net]'))
@@ -1079,20 +1158,26 @@ function draw() {
     ? contacts + ' выводов · ' + Math.max(0, points.length - 1) + ' осталось'
     : 'Подсветка отключена'
   field('new-net').disabled = field('edit-net').disabled = !board.nets.length
-  field('replace-part').disabled = field('delete-part').disabled = !!item?.locked
+  field('edit-part').disabled = !item || selection.size > 1
+  field('replace-part').disabled = field('delete-part').disabled =
+    !item || !!item.locked || selection.size > 1
+  inspectSelection()
   if (!item) return
   field('locked').checked = !!item.locked
   field('x').disabled = field('y').disabled = !!item.locked
 
-  el('package').textContent = [
-    item.marking,
-    item.package ?? 'Корпус не задан',
-    item.footprint,
-    item.layout ? 'Площадки сверены' : '',
-    graphics(item) ? 'Корпус по F.Fab' : 'Условный контур',
-  ]
-    .filter(Boolean)
-    .join(' · ')
+  const description = el('package')
+  description.replaceChildren()
+  for (const text of [
+    item.package ? 'Корпус производителя · ' + item.package : '',
+    item.footprint ? 'Посадочное место · ' + item.footprint : 'Нет посадочного места',
+    (item.layout ? 'Площадки сверены · ' : '') + (graphics(item) ? 'Контур F.Fab' : 'Условный контур'),
+  ]) {
+    if (!text) continue
+    const line = document.createElement('span')
+    line.title = line.textContent = text
+    description.append(line)
+  }
   el('report').textContent = warnings.slice(0, 8).join('. ') + (warnings.length > 8 ? '…' : '')
   for (const k of ['x', 'y'] as const) field(k).value = String(item[k])
   const body = document.querySelector('tbody')!
@@ -1149,6 +1234,7 @@ function addRow(group: 'holes' | 'connectors', values: Record<string, string | n
   const remove = document.createElement('button')
   remove.textContent = group === 'holes' ? 'Удалить отверстие' : 'Удалить габарит'
   remove.onclick = () => {
+    if (group === 'holes') mechanicalFocus = ''
     row.remove()
     applyGeometry()
   }
@@ -1220,6 +1306,8 @@ function load(data: unknown, focus = '', active = '', editing = false, clean = t
     scene.removeAttribute('viewBox')
   }
   board = next
+  pointer = undefined
+  field('find-part').value = field('find-net').value = ''
   el('exchange-error').textContent = ''
   resetTools()
   router.load()
@@ -1229,7 +1317,12 @@ function load(data: unknown, focus = '', active = '', editing = false, clean = t
     ...board.parts.map(
       (c) =>
         new Option(
-          c.ref + ' · ' + c.marking + ' · ' + (c.footprint ?? 'нет корпуса') + (c.locked ? ' · фикс.' : ''),
+          c.ref +
+            ' · ' +
+            c.marking +
+            ' · ' +
+            (c.footprint ?? 'нет посадочного места') +
+            (c.locked ? ' · фикс.' : ''),
           c.ref,
         ),
     ),
@@ -1239,6 +1332,7 @@ function load(data: unknown, focus = '', active = '', editing = false, clean = t
       (n, i) => new Option(netName(board, i + 1) + (n.external ? ' · стенд' : ''), String(i + 1)),
     ),
   )
+  for (const option of ref.options) option.title = option.text
   ref.selectedIndex = 0
   net.selectedIndex = 0
   if (board.parts.some((part) => part.ref === focus)) ref.value = focus
