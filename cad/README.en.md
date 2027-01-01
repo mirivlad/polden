@@ -6,8 +6,10 @@
 
 Полдень-САПР is the browser-based parametric CAD tool of Полдень, a free engineering platform. Draw sketches with dimensions, constraints and snapping, edit parameters in the feature history, save native `.fshape` files, import STEP, STL, DXF and SVG, and export to STEP, STL and 3MF. Your browser performs all geometry calculations. A local Docker container serves the app.
 
+Open a `.fshape` from [PCB](../pcb/README.md) to check outlines, mounts and connector envelopes. The current branch also supports linked device revisions. For standalone use, choose a published tag as in this example.
+
 ```sh
-docker run --rm -p 127.0.0.1:8086:8080 ghcr.io/mirivlad/polden:v0.11.0
+docker run --rm -p 127.0.0.1:8086:8080 ghcr.io/mirivlad/polden:v0.9.0
 ```
 
 Open <http://localhost:8086> and choose «Полдень-САПР». The editor opens directly with this configuration. On servers with accounts, sign in, register if allowed or choose «Работать без входа» to continue locally. Use «Документ → Сохранить…» and «Документ → Открыть…» for local files. Signing in does not upload a guest model.
@@ -18,7 +20,7 @@ Use «Документ → Чертёж видимых деталей…» to ad
 
 To try a revolute joint, open the [part model](examples/hinge_parts.fshape), then open the [hinge assembly](examples/hinge.fasm) in the Assembly tab (Сборка). Select Шарнир and press +. Save the part model and assembly separately.
 
-The [v0.11.0 release](https://github.com/mirivlad/polden/releases/tag/platform-v0.11.0-sim-v1.34.0) includes a downloadable Docker image archive. See the [roadmap](ROADMAP.md) for the release's scope and limitations.
+The [published bundle](https://github.com/mirivlad/polden/releases/latest) includes a downloadable Docker image archive. See the [roadmap](ROADMAP.md) for the release's scope and limitations.
 
 [Architecture and provenance](docs/POLDEN_ARCHITECTURE.md) · [Contributing](CONTRIBUTING.md) · [License](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES.txt)
 

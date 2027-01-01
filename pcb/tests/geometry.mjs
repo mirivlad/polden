@@ -56,6 +56,10 @@ for (const type of [chromium, firefox]) {
       depth: 12,
       height: 10,
     })
+    const size = await page.locator('[data-handle=size]').boundingBox()
+    const canvas = await page.locator('#board').boundingBox()
+    assert.ok(size.x + size.width <= canvas.x + canvas.width)
+    assert.ok(size.y + size.height <= canvas.y + canvas.height)
     await shot('outline')
     await page.click('#copper summary')
     await page.selectOption('#tracks', '1')

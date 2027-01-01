@@ -20,7 +20,7 @@
 Адреса должны принадлежать одной установке на поддоменах одного сайта с HTTPS.
 Права локального владельца таким способом не передаются.
 
-Единственный открываемый для этих адресов запрос — `GET /api/v1/workspace/session`
+Сам список `POLDEN_WORKSPACE_ORIGINS` разрешает только `GET /api/v1/workspace/session`
 с `credentials: "include"`. Ответ содержит только идентификатор и почту текущего пользователя
 либо `null`. Он не кешируется. Сервер проверяет полный Origin, Host и Sec-Fetch-Site.
 Вход, выход, регистрация, управление доступом и проектами остаются на сайте САПР.
@@ -28,6 +28,8 @@ Cookie сеанса имеет атрибуты Secure, HttpOnly и SameSite=Str
 Для разных независимых сайтов такой вход не поддерживается.
 [Правила Fetch для CORS](https://fetch.spec.whatwg.org/#cors-protocol-and-credentials)
 и [ограничения SameSite](https://httpwg.org/http-extensions/draft-ietf-httpbis-rfc6265bis.html#name-the-samesite-attribute).
+
+Для работы с [архивами устройств](../../deploy/README.md#хранилище-устройств) администратор отдельно указывает `POLDEN_DEVICE_ORIGINS`. `CAD_PUBLIC_URL` задаёт ссылку на редактор. Адрес авторизации определяет `POLDEN_PUBLIC_URL`. При переходе на [четыре сервиса](../../deploy/MIGRATION.md) сохраните домен существующих аккаунтов.
 
 ## Запуск через Compose
 

@@ -36,7 +36,10 @@ export function grid(box: number[]) {
   if (!scene.hasAttribute('viewBox')) fit()
   else setView(scene.getAttribute('viewBox')!.split(' ').map(Number))
 }
-type Gesture = { move: (p: Point, e: PointerEvent) => void; end: (commit: boolean) => void }
+type Gesture = {
+  move: (p: Point, e: PointerEvent) => void
+  end: (commit: boolean, cancelled: boolean) => void
+}
 export function viewport(begin: (p: Point, event: PointerEvent) => Gesture | undefined) {
   let drag: Gesture | undefined,
     pan = false,
@@ -47,7 +50,7 @@ export function viewport(begin: (p: Point, event: PointerEvent) => Gesture | und
     const action = drag
     drag = undefined
     scene.classList.remove('drag')
-    action.end(commit && moved)
+    action.end(commit && moved, !commit)
   }
   scene.addEventListener('pointerdown', (e) => {
     if (drag || !e.isPrimary || e.button > 1) return
@@ -120,6 +123,9 @@ export function viewport(begin: (p: Point, event: PointerEvent) => Gesture | und
     stop(false)
   })
   field('fit').onclick = fit
+  new ResizeObserver(() => {
+    if (fitBox.length && scene.hasAttribute('viewBox')) grid(fitBox)
+  }).observe(scene)
   return () => !!drag
 }
 export function typing(e: KeyboardEvent) {

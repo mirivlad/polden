@@ -111,7 +111,8 @@ export function geometryEditor(
       vertices.forEach((v, i) => handle(v, 'new', i))
     } else if (!tool) {
       if ('outline' in b) b.outline.forEach((v, i) => handle(v, 'vertex', i))
-      handle({ x: b.width, y: b.height }, 'size').setAttribute('fill', '#ffcc67')
+      const offset = 'outline' in b ? 2 : 0
+      handle({ x: b.width + offset, y: b.height + offset }, 'size').setAttribute('fill', '#ffcc67')
       b.mechanics.connectors.forEach((c, i) =>
         handle({ x: c.x + c.width / 2, y: c.y + c.depth / 2 }, 'corner', i),
       )
@@ -158,7 +159,8 @@ export function geometryEditor(
     const b = structuredClone(routed(current()))
     const holes = b.mechanics.holes,
       c = b.mechanics.connectors[i]
-    const from = kind === 'hole' ? holes[i] : kind === 'port' ? c : start
+    const from =
+      kind === 'hole' ? holes[i] : kind === 'port' ? c : kind === 'size' ? { x: b.width, y: b.height } : start
     const ghost = svg('polygon', {
       fill: '#6dd6c7',
       'fill-opacity': 0.35,

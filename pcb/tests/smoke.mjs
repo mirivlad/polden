@@ -20,6 +20,27 @@ for (const type of [chromium, firefox]) {
         JSON.parse(await readFile(path)),
       )
     }
+    const { parts, nets, width, height, title, mechanics } = JSON.parse(await readFile(path))
+    for (const version of [1, 2]) {
+      const legacy = {
+        parts,
+        nets,
+        width,
+        height,
+        title,
+        format: 'polden.pcb/' + version,
+        ...(version === 2 ? { mechanics } : {}),
+      }
+      await page.setInputFiles('#file', {
+        name: 'old.ppcb',
+        mimeType: 'application/json',
+        buffer: Buffer.from(JSON.stringify(legacy)),
+      })
+      await page.waitForFunction(() => !document.querySelector('[data-track]'))
+      const download = page.waitForEvent('download')
+      await page.click('#save')
+      assert.deepEqual(JSON.parse(await readFile(await (await download).path())), legacy)
+    }
     assert.deepEqual(errors, [])
     console.log(type.name(), 'OK')
   } finally {

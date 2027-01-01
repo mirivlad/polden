@@ -197,8 +197,9 @@ function marquee(start: Point, extend: boolean) {
         .filter((part) => part.x >= x && part.x <= x + width && part.y >= y && part.y <= y + height)
         .map((part) => part.ref)
     },
-    end(commit: boolean) {
+    end(commit: boolean, cancelled: boolean) {
       rect.remove()
+      if (cancelled) return
       if (commit || !extend) toggle(commit ? ids : [], extend)
       draw()
     },
@@ -207,10 +208,12 @@ function marquee(start: Point, extend: boolean) {
 const mechanics = geometryEditor(
   () => board,
   (next) => {
+    const resize = next.width !== board.width || next.height !== board.height
     board = next
     fillGeometry()
     field('cad').disabled = field('save').disabled = false
     draw()
+    if (resize) fit()
   },
   draw,
   svg,
@@ -349,7 +352,9 @@ function undo(direction: -1 | 1) {
   const next = log.step(direction)
   if (!next) return
   const ids = [...selection].filter((id) => next.parts.some((p) => p.ref === id))
+  const resize = next.width !== board.width || next.height !== board.height
   load(next, ref.value, net.value, true)
+  if (resize) fit()
   if (ids.length) {
     select(ids, ref.value)
     draw()
@@ -421,7 +426,7 @@ if (standalone) {
   })
   drafts().then(
     (rows) => {
-      if (rows.length && !el('draft-state').textContent)
+      if (rows.length && el('draft-state').textContent === 'Черновики')
         el('draft-state').textContent = 'Черновики · ' + rows.length
     },
     () => {
@@ -744,6 +749,8 @@ function rows(id: string) {
 }
 function applyGeometry() {
   try {
+    const resize =
+      board.width !== field('width').valueAsNumber || board.height !== field('height').valueAsNumber
     board = checkBoard({
       ...board,
       format: 'tracks' in board ? board.format : 'polden.pcb/2',
@@ -756,6 +763,7 @@ function applyGeometry() {
     })
     el('mechanical-error').textContent = ''
     draw()
+    if (resize) fit()
   } catch (err) {
     el('mechanical-error').textContent = 'Исправьте размеры. ' + (err as Error).message
   }
@@ -782,6 +790,7 @@ el('cad').onclick = () => save(JSON.stringify(housingModel(board)), '.fshape')
 function load(data: unknown, focus = '', active = '', editing = false, clean = true) {
   const next = checkBoard(data)
   if (!editing) {
+    el('draft-state').textContent = 'Черновики'
     draftId = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-')
     log.reset(next, clean)
     if (!clean) {
@@ -974,6 +983,7 @@ function projectDialog(mode: 'new' | 'settings' | 'save-as') {
           : {}),
       })
       update(next)
+      if (width !== source.width || height !== source.height) fit()
       if (mode === 'save-as') el('save').click()
     }
   })

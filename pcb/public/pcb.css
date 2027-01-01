@@ -39,7 +39,7 @@ p{overflow-wrap:anywhere}
 #statusbar{background:#203b4b;color:#f5fbfb;min-height:30px;gap:16px;padding:4px 14px;font:12px system-ui;white-space:nowrap;overflow-x:auto}
 #position,#zoom{font-variant-numeric:tabular-nums}
 #position{min-width:165px}
-#status{margin-left:auto;white-space:normal}
+#status{margin-left:auto;white-space:nowrap}
 #report{color:#874810}
 svg{max-width:100%}
 #preview{width:100%}
@@ -115,3 +115,16 @@ input[type=file]{display:block;width:100%;margin-top:5px}
 #drafts button:first-child{flex:4;overflow-wrap:anywhere;text-align:left}
 #undo,#redo{font-size:17px;font-weight:600;line-height:17px}
 #differences{white-space:pre-line;overflow-wrap:anywhere;max-height:54vh;overflow:auto;line-height:1.75}
+
+@media(max-width:1050px){
+  #statusbar{flex-wrap:wrap;gap:4px 12px;min-height:44px}
+  #status{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+}
+@media(max-width:760px){
+  #statusbar{padding:5px 8px;min-height:60px}
+  #position{min-width:0}
+  #route-info{max-height:60px;overflow:auto}
+  #violations{max-height:72px}
+  #status{margin-left:0}
+  nav details>div{left:8px;max-width:95vw}
+}
