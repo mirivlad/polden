@@ -67,6 +67,7 @@ for (const type of [chromium, firefox]) {
     await page.mouse.click(...(await screen(59, 57)))
     await page.keyboard.up('Shift')
     assert.equal(await page.locator('[data-selected="true"]').count(), 1)
+    await page.mouse.move(...(await screen(63, 23)))
     await page.keyboard.press('r')
     await page.keyboard.press('Control+z')
     await page.keyboard.press('Control+Shift+z')

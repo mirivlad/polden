@@ -8,24 +8,45 @@
 <!-- suite-navigation -->
 <strong><svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#087768"/><g fill="none" stroke="#a9f6dc" stroke-width="2"><path d="M7 9h6l6 6h6M7 22h5l4-4"/><circle cx="7" cy="9" r="2"/><circle cx="7" cy="22" r="2"/><circle cx="25" cy="15" r="2"/></g></svg>Полдень <b>ПП</b></strong>
 <nav>
-<details><summary>Файл</summary><div>
+<details id="exchange"><summary>Файл</summary><div>
 <button data-action="new">Новая плата</button><button data-action="open">Открыть…</button>
 <button data-action="save">Сохранить · Ctrl+S</button><button id="save-as">Сохранить как…</button>
 <button id="compare">Обновить из .ppcb СИМ…</button><input id="compare-file" type="file" accept=".ppcb" hidden>
 <button id="restore">Локальные черновики</button><button id="offline">Подготовить офлайн</button><button id="settings">Параметры платы</button>
+<button id="to-kicad">Экспорт KiCad 9…</button>
+<button data-action="import-board">Импорт KiCad 9…</button><input id="from-kicad" type="file" accept=".kicad_pcb" hidden>
 <button data-action="cad">В САПР · .fshape</button><button data-action="bom">Спецификация CSV</button>
+</div></details>
+<details><summary>Правка</summary><div>
+<button data-action="undo">Отменить · Ctrl+Z</button><button data-action="redo">Повторить · Ctrl+Y</button>
+<button data-action="edit-object">Свойства · E</button><button data-action="turn">Повернуть · R</button>
+<button data-action="delete-object">Удалить · Del</button>
 </div></details>
 <details><summary>Вид</summary><div>
 <button data-action="fit">Вся плата · F</button>
 <button id="toggle-left">Компоненты и слои</button><button id="toggle-right">Свойства</button>
-<button id="keys">Управление</button>
+<button id="theme">Сменить тему</button><button data-action="clear-net">Снять подсветку</button>
+</div></details>
+<details><summary>Размещение</summary><div>
+<button data-action="add-part">Компонент…</button><button data-action="move">Переместить · M</button>
+<button data-action="glide">С дорожками · G</button><button data-action="draw-outline">Контур платы</button>
+<button data-action="draw-hole">Отверстие</button><button data-action="draw-port">Габарит разъёма</button>
+</div></details>
+<details><summary>Трассировка</summary><div>
+<button data-action="trace">Дорожка · X</button><button data-action="cycle">Режим · A</button>
+<button data-action="flip">Изгиб · B</button><button data-action="back">Назад · Backspace</button>
+<button data-action="convert">Преобразовать…</button><button data-action="reroute">Переложить участок…</button>
+</div></details>
+<details><summary>Проверка</summary><div>
+<button data-action="check-copper">Проверить медь</button><button data-action="rules-view">Зазоры и площадки…</button>
+</div></details>
+<details><summary>Справка</summary><div>
+<button id="keys">Клавиши и настройка</button>
 </div></details>
 </nav>
 <span id="title">Редактор плат</span>
-<!-- suite-session -->
-<button id="new">Создать</button><button id="open">Открыть…</button><input id="file" type="file" accept=".ppcb" hidden>
-<button id="cad" disabled>В САПР</button><button id="bom" disabled>CSV</button>
-<button id="save" disabled>Сохранить</button>
+<span id="save-state"></span><!-- suite-session -->
+
 </header>
 <dialog id="compare-dialog"><form id="compare-form">
 <h2>Сверка с исходной схемой</h2><div id="differences"></div><p role="alert"></p>
@@ -36,23 +57,25 @@
 <dialog id="keymap"><h2>Управление</h2>
 <p>Колесо изменяет масштаб под курсором. Для панорамы зажмите среднюю кнопку или пробел и левую кнопку. F показывает всю плату.</p>
 <p>Тяните за корпус или контакт. Рамка выбирает центры позиций. Shift или Ctrl меняет состав выделения. Alt временно отключает сетку. R поворачивает, Delete удаляет, Esc отменяет операцию.</p>
-<button data-close>Понятно</button></dialog>
+<p>Команды используют физические клавиши. Объект под курсором имеет приоритет. Если он входит в выделение, действует вся группа. Ctrl+S — скачать, Ctrl+Z — отменить, Ctrl+Y или Ctrl+Shift+Z — повторить.</p>
+<div id="bindings"></div><p role="alert"></p>
+<button id="restore-keys">Сбросить</button> <button data-close>Понятно</button></dialog>
+<button id="import-board" hidden></button><button id="edit-object" hidden></button><button id="cycle" hidden></button><button id="rules-view" hidden></button>
 <div id="context" hidden>
-<button data-action="turn">Повернуть 90° · R</button>
+<button data-action="turn">Повернуть 90° · R</button><button data-action="glide">С дорожками · G</button>
 <button data-action="edit-part">Свойства</button>
 <button data-action="replace-part">Заменить</button>
 <button data-action="delete-part">Удалить · Del</button>
 </div>
-<div id="routebar">
+<div id="routebar"><button id="new">Создать</button><button id="open">Открыть…</button><input id="file" type="file" accept=".ppcb" hidden>
+<button id="cad" disabled>В САПР</button><button id="bom" disabled>CSV</button>
+<button id="save" disabled>Сохранить</button><button id="zoom-in">Увеличить</button><button id="zoom-out">Уменьшить</button>
 <button id="undo" title="Отменить · Ctrl+Z" aria-label="Отменить" disabled>↶</button>
 <button id="redo" title="Повторить · Ctrl+Y" aria-label="Повторить" disabled>↷</button>
 <button id="fit" title="Показать всю плату (F)">⛶ Вписать</button>
-<button id="pointer" aria-pressed="true" title="Выделение и перенос">↖ Выбор</button>
-<button id="add-part">＋ Компонент</button>
-<button id="draw-outline">Контур</button><button id="finish" hidden>Замкнуть</button>
-<button id="draw-hole">⊙ Отверстие</button><button id="draw-port">▣ Разъём</button>
-<button id="trace" aria-pressed="false">⌁ Дорожка</button>
-<select id="angle" aria-label="Режим трассировки" title="Режим новых участков · A"><option value="45">45°</option><option value="90">90°</option><option value="free">Свободный</option></select>
+
+<label>Шаг<select id="step"><option>0.1</option><option>0.25</option><option>0.5</option><option selected>1</option><option>1.27</option><option>2.54</option><option>5</option></select></label><label><input id="snap" type="checkbox" checked>Привязка</label><select id="units" aria-label="Единицы"><option>мм</option><option>mil</option></select>
+<button id="finish" hidden>Замкнуть</button><select id="angle" aria-label="Режим трассировки" title="Режим новых участков · A"><option value="45">45°</option><option value="90">90°</option><option value="free">Свободный</option></select>
 <button id="flip" title="Сменить изгиб · B">⌝</button><button id="commit-route" hidden>Применить ↵</button>
 <select id="layer" aria-label="Слой"><option value="F.Cu">Верх · F.Cu</option><option value="B.Cu">Низ · B.Cu</option></select>
 <label title="Ширина дорожки, мм">мм<input id="trace-width" type="number" step="0.05" min="0.05" max="10" value="0.4"></label>
@@ -61,34 +84,43 @@
 <button id="check-copper">✓ Проверить</button>
 </div>
 <main hidden>
-<aside id="left">
+<aside id="left"><div class="resize" data-side="left"></div>
 <h3>Компоненты <span id="part-count"></span></h3>
+<div class="search"><input id="find-part" type="search" placeholder="Позиция, номинал, корпус"><button id="locate-part" title="Показать позицию">◎</button></div>
 <select id="ref" size="7" aria-label="Позиция"></select>
 <h3>Сети</h3>
+<div class="search"><input id="find-net" type="search" placeholder="Найти сеть"><button id="locate-net" title="Показать сеть">◎</button><button id="clear-net" title="Снять подсветку">×</button></div>
+<div id="connectivity"></div>
 <select id="net" size="5" aria-label="Сеть"></select>
 <div class="pair"><button id="new-net">＋ Сеть</button><button id="edit-net">Изменить</button></div>
 <h3>Слои</h3>
 <label><input id="front" type="checkbox" checked><i class="front"></i>Верх · F.Cu</label>
 <label><input id="backside" type="checkbox" checked><i class="backside"></i>Низ · B.Cu</label>
 <label><input id="airwires" type="checkbox" checked><i class="air"></i>Связи</label>
-<h3>Сетка</h3>
-<label>Шаг, мм<select id="step"><option>0.1</option><option>0.25</option><option>0.5</option><option selected>1</option><option>1.27</option><option>2.54</option><option>5</option></select></label>
-<label><input id="snap" type="checkbox" checked>Привязка</label>
+<h3>Видимость</h3>
+<label><input id="show-grid" type="checkbox" checked>Сетка</label>
+<label><input id="bodies" type="checkbox" checked>Корпуса</label>
+<label><input id="silk" type="checkbox" checked>Шелкография</label>
+<label><input id="refs" type="checkbox" checked>Позиции</label>
+<label><input id="values" type="checkbox" checked>Номиналы</label>
+
+
 </aside>
+<div id="rail" role="toolbar" aria-label="Инструменты"><button id="pointer" aria-pressed="true" title="Выделение и перенос">↖ Выбор</button>
+<button id="add-part">＋ Компонент</button>
+<button id="move">Переместить</button><button id="glide">Переместить с дорожками</button>
+<button id="draw-outline">Контур</button>
+<button id="draw-hole">⊙ Отверстие</button><button id="draw-port">▣ Разъём</button>
+<button id="trace" aria-pressed="false">⌁ Дорожка</button><button id="edit-track">Правка дорожки</button><button id="delete-object">Удалить</button></div>
 <section>
 <svg id="board" aria-label="Расположение компонентов и выбранная сеть"></svg>
+<p id="exchange-error" role="alert"></p>
 <p id="route-info" role="status">Перетащите деталь или выделите несколько рамкой. ПКМ — действия, R — поворот.</p>
 <div id="violations" role="status"></div>
 </section>
-<aside id="right">
-<h3>Свойства</h3>
-<details id="exchange">
-<summary>Обмен с KiCad 9</summary>
-<p>Прямоугольный или ломаный контур, круглые сквозные площадки, два слоя. Перед загрузкой изменений сохраните исходный .ppcb.</p>
-<button id="to-kicad">Выгрузить .kicad_pcb</button>
-<label>Принять размещение и дорожки<input id="from-kicad" type="file" accept=".kicad_pcb"></label>
-<p id="exchange-error" role="alert"></p>
-</details>
+<aside id="right"><div class="resize" data-side="right"></div>
+<h3 id="inspector">Плата</h3><div id="details"></div>
+
 <details id="copper">
 <summary>Дорожки и зазоры</summary>
 <p>Сквозные круглые площадки по всей плате. Размеры в мм. Уточните по чертежам деталей.</p>

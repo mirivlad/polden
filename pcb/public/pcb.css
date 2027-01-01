@@ -130,3 +130,73 @@ input[type=file]{display:block;width:100%;margin-top:5px}
 }
 [data-pad].target>*:first-child{stroke:#70ffaf;stroke-width:.35}
 #route-info.conflict{color:#982d20;background:#fff0d9}
+:root{--left:192px;--right:266px}
+header{padding:5px 12px}
+#save-state,#details,#connectivity{font-size:12px;color:#516c7c;overflow-wrap:anywhere}
+#routebar{padding:5px 9px;gap:4px;scrollbar-width:thin}
+#routebar button,#routebar select,#routebar input{height:30px;padding:4px 6px}
+#routebar label{gap:4px;padding-inline:3px}
+#routebar #step{min-width:65px}
+#routebar #trace-width{width:63px}
+#rail{display:flex;flex-direction:column;gap:5px;flex-shrink:0;padding:6px 4px;overflow:auto;background:white;border-right:1px solid var(--line);scrollbar-width:thin}
+#rail button{border-color:transparent;padding:6px;color:#126560}
+#rail button:is([aria-pressed=true],:hover){color:white}
+#rail #trace:not([aria-pressed=true]):not(:hover){color:#b24b13}
+#rail #delete-object:not(:hover){color:#b63c35;margin-top:auto}
+button svg{display:block;width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+#rail svg{width:21px;height:21px}
+#rail button:nth-child(5),#rail button:nth-child(8){border-top-color:var(--line)}
+#rail button[aria-pressed=true]{background:var(--green)}
+#left,#right{padding-inline:10px;overflow-wrap:anywhere}
+.resize{height:100%;margin-bottom:calc(-1 * var(--panel-height,0px));width:6px;position:sticky;top:0;cursor:col-resize;touch-action:none;z-index:1}
+.resize:hover{background:#18a990}
+.resize[data-side=left]{margin-left:calc(100% + 4px)}
+.resize[data-side=right]{margin-left:-10px}
+aside{display:grid;grid-template-columns:100%;grid-auto-rows:max-content;align-content:start}
+aside>.resize{grid-row:1;grid-column:1;height:var(--panel-height,0);margin-bottom:calc(-1 * var(--panel-height,0))}
+#left option{overflow:hidden;text-overflow:ellipsis}
+.search{display:flex;gap:3px;margin:0 0 6px}
+.search input{flex:1}
+#connectivity{margin-bottom:5px}
+#exchange-error:empty{display:none}
+#exchange-error{padding:5px;color:#a1372a;margin:0}
+#inspector{color:var(--green)}
+#details:not(:empty){margin-bottom:10px}
+#bindings{display:grid;grid-template-columns:1fr 1fr;gap:5px 12px;margin:10px 0}
+#bindings input{max-width:38px;text-align:center;flex:none;margin-left:auto}
+#board [data-ref]:hover>rect:first-child,#board [data-pad]:hover>*:first-child{stroke:#b0ffed;stroke-width:.55}
+#board [data-track]:hover,#board [data-track].hot-net{filter:drop-shadow(0 0 .45px #fff3a1);stroke:#ffe791}
+#board.track-tool [data-track]{stroke-width:1.2}
+#board.track-tool [data-ref],#board.track-tool [data-pad]{pointer-events:none}
+#board.no-show-grid pattern{display:none}
+#statusbar{gap:12px;font-size:11px;scrollbar-width:thin}
+#position{min-width:130px}
+#status{overflow:hidden;text-overflow:ellipsis}
+body.dark{color-scheme:dark;--ink:#deebf1;--green:#32a897;--line:#364c5a;background:#13212d}
+.dark :is(header,#rail,aside,nav details>div,#context,dialog){background:#1b2b37}
+.dark :is(#rail button,button,input,select,#route-info,#violations:not(:empty)){background:#203644;color:#dae9f1;border-color:#3a596b}
+.dark :is(h3,#details,#save-state,#connectivity,#draft-state,#catalog summary){color:#abe0de}
+.dark section{background:#293e4d}
+.dark :is(#save,button[aria-pressed=true],button:hover:enabled){background:#09695e;color:white}
+.dark #rail #trace:not([aria-pressed=true]):not(:hover){color:#ffa56e}
+.dark :is(#report,#violations:not(:empty),#route-info.conflict,#exchange-error,#mechanical-error,#place-error,dialog [role=alert]){color:#ffb397}
+.dark #violations.clean:not(:empty){color:#93e5bf}
+.dark #left option:checked,.dark tr.active{background:#18685e;color:white}
+.dark #board>text{fill:#c5dbe6}
+nav details>div,#context{max-height:70vh;overflow-y:auto}
+@media(max-width:1050px){.toggle-left #left{display:grid}header{gap:4px}nav{gap:0}nav summary{padding:6px 4px}#save-state{font-size:11px}}
+@media(max-width:760px){
+ #rail{flex-direction:row;padding:2px;gap:2px}
+ #rail button{padding:4px}
+ #rail svg{width:17px;height:17px}
+ nav{order:8;flex-wrap:wrap;font-size:11px}
+ nav summary{padding:4px 3px}
+ #title{order:1;flex-basis:15%}
+ #save-state{order:2}
+ #statusbar{font-size:10px}
+ #position{min-width:96px}
+ #right,#left{width:100%}
+ .resize{display:none}
+}
+.dark #rail button[aria-pressed=true],.dark #rail button:enabled:hover{background:#087768;color:#fff}
+.dark #rail #delete-object:not(:hover){color:#ff968d}

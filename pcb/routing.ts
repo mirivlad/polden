@@ -1,3 +1,4 @@
+import { action } from './workspace'
 import { cursor, snap, typing } from './viewport'
 import { convert, moveHandle, route, simplify, withPath, type Mode } from './angles'
 import { checkBoard, netName, type Board, type Track, type Routed } from './board'
@@ -211,10 +212,29 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
           handle({ x: (p.x + a.x) / 2, y: (p.y + a.y) / 2 }, 'segment', k - 1)
         })
       }
-      shape.onclick = () => {
+      shape.dataset.net = String(t.net)
+      shape.onclick = (event) => {
+        if (active) return
+        const p = cursor(event)
+        let nearest = 0,
+          best = Infinity
+        t.points.slice(1).forEach((b, k) => {
+          const a = t.points[k],
+            dx = b.x - a.x,
+            dy = b.y - a.y
+          const v = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)))
+          const d = Math.hypot(p.x - a.x - dx * v, p.y - a.y - dy * v)
+          if (d < best) {
+            best = d
+            nearest = k
+          }
+        })
         pick.value = String(i)
+        field('net').value = String(t.net)
         el('copper').setAttribute('open', '')
         redraw()
+        segment.value = String(nearest)
+        segment.dispatchEvent(new Event('change'))
       }
     }
     for (const pad of scene.querySelectorAll('[data-pad]')) {
@@ -369,19 +389,22 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
     } catch {}
     redraw()
   }
+  el('cycle').onclick = () => {
+    if (angle.disabled) return
+    angle.value = mode() === '45' ? '90' : mode() === '90' ? 'free' : '45'
+    angle.dispatchEvent(new Event('change'))
+  }
   document.addEventListener('keydown', (e) => {
+    if (document.querySelector('dialog[open]')) return
     if (active && e.key === 'Escape') {
       e.preventDefault()
       cancel()
       return
     }
     if (typing(e)) return
-    if (e.code === 'KeyA' && !angle.disabled) {
-      angle.value = mode() === '45' ? '90' : mode() === '90' ? 'free' : '45'
-      angle.dispatchEvent(new Event('change'))
-    }
+    if (action(e) === 'cycle' && !scene.classList.contains('drag')) el('cycle').click()
     if (!active) return
-    if (e.code === 'KeyB') el('flip').click()
+    if (action(e) === 'flip') el('flip').click()
     if (e.key === 'Backspace') {
       e.preventDefault()
       el('back').click()
@@ -422,7 +445,10 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
     pick.value = ''
     apply({ ...b, tracks: b.tracks.filter((_, k) => k !== i) })
   }
-  pick.onchange = redraw
+  pick.onchange = () => {
+    if (pick.value) field('net').value = String(resolveTracks(routed(current())).tracks[+pick.value].net)
+    redraw()
+  }
   for (const k of ['layer', 'trace-width']) field(k).onchange = redraw
   el('check-copper').onclick = () => {
     checking = true
