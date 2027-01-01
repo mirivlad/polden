@@ -68,10 +68,10 @@ for (const type of [chromium, firefox]) {
     await page.click('#align')
     await shot('aligned')
     for (const [name, ...pins] of [
-      ['VIN', 'J1.1', 'R1.1'],
+      ['GND', 'J1.1', 'R1.1'],
       ['LIMIT', 'R1.2', 'D1.1'],
       ['LED', 'D1.2', 'LED1.1'],
-      ['GND', 'LED1.2', 'J1.2'],
+      ['VIN', 'LED1.2', 'J1.2'],
     ]) {
       await page.click('#new-net')
       await page.fill('#net-names', name)
@@ -125,6 +125,15 @@ for (const type of [chromium, firefox]) {
     )
     assert.equal(b.parts[2].layout[0].x, 0)
     assert.ok(b.tracks[1].bends.some((p) => p.y === 13))
+    // Pad 1 is the cathode on both diode footprints. Follow the path from VIN to GND.
+    const padNets = (ref) => {
+      const part = b.parts.find((p) => p.ref === ref)
+      return ['2', '1'].map((pad) => b.nets[part.pins.find((pin) => pin.pad === pad).net - 1].names[0])
+    }
+    assert.deepEqual(padNets('J1'), ['VIN', 'GND'])
+    assert.deepEqual(padNets('LED1'), ['VIN', 'LED'])
+    assert.deepEqual(padNets('D1'), ['LED', 'LIMIT'])
+    assert.deepEqual(padNets('R1'), ['LIMIT', 'GND'])
     assert.equal(b.tracks.length, 4)
     assert.deepEqual(inspectCopper(b), { pending: [], errors: [] })
     await page.click('#draw-hole')
