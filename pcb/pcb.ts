@@ -1,3 +1,5 @@
+import { align, graphics, bounds } from './profiles'
+import { display } from './viewport'
 import { compareBoard } from './compare'
 import { installOffline } from '../shared/install'
 import { BoardHistory } from './history'
@@ -325,7 +327,81 @@ scene.addEventListener('pointermove', (e) => {
   moveParts(translated(d.x, d.y), true)
 })
 scene.addEventListener('pointerleave', () => (pointer = undefined))
+el('align').onclick = () => {
+  if (placing || router.active() || mechanics.active()) return
+  try {
+    moveParts(align(board.parts, selection, field('alignment').value))
+  } catch (e) {
+    error(e)
+  }
+}
+let measuring = false,
+  origin: Point | undefined
+function measure(p: Point) {
+  if (!origin) return
+  const dx = p.x - origin.x,
+    dy = p.y - origin.y
+  let marker = scene.querySelector<SVGElement>('#ruler')
+  if (!marker)
+    marker = svg('polyline', {
+      id: 'ruler',
+      fill: 'none',
+      stroke: '#ffe069',
+      'stroke-width': 0.34,
+      'pointer-events': 'none',
+    })
+  marker.setAttribute(
+    'points',
+    [
+      [origin.x, origin.y],
+      [p.x, origin.y],
+      [p.x, p.y],
+      [origin.x, origin.y],
+    ].join(' '),
+  )
+  el('route-info').textContent =
+    'ΔX ' +
+    display(dx) +
+    ' · ΔY ' +
+    display(dy) +
+    ' · Расстояние ' +
+    display(Math.hypot(dx, dy)) +
+    ' ' +
+    field('units').value +
+    ' · Esc — закрыть'
+}
+function measurePoint(e: PointerEvent) {
+  const key = (e.target as Element).closest<SVGElement>('[data-pad]')?.dataset.pad
+  if (key) {
+    const [ref, id] = key.split('.')
+    const part = board.parts.find((p) => p.ref === ref)
+    const pad = part?.layout?.find((p) => p.pad === id)
+    if (part && pad) return { x: part.x + pad.x, y: part.y + pad.y }
+  }
+  return snap(cursor(e), e)
+}
+el('measure').onclick = () => {
+  el('pointer').click()
+  measuring = true
+  el('measure').setAttribute('aria-pressed', 'true')
+  el('pointer').setAttribute('aria-pressed', 'false')
+  el('route-info').textContent = 'Измерение · укажите две точки или площадки'
+}
+scene.addEventListener('pointermove', (e) => {
+  if (measuring && origin) measure(measurePoint(e))
+})
 const dragging = viewport((start, e) => {
+  if (measuring) {
+    const p = measurePoint(e)
+    if (origin) {
+      measure(p)
+      origin = undefined
+    } else {
+      origin = p
+      measure(p)
+    }
+    return { move() {}, end() {} }
+  }
   if (router.active()) return
   if (placing) {
     const d = position(e)
@@ -470,7 +546,7 @@ document.addEventListener('keydown', (e) => {
       el('route-info').textContent = 'Выбор · щёлкните по объекту или выделите рамкой'
     menu.hidden = true
     for (const node of document.querySelectorAll('nav details')) node.removeAttribute('open')
-    if (placing || scene.classList.contains('track-tool')) el('pointer').click()
+    if (measuring || placing || scene.classList.contains('track-tool')) el('pointer').click()
   }
   if (
     typing(e) ||
@@ -503,6 +579,9 @@ document.addEventListener('keydown', (e) => {
 el('keys').onclick = () => (el('keymap') as HTMLDialogElement).showModal()
 workspace(draw)
 function resetTools() {
+  measuring = false
+  origin = undefined
+  el('measure').setAttribute('aria-pressed', 'false')
   stopMove()
   scene.classList.remove('track-tool')
   el('edit-track').setAttribute('aria-pressed', 'false')
@@ -701,6 +780,7 @@ function inspectSelection() {
         : !item
           ? board.width + ' × ' + board.height + ' мм'
           : ''
+  el('arrange').hidden = selection.size < 2 || !!t || !!mechanicalFocus
   const hide = !!t || !!mechanicalFocus || !item
   el('properties').hidden = hide
   el('focus').hidden = hide
@@ -769,32 +849,62 @@ function draw() {
       warnings.push(
         part.ref + (pins.some((p) => !p.pad) ? ' без нумерации выводов' : ' без проверки площадок'),
       )
-    svg(
-      'rect',
-      {
-        x: -dx,
-        y: -dy,
-        width: dx * 2,
-        height: dy * 2,
-        rx: 0.6,
-        fill: selection.has(part.ref) ? '#13675e' : '#19443e',
-        stroke: selection.has(part.ref) ? '#ffe285' : '#a3d8c6',
-        'stroke-width': 0.35,
-        'stroke-dasharray': layout ? 'none' : '1 .6',
-      },
-      group,
-    )
-    svg(
-      'text',
-      {
-        x: 0,
-        y: layout && dx < 3.6 ? -dy - 0.6 : 0.75,
-        'text-anchor': 'middle',
-        fill: 'white',
-        'font-size': 2.1,
-      },
-      group,
-    ).textContent = part.ref
+    const art = graphics(part)
+    const activePart = selection.has(part.ref)
+    const outline = {
+      fill: art?.color ?? '#193f40',
+      stroke: activePart ? '#ffe285' : '#b0d7cf',
+      'stroke-width': activePart ? 0.38 : 0.18,
+      class: 'body',
+    }
+    const coords = (points: Point[]) => points.map((q) => q.x + ',' + q.y).join(' ')
+    if (art) {
+      group.setAttribute('data-art', String(art.turn))
+      if (art.color === '#935d31' || art.color === '#253046')
+        svg(
+          'polyline',
+          { points: coords(layout!), stroke: '#cedcd6', 'stroke-width': 0.45, class: 'body' },
+          group,
+        )
+      svg('polygon', { points: coords(art.body), ...outline }, group)
+      const silk = svg(
+        'g',
+        { class: 'silk', fill: 'none', stroke: '#fff6de', 'stroke-width': 0.2, 'pointer-events': 'none' },
+        group,
+      )
+      svg('polygon', { points: coords(art.body), opacity: 0.65 }, silk)
+      for (const mark of art.marks) svg('polyline', { points: coords(mark), 'stroke-width': 0.28 }, silk)
+    } else {
+      svg(
+        'rect',
+        { x: -dx, y: -dy, width: dx * 2, height: dy * 2, rx: 0.5, ...outline, 'stroke-dasharray': '1 .6' },
+        group,
+      )
+      svg('title', {}, group).textContent = 'Условный контур · ' + part.ref
+    }
+    const extents = bounds(part)
+    for (const [kind, text, at] of [
+      ['refs', part.ref, Math.min(-1, extents.top) - 0.65],
+      ['values', part.marking, Math.max(1, extents.bottom) + 1.9],
+    ] as const) {
+      const size = kind === 'refs' ? 1.9 : 1.55
+      svg(
+        'text',
+        {
+          class: kind,
+          x: 0,
+          y: at,
+          'text-anchor': 'middle',
+          fill: kind === 'refs' ? '#fff' : '#bce3d6',
+          'font-size': size,
+          'pointer-events': 'none',
+          'paint-order': 'stroke',
+          stroke: '#154d46',
+          'stroke-width': 0.32,
+        },
+        group,
+      ).textContent = text.length > 16 ? text.slice(0, 15) + '…' : text
+    }
     const half = Math.ceil(pins.length / 2)
     pins.forEach((pin, i) => {
       const pos = pads.get(pin.pad ?? '') ?? {
@@ -810,6 +920,22 @@ function draw() {
         visited.add(key)
       }
       const contact = svg('g', { 'data-pad': part.ref + '.' + (pin.pad ?? pin.role) }, group)
+      if (pin.pad === '1')
+        svg(
+          'rect',
+          {
+            class: 'silk',
+            x: pos.x - 1.08,
+            y: pos.y - 1.08,
+            width: 2.16,
+            height: 2.16,
+            fill: 'none',
+            stroke: '#ffdf9e',
+            'stroke-width': 0.17,
+            'pointer-events': 'none',
+          },
+          group,
+        )
       const physical = 'tracks' in board && layout ? board.rules : null
       const shape = physical
         ? svg('circle', { cx: pos.x, cy: pos.y, r: physical.diameter / 2 }, contact)
@@ -958,6 +1084,7 @@ function draw() {
     item.package ?? 'Корпус не задан',
     item.footprint,
     item.layout ? 'Площадки сверены' : '',
+    graphics(item) ? 'Корпус по F.Fab' : 'Условный контур',
   ]
     .filter(Boolean)
     .join(' · ')
@@ -1089,6 +1216,7 @@ function load(data: unknown, focus = '', active = '', editing = false, clean = t
   }
   board = next
   el('exchange-error').textContent = ''
+  resetTools()
   router.load()
   mechanics.reset()
   el('title').textContent = board.title

@@ -1,6 +1,7 @@
+import { bounds, graphics } from './profiles'
 import { parse, type List, all, atom, field } from '../components/kicad'
 import { checkBoard, type Board, type Track } from './board'
-import { inspectCopper, resolveTracks, routed, type Point } from './copper'
+import { gap, inspectCopper, resolveTracks, routed, type Point } from './copper'
 
 function mm(v: number) {
   return Number(v.toFixed(6))
@@ -48,7 +49,7 @@ export function exportBoard(data: Board) {
   ]
   for (const p of b.parts) {
     const layout = p.layout!
-    const top = mm(Math.min(...layout.map((q) => q.y)) - diameter / 2 - 1.6)
+    const top = mm(Math.min(bounds(p).top, Math.min(...layout.map((q) => q.y)) - diameter / 2) - 1.6)
     lines.push(
       '(footprint ' + quoted(p.footprint!.split(':').at(-1)!) + ' (layer "F.Cu") (at ' + xy(p) + ')',
       '(property "Reference" ' +
@@ -61,6 +62,32 @@ export function exportBoard(data: Board) {
         ' (at 0 0) (layer "F.Fab") (hide yes) (effects (font (size 1 1) (thickness 0.15))))',
       '(attr through_hole)',
     )
+    const art = graphics(p)
+    if (art) {
+      // F.Fab is a mechanical drawing. Keep distinct from actual copper and mask.
+      for (const line of [[...art.body, art.body[0]], ...art.marks]) {
+        for (let i = 1; i < line.length; i++) {
+          const a = line[i - 1],
+            z = line[i]
+          lines.push(
+            '(fp_line (start ' +
+              xy(a) +
+              ') (end ' +
+              xy(z) +
+              ') (stroke (width 0.1) (type default)) (layer "F.Fab"))',
+          )
+          const clear = layout.every((pad) => gap({ a, b: z }, { a: pad, b: pad }) > diameter / 2 + 0.3)
+          if (clear)
+            lines.push(
+              '(fp_line (start ' +
+                xy(a) +
+                ') (end ' +
+                xy(z) +
+                ') (stroke (width 0.12) (type default)) (layer "F.SilkS"))',
+            )
+        }
+      }
+    }
     const pins = new Map(p.pins.map((i) => [i.pad, i]))
     for (const pad of layout) {
       const n = pins.get(pad.pad)!.net

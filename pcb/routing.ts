@@ -1,5 +1,5 @@
 import { action } from './workspace'
-import { cursor, snap, typing } from './viewport'
+import { cursor, snap, typing, focusPoint, display } from './viewport'
 import { convert, moveHandle, route, simplify, withPath, type Mode } from './angles'
 import { checkBoard, netName, type Board, type Track, type Routed } from './board'
 import { routed, resolveTracks, terminal, inspectCopper, previewCopper, type Point } from './copper'
@@ -140,6 +140,21 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
       },
     }
   }
+  const panel = el('violations') as HTMLDetailsElement
+  try {
+    panel.open = localStorage.getItem('pcb.checks') === 'open'
+  } catch {}
+  panel.ontoggle = () => {
+    try {
+      localStorage.setItem('pcb.checks', panel.open ? 'open' : 'closed')
+    } catch {}
+  }
+  function filter() {
+    const severity = field('severity').value
+    for (const node of el('findings').querySelectorAll('button'))
+      node.hidden = !!severity && node.dataset.level !== severity
+  }
+  field('severity').onchange = filter
   function paint() {
     const b = routed(current())
     const { pads, tracks } = resolveTracks(b)
@@ -282,7 +297,9 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
     } else info.textContent = help
     if (checking) {
       let flags = 0
-      const { errors, pending } = inspectCopper(b, ({ a, b }, radius) => {
+      const places = new Map<string, Point>()
+      const { errors, pending } = inspectCopper(b, ({ a, b }, radius, message, near) => {
+        if (!places.has(message)) places.set(message, near)
         if (++flags > 200) return
         const point = a.x === b.x && a.y === b.y
         const marker = document.createElementNS('http://www.w3.org/2000/svg', point ? 'circle' : 'line')
@@ -302,12 +319,57 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
       })
       const count = pending.reduce((sum, p) => sum + p.count, 0)
       el('violations').classList.toggle('clean', !errors.length && !count)
-      el('violations').textContent = [
-        'Дорожек ' + tracks.length + ' · нарушений ' + errors.length + ' · осталось соединений ' + count,
-        ...errors,
-        ...pending.slice(0, 20).map((p) => netName(b, p.net) + ' · осталось ' + p.count),
-      ].join('\n')
-    } else el('violations').textContent = ''
+      el('totals').textContent =
+        'Дорожек ' + tracks.length + ' · нарушений ' + errors.length + ' · осталось соединений ' + count
+      const findings = el('findings')
+      findings.replaceChildren()
+      function row(message: string, at?: Point, net?: number) {
+        const node = document.createElement('button')
+        node.dataset.level = net ? 'pending' : 'error'
+        node.textContent =
+          (net ? 'Связь · ' : 'Ошибка · ') +
+          message +
+          (at ? ' · X ' + display(at.x) + ' Y ' + display(at.y) + ' ' + field('units').value : '')
+        node.disabled = !at || active
+        node.onclick = () => {
+          if (!at) return
+          const track = message.match(/Дорожка (\d+)/)
+          if (track) {
+            pick.value = String(+track[1] - 1)
+            el('copper').setAttribute('open', '')
+            pick.dispatchEvent(new Event('change'))
+          } else if (net) {
+            field('net').value = String(net)
+            redraw()
+          }
+          focusPoint(at, 40)
+          scene.querySelector('[data-problem]')?.remove()
+          const ring = document.createElementNS(scene.namespaceURI, 'circle')
+          for (const [k, v] of Object.entries({
+            cx: at.x,
+            cy: at.y,
+            r: 2.1,
+            fill: 'none',
+            stroke: '#ffed87',
+            'stroke-width': 0.22,
+            'pointer-events': 'none',
+            'data-problem': 'true',
+          }))
+            ring.setAttribute(k, String(v))
+          scene.append(ring)
+        }
+        findings.append(node)
+      }
+      for (const msg of errors) row(msg, places.get(msg))
+      const first = new Map<number, Point>()
+      for (const p of pads.values()) if (!first.has(p.net)) first.set(p.net, p)
+      for (const p of pending) row(netName(b, p.net) + ' · осталось ' + p.count, first.get(p.net), p.net)
+      filter()
+    } else {
+      el('totals').textContent = 'Проверить зазоры и связи'
+      el('findings').replaceChildren()
+      panel.classList.remove('clean')
+    }
   }
   function pin(end: End) {
     if (!active || section !== undefined) return
@@ -451,6 +513,7 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
   }
   for (const k of ['layer', 'trace-width']) field(k).onchange = redraw
   el('check-copper').onclick = () => {
+    panel.open = true
     checking = true
     redraw()
   }

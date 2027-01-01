@@ -86,6 +86,7 @@ const icons: Record<string, string> = {
   'draw-outline': 'M3 3h12l6 6v12H3z M3 8h5V3',
   'draw-hole': 'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0 M9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0',
   'draw-port': 'M3 5h18v14H3z M7 10v4 M12 10v4 M17 10v4',
+  measure: 'M3 16L16 3l5 5L8 21z M7 12l3 3 M11 8l2 2 M15 4l3 3',
   'delete-object': 'M3 6h18 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7',
   'zoom-in': 'M3 10a7 7 0 1 0 14 0 7 7 0 1 0-14 0 M15 15l6 6 M6 10h8 M10 6v8',
   'zoom-out': 'M3 10a7 7 0 1 0 14 0 7 7 0 1 0-14 0 M15 15l6 6 M6 10h8',

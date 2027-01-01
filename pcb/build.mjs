@@ -12,6 +12,7 @@ await build({
   entryPoints: [
     'history.ts',
     'angles.ts',
+    'profiles.ts',
     'project.ts',
     'pcb.ts',
     'board.ts',

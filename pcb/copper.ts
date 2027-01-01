@@ -173,7 +173,25 @@ export function previewCopper(board: Routed, index: number, net: number) {
   }
 }
 
-export function inspectCopper(board: Routed, mark?: (edge: Edge, radius: number) => void) {
+function meeting(s: Edge, t: Edge) {
+  const u = side(t.a, t.b, s.a),
+    v = side(t.a, t.b, s.b)
+  if (u * v < 0 && side(s.a, s.b, t.a) * side(s.a, s.b, t.b) < 0) {
+    const k = u / (u - v)
+    return { x: s.a.x + (s.b.x - s.a.x) * k, y: s.a.y + (s.b.y - s.a.y) * k }
+  }
+  const ends = [s.a, s.b, t.a, t.b]
+  const distances = ends.map((p, i) => {
+    const edge = i < 2 ? t : s
+    return distance(p, edge.a, edge.b)
+  })
+  return ends[distances.indexOf(Math.min(...distances))]
+}
+
+export function inspectCopper(
+  board: Routed,
+  mark?: (edge: Edge, radius: number, message: string, near: Point) => void,
+) {
   const { pads, tracks } = resolveTracks(board)
   const { clearance } = board.rules
   const errors = new Set<string>()
@@ -182,12 +200,12 @@ export function inspectCopper(board: Routed, mark?: (edge: Edge, radius: number)
   for (const p of board.parts)
     if (!p.layout) {
       errors.add(p.ref + ' без посадочного места')
-      mark?.({ a: p, b: p }, 3)
+      mark?.({ a: p, b: p }, 3, p.ref + ' без посадочного места', p)
     }
   for (const { a, b, name, layer } of segments) {
     if (layer && Math.hypot(a.x - b.x, a.y - b.y) < 0.000001) {
       errors.add(name + ' · нулевой сегмент')
-      mark?.({ a, b }, 1)
+      mark?.({ a, b }, 1, name + ' · нулевой сегмент', a)
     }
   }
   // Count only deliberately routed links. An overlap is never a substitute for an endpoint.
@@ -205,7 +223,19 @@ export function inspectCopper(board: Routed, mark?: (edge: Edge, radius: number)
     const s = segments[i]
     if (outside(s)) {
       errors.add(s.name + ' · край платы')
-      mark?.(s, s.radius)
+      if (mark) {
+        const border =
+          'outline' in board
+            ? board.outline
+            : [
+                { x: 0, y: 0 },
+                { x: board.width, y: 0 },
+                { x: board.width, y: board.height },
+                { x: 0, y: board.height },
+              ]
+        const nearest = edges(border).sort((a, b) => gap(s, a) - gap(s, b))[0]
+        mark(s, s.radius, s.name + ' · край платы', meeting(s, nearest))
+      }
     }
     const right = Math.max(s.a.x, s.b.x) + s.radius + clearance
     for (let j = i + 1; j < segments.length && left(segments[j]) < right; j++) {
@@ -214,8 +244,11 @@ export function inspectCopper(board: Routed, mark?: (edge: Edge, radius: number)
       const t = segments[j]
       const message = conflict(s, t, clearance)
       if (message) {
-        mark?.(s, s.radius)
-        mark?.(t, t.radius)
+        if (mark) {
+          const near = meeting(s, t)
+          mark(s, s.radius, message, near)
+          mark(t, t.radius, message, near)
+        }
         errors.add(message)
       }
     }

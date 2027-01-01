@@ -38,7 +38,7 @@
 <button data-action="convert">Преобразовать…</button><button data-action="reroute">Переложить участок…</button>
 </div></details>
 <details><summary>Проверка</summary><div>
-<button data-action="check-copper">Проверить медь</button><button data-action="rules-view">Зазоры и площадки…</button>
+<button data-action="measure">Расстояние</button><button data-action="check-copper">Проверить медь</button><button data-action="rules-view">Зазоры и площадки…</button>
 </div></details>
 <details><summary>Справка</summary><div>
 <button id="keys">Клавиши и настройка</button>
@@ -111,15 +111,22 @@
 <button id="move">Переместить</button><button id="glide">Переместить с дорожками</button>
 <button id="draw-outline">Контур</button>
 <button id="draw-hole">⊙ Отверстие</button><button id="draw-port">▣ Разъём</button>
-<button id="trace" aria-pressed="false">⌁ Дорожка</button><button id="edit-track">Правка дорожки</button><button id="delete-object">Удалить</button></div>
+<button id="trace" aria-pressed="false">⌁ Дорожка</button><button id="edit-track">Правка дорожки</button><button id="measure">Измерить</button><button id="delete-object">Удалить</button></div>
 <section>
 <svg id="board" aria-label="Расположение компонентов и выбранная сеть"></svg>
 <p id="exchange-error" role="alert"></p>
 <p id="route-info" role="status">Перетащите деталь или выделите несколько рамкой. ПКМ — действия, R — поворот.</p>
-<div id="violations" role="status"></div>
+<details id="violations"><summary id="totals">Проверка меди</summary>
+<div id="checks"><select id="severity" aria-label="Фильтр проверки"><option value="">Все</option><option value="error">Ошибки</option><option value="pending">Связи</option></select>
+<span>Проверяются медь, край, зазоры и связи</span></div><div id="findings"></div></details>
 </section>
 <aside id="right"><div class="resize" data-side="right"></div>
 <h3 id="inspector">Плата</h3><div id="details"></div>
+<div id="arrange" hidden><label>По<select id="alignment">
+<option value="left">Левому краю</option><option value="center-x">Центру X</option><option value="right">Правому краю</option>
+<option value="top">Верхнему краю</option><option value="center-y">Центру Y</option><option value="bottom">Нижнему краю</option>
+<option value="space-x">Распределить по X</option><option value="space-y">Распределить по Y</option>
+</select></label><button id="align">Выровнять группу</button></div>
 
 <details id="copper">
 <summary>Дорожки и зазоры</summary>

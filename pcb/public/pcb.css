@@ -200,3 +200,14 @@ nav details>div,#context{max-height:70vh;overflow-y:auto}
 }
 .dark #rail button[aria-pressed=true],.dark #rail button:enabled:hover{background:#087768;color:#fff}
 .dark #rail #delete-object:not(:hover){color:#ff968d}
+#board.no-bodies .body,#board.no-silk .silk,#board.no-values .values,#board.no-refs .refs{display:none}
+#board [data-ref]:hover .body{stroke:#a8ffe9;stroke-width:.4}
+#arrange{border-bottom:1px solid var(--line);padding-bottom:8px;margin-bottom:8px}
+#violations:not(:empty){white-space:normal;max-height:min(20vh,170px)}
+#violations summary{color:inherit}
+#checks,#findings{display:flex;gap:6px;align-items:center;margin-top:6px}
+#checks select{flex:0 0 auto}
+#findings{flex-direction:column;align-items:stretch}
+#findings button{text-align:left;font-size:12px}
+#findings button[data-level=error]{border-left:4px solid #ec604e}
+#findings button[data-level=pending]{border-left:4px solid #e8ad36}
