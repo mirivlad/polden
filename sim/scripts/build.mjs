@@ -1,12 +1,16 @@
+import { offline } from '../../shared/offline.mjs'
 import { execFileSync } from 'node:child_process'
 import { build } from 'esbuild'
-import { mkdirSync, statSync, readdirSync, cpSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdirSync, readdirSync, cpSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 const hash = (file) => JSON.stringify(createHash('sha256').update(readFileSync(file)).digest('hex'))
+cpSync('../shared/start-site', 'start-site')
 rmSync('dist', { recursive: true, force: true })
 cpSync('public', 'dist', { recursive: true })
 cpSync('../pcb/public', 'dist', { recursive: true })
 execFileSync(process.execPath, ['../platform/build.mjs', 'dist/platform'])
+const devicePage = 'dist/platform/device.html'
+writeFileSync(devicePage, readFileSync(devicePage, 'utf8').replace('id="scheme" hidden', 'id="scheme"'))
 cpSync('.engine', 'dist', { recursive: true })
 const define = {
   ENGINE: hash('.engine/ngspice.wasm'),
@@ -79,7 +83,7 @@ await build({
     'scope',
     'resources',
     'spice',
-  ].map((name) => 'src/' + name + '.ts').concat(['../components/footprints.ts','../pcb/pcb.ts','../pcb/board.ts','../pcb/copper.ts','../pcb/kicad.ts','../pcb/mechanical.ts']),
+  ].map((name) => 'src/' + name + '.ts').concat(['../shared/install.ts','../components/footprints.ts','../pcb/pcb.ts','../pcb/board.ts','../pcb/copper.ts','../pcb/kicad.ts','../pcb/mechanical.ts']),
   outbase: '..',
   entryNames: '[name]',
   tsconfig: 'tsconfig.json',
@@ -131,7 +135,8 @@ writeFileSync('dist/project-v9.schema.json', JSON.stringify(schemaV9, null, 2))
 writeFileSync('dist/project-v10.schema.json', JSON.stringify(schemaV10, null, 2))
 writeFileSync('dist/project-v11.schema.json', JSON.stringify(schemaV11, null, 2))
 writeFileSync('dist/project-v12.schema.json', JSON.stringify(schemaV12, null, 2))
-const { boardSchema, mechanicalSchema, copperSchema } = await import('../dist/board.js')
+const { boardSchema, mechanicalSchema, copperSchema, outlineSchema } = await import('../dist/board.js')
+writeFileSync('dist/board-v4.schema.json', JSON.stringify(outlineSchema, null, 2))
 writeFileSync('dist/board-v3.schema.json', JSON.stringify(copperSchema, null, 2))
 writeFileSync('dist/board-v2.schema.json', JSON.stringify(mechanicalSchema, null, 2))
 writeFileSync('dist/board-v1.schema.json', JSON.stringify(boardSchema, null, 2))
@@ -145,16 +150,4 @@ cpSync('node_modules/avr8js/LICENSE', 'dist/AVR8JS-LICENSE.txt')
 writeFileSync('dist/model-v2.schema.json', JSON.stringify(blockSchema, null, 2))
 writeFileSync('dist/model-v1.schema.json', JSON.stringify(modelSchema, null, 2))
 cpSync('node_modules/zod/LICENSE', 'dist/ZOD-LICENSE.txt')
-const files = readdirSync('dist', { recursive: true })
-  .filter((file) => statSync('dist/' + file).isFile())
-  .sort()
-const version = JSON.parse(readFileSync('package.json')).version
-const worker = readFileSync('scripts/offline.js', 'utf8')
-const fingerprint = createHash('sha256')
-  .update(worker)
-  .update(files.map((f) => f + hash('dist/' + f)).join())
-  .digest('hex')
-writeFileSync(
-  'dist/sw.js',
-  `const CACHE="polden-sim-${version}-${fingerprint}", FILES=${JSON.stringify(files)};\n` + worker,
-)
+offline()

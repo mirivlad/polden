@@ -28,6 +28,7 @@ type config struct {
 	owner     *url.URL
 	accounts  accountConfig
 	workspace map[string]bool
+	devices   map[string]bool
 }
 
 func loopback(host string) bool {
@@ -70,6 +71,14 @@ func configFromEnv(getenv func(string) string) (config, error) {
 				return c, errors.New("use a separate hostname for each workspace tool")
 			}
 			c.workspace[origin.String()] = true
+		}
+		c.devices = make(map[string]bool)
+		for _, address := range strings.Fields(getenv("POLDEN_DEVICE_ORIGINS")) {
+			origin, err := publicOrigin(address)
+			if err != nil || !c.workspace[origin.String()] {
+				return c, errors.New("POLDEN_DEVICE_ORIGINS must be a subset of POLDEN_WORKSPACE_ORIGINS")
+			}
+			c.devices[origin.String()] = true
 		}
 		if c.listen == "" {
 			c.listen = "127.0.0.1:8080"
@@ -141,6 +150,10 @@ func handler(c config, s *store, assets fs.FS) http.Handler {
 			auth := newAccountAPI(c, s)
 			if len(c.workspace) > 0 {
 				mux.HandleFunc("GET /api/v1/workspace/session", auth.workspaceSession)
+			}
+			if len(c.devices) > 0 {
+				mux.HandleFunc("/api/v1/workspace/devices", auth.deviceRequests)
+				mux.HandleFunc("/api/v1/workspace/devices/{device}", auth.deviceRequests)
 			}
 			mux.Handle("/api/v1/account/", auth.routes())
 			mux.Handle("/api/v1/public/", projects.publicRoutes(c, auth.projectScope))
@@ -248,6 +261,11 @@ func run(args []string) error {
 			return err
 		}
 		defer s.db.Close()
+		if len(c.devices) > 0 {
+			if err := s.enableDevices(context.Background()); err != nil {
+				return err
+			}
+		}
 		if c.accounts.mode == "" {
 			if err := s.requireLocalProjects(context.Background()); err != nil {
 				return err

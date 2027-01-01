@@ -3,9 +3,9 @@ on:
   push:
     branches: [main, "codex/sim-*"]
     tags: ['sim-v*']
-    paths: ['platform/**', 'pcb/**', 'components/**', 'sim/**', 'deploy/build-ci.sh', '.github/workflows/sim.yml']
+    paths: ['shared/**', 'platform/**', 'pcb/**', 'components/**', 'sim/**', 'deploy/build-ci.sh', '.github/workflows/sim.yml']
   pull_request:
-    paths: ['platform/**', 'pcb/**', 'components/**', 'sim/**', 'deploy/build-ci.sh', '.github/workflows/sim.yml']
+    paths: ['shared/**', 'platform/**', 'pcb/**', 'components/**', 'sim/**', 'deploy/build-ci.sh', '.github/workflows/sim.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -75,6 +75,7 @@ jobs:
           node tests/footprints.mjs
           node tests/copper.mjs
           node tests/board-exchange.mjs
+          node tests/archive.mjs
           node tests/mechanical.mjs
           node tests/devices.mjs
           node tests/kicad.mjs

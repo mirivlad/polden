@@ -5,3 +5,9 @@
 cad/webcad/node_modules
 **/webcad-*.png
 sim/
+
+pcb/node_modules/
+platform/node_modules/
+**/dist/
+pcb/start-site
+platform/start-site

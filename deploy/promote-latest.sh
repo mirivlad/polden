@@ -9,13 +9,13 @@ semver='v[0-9]+\.[0-9]+\.[0-9]+'
 git fetch --force --tags origin
 git fetch --force origin main:refs/remotes/origin/main
 if [[ "$GITHUB_REF_NAME" != main ]]; then
-    [[ "$GITHUB_REF_NAME" =~ ^(sim-)?${semver}$ ]] || fail "нестабильный тег"
+    [[ "$GITHUB_REF_NAME" =~ ^(sim-|pcb-|home-)?${semver}$ ]] || fail "нестабильный тег"
     [[ "$(git rev-parse "refs/tags/$GITHUB_REF_NAME^{commit}")" == "$GITHUB_SHA" ]] || fail "тег изменён"
 fi
 git merge-base --is-ancestor "$GITHUB_SHA" origin/main
 printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin >/dev/null
 
-# Reconcile both packages even when an older event replaces a pending workflow.
+# Reconcile all four packages even when an older event replaces a pending workflow.
 select_version() {
     local image=$1 prefix=$2 previous=$3 ref tag commit revision current="" version=""
     local pattern="^${prefix}${semver}$"
@@ -61,12 +61,14 @@ publish_alias() {
 
 latest=refs/tags/latest
 before=$(git rev-parse -q --verify "$latest" || true)
-cad_floor="" sim_floor=""
+cad_floor="" sim_floor="" pcb_floor="" home_floor=""
 if [[ -n "$before" ]]; then
     old=$(git tag --points-at "$latest^{commit}" --list 'platform-*' | head -1)
-    if [[ "$old" =~ ^platform-(${semver})-sim-(${semver})$ ]]; then
+    if [[ "$old" =~ ^platform-(${semver})-sim-(${semver})(-pcb-(${semver})-home-(${semver}))?$ ]]; then
         cad_floor=${BASH_REMATCH[1]}
         sim_floor=${BASH_REMATCH[2]}
+        pcb_floor=${BASH_REMATCH[4]:-}
+        home_floor=${BASH_REMATCH[5]:-}
     else
         # First transition from a CAD-only tag.
         cad_floor=$(git tag --points-at "$latest^{commit}" | grep -E "^${semver}$" | sort -V | tail -1) ||
@@ -77,40 +79,49 @@ select_version "$IMAGE" "" "$cad_floor"
 cad=$promoted
 select_version "$IMAGE-sim" sim- "$sim_floor"
 sim=$promoted
-bundle="platform-$cad-sim-$sim"
-if git rev-parse -q --verify "refs/tags/$bundle" >/dev/null; then
-    [[ "$(git rev-parse "$bundle^{commit}")" == "$(git rev-parse "$latest^{commit}")" ]] ||
-        fail "комплект уже существует, перезапись запрещена"
-    published=1
-fi
-
-# Use an isolated checkout of main. Only the pinned Compose file changes in the distribution commit.
+select_version "$IMAGE-pcb" pcb- "$pcb_floor"
+pcb=$promoted
+select_version "$IMAGE-platform" home- "$home_floor"
+home=$promoted
+bundle="platform-$cad-sim-$sim-pcb-$pcb-home-$home"
 git diff --quiet HEAD -- compose.yaml
 trap 'git restore --source=HEAD --staged --worktree -- compose.yaml' EXIT
-sed -Ei "s|(ghcr.io/mirivlad/polden:)$semver|\\1$cad|; s|(ghcr.io/mirivlad/polden-sim:)$semver|\\1$sim|" compose.yaml
-POLDEN_TEST_IMAGE="$IMAGE:$cad" SIM_TEST_IMAGE="$IMAGE-sim:$sim" PLATFORM_BROWSER=1 bash deploy/test-compose.sh
-
-publish_alias "$IMAGE" "$cad"
-publish_alias "$IMAGE-sim" "$sim"
-if [[ ${published:-0} == 1 ]]; then
-    echo "Уже опубликован $bundle"
-    exit 0
+for spec in "polden:$cad" "polden-sim:$sim" "polden-pcb:$pcb" "polden-platform:$home"; do
+    sed -Ei "s|(ghcr.io/mirivlad/${spec%:*}:)$semver|\\1${spec#*:}|" compose.yaml
+done
+# A failed asset upload can leave an immutable distribution tag. Re-test its pinned file.
+commit=$(git rev-parse -q --verify "refs/tags/$bundle^{commit}" || true)
+if [[ -n "$commit" ]]; then
+    git show "$commit:compose.yaml" | cmp - compose.yaml || fail "комплект уже существует с другим Compose"
 fi
+POLDEN_TEST_IMAGE="$IMAGE:$cad" SIM_TEST_IMAGE="$IMAGE-sim:$sim" PCB_TEST_IMAGE="$IMAGE-pcb:$pcb" \
+    PLATFORM_TEST_IMAGE="$IMAGE-platform:$home" VERIFY_PINS=1 PLATFORM_BROWSER=1 PREVIOUS_STACK=1 bash deploy/test-compose.sh
 
-git config user.name "github-actions[bot]"
-git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-parents=(-p HEAD)
-if [[ -n "$sim_floor" ]]; then parents+=(-p "$latest^{commit}"); fi
-git add compose.yaml
-commit=$(git commit-tree "$(git write-tree)" "${parents[@]}" -m "$bundle")
-git tag -a "$bundle" -m "$bundle" "$commit"
-git tag -f -a latest -m "$bundle" "$commit"
 push_opts=()
 if [[ "$(git remote get-url origin)" == https://* ]]; then
     push_opts=(-c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)")
 fi
+git config user.name "github-actions[bot]"
+git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+if [[ -z "$commit" ]]; then
+    parents=(-p HEAD)
+    if [[ -n "$sim_floor" ]]; then parents+=(-p "$latest^{commit}"); fi
+    git add compose.yaml
+    commit=$(git commit-tree "$(git write-tree)" "${parents[@]}" -m "$bundle")
+    git tag -a "$bundle" -m "$bundle" "$commit"
+fi
+git "${push_opts[@]}" push origin "refs/tags/$bundle"
+bash deploy/publish-bundle.sh "$bundle" "$commit"
+
+publish_alias "$IMAGE" "$cad"
+publish_alias "$IMAGE-sim" "$sim"
+publish_alias "$IMAGE-pcb" "$pcb"
+publish_alias "$IMAGE-platform" "$home"
+if [[ "$(git rev-parse -q --verify "$latest^{commit}" || true)" != "$commit" ]]; then
+    git tag -f -a latest -m "$bundle" "$commit"
+fi
 git "${push_opts[@]}" push --atomic "--force-with-lease=$latest:$before" origin \
-    "refs/tags/$bundle" "$latest" "$commit:refs/heads/platform-stable"
+    "$latest" "$commit:refs/heads/platform-stable"
 for ref in "$latest^{}" "refs/tags/$bundle^{}" refs/heads/platform-stable; do
     test "$(git ls-remote origin "$ref" | cut -f1)" = "$commit"
 done

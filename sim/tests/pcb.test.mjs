@@ -81,3 +81,49 @@ test('CAD converts Y once, subtracts asymmetric holes and preserves overhang', a
   port.y = -20
   assert.throws(() => housingModel(mechanical), /вне платы/)
 })
+
+test('Linked board compares physical nets, keeps placement, constraints and copper, rejects ambiguity', async () => {
+  const { updateBoard, compareBoard } = await import('../dist/pcb-transfer.js')
+  const board = checkBoard(JSON.parse(await readFile('tests/pcb/divider.ppcb')))
+  board.parts[0].locked = true
+  const original = structuredClone(board)
+  const next = structuredClone(board)
+  next.nets.reverse()
+  for (const part of next.parts) {
+    part.x = 0
+    delete part.locked
+    delete part.layout
+    delete part.footprint
+    for (const pin of part.pins) {
+      delete pin.number
+      delete pin.pad
+      pin.net = next.nets.length + 1 - pin.net
+    }
+  }
+  assert.deepEqual(updateBoard(board, next).changes, [])
+  next.nets[0].names = ['OUT']
+  const result = updateBoard(board, next)
+  assert.match(result.changes.join(' '), /OUT/)
+  assert.deepEqual(result.board.tracks, board.tracks)
+  assert.deepEqual(result.board.rules, board.rules)
+  assert.deepEqual(result.board.mechanics, board.mechanics)
+  assert.equal(result.board.parts[0].locked, true)
+  assert.deepEqual(result.board.parts[0].layout, board.parts[0].layout)
+  assert.equal(result.board.parts[0].x, board.parts[0].x)
+  assert.deepEqual(updateBoard(result.board, next).changes, [])
+  assert.deepEqual(board, original)
+  const rename = structuredClone(next)
+  rename.parts[0].ref = 'J1'
+  assert.throws(() => updateBoard(board, rename), /V1/)
+  const [a, b] = next.parts[0].pins
+  ;[a.net, b.net] = [b.net, a.net]
+  assert.throws(() => updateBoard(board, next), /дорожк/i)
+  const preview = compareBoard(board, next)
+  assert.equal(preview.conflicts.length, 2)
+  assert.deepEqual(preview.board.tracks, [original.tracks[1]])
+  assert.deepEqual(board, original)
+  const z = transfer(await project('z80-chips.psim'))
+  const conflict = structuredClone(z)
+  conflict.parts[0].pins[0].pad = '101'
+  assert.throws(() => updateBoard(z, conflict), /CPU1/)
+})

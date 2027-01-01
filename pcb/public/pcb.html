@@ -2,37 +2,87 @@
 <html lang="ru">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Полдень-ПП · Проверка связей</title>
+<title>Полдень-ПП · Редактор плат</title>
 <link rel="stylesheet" href="pcb.css">
 <header>
 <!-- suite-navigation -->
-<strong>Полдень <b>ПП</b></strong>
-<span id="title">Проверка связей</span>
-<button id="open">Открыть…</button><input id="file" type="file" accept=".ppcb" hidden>
-<button id="cad" disabled>В САПР · .fshape</button>
-<button id="save" disabled>Сохранить плату</button>
-<button id="bom" disabled>Спецификация CSV</button>
+<strong><svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#087768"/><g fill="none" stroke="#a9f6dc" stroke-width="2"><path d="M7 9h6l6 6h6M7 22h5l4-4"/><circle cx="7" cy="9" r="2"/><circle cx="7" cy="22" r="2"/><circle cx="25" cy="15" r="2"/></g></svg>Полдень <b>ПП</b></strong>
+<nav>
+<details><summary>Файл</summary><div>
+<button data-action="new">Новая плата</button><button data-action="open">Открыть…</button>
+<button data-action="save">Сохранить · Ctrl+S</button><button id="save-as">Сохранить как…</button>
+<button id="compare">Обновить из .ppcb СИМ…</button><input id="compare-file" type="file" accept=".ppcb" hidden>
+<button id="restore">Локальные черновики</button><button id="offline">Подготовить офлайн</button><button id="settings">Параметры платы</button>
+<button data-action="cad">В САПР · .fshape</button><button data-action="bom">Спецификация CSV</button>
+</div></details>
+<details><summary>Вид</summary><div>
+<button data-action="fit">Вся плата · F</button>
+<button id="toggle-left">Компоненты и слои</button><button id="toggle-right">Свойства</button>
+<button id="keys">Управление</button>
+</div></details>
+</nav>
+<span id="title">Редактор плат</span>
+<!-- suite-session -->
+<button id="new">Создать</button><button id="open">Открыть…</button><input id="file" type="file" accept=".ppcb" hidden>
+<button id="cad" disabled>В САПР</button><button id="bom" disabled>CSV</button>
+<button id="save" disabled>Сохранить</button>
 </header>
-<p id="status" role="status">Откройте .ppcb или выберите «Файл → В Полдень-ПП» в СИМ.</p>
-<main hidden>
-<section>
-<label>Сеть <select id="net"></select></label>
-<div id="routebar">
-<button id="trace" aria-pressed="false">Дорожка</button>
-<select id="layer" aria-label="Слой"><option value="F.Cu">Верх · F.Cu</option><option value="B.Cu">Низ · B.Cu</option></select>
-<label>Ширина, мм<input id="trace-width" type="number" step="0.05" min="0.05" max="10" value="0.4"></label>
-<button id="back" disabled>Убрать точку</button>
-<button id="cancel" disabled>Отмена</button>
-<button id="check-copper">Проверить</button>
+<dialog id="compare-dialog"><form id="compare-form">
+<h2>Сверка с исходной схемой</h2><div id="differences"></div><p role="alert"></p>
+<footer><button type="button" data-close>Отмена</button><button id="accept-update">Применить</button></footer>
+</form></dialog>
+<dialog id="recovery"><h2>Локальные черновики</h2><p>Хранятся в этом браузере. Для переноса сохраните файл .ppcb.</p>
+<div id="drafts"></div><p id="draft-error" role="alert"></p><footer><button data-close>Закрыть</button></footer></dialog>
+<dialog id="keymap"><h2>Управление</h2>
+<p>Колесо изменяет масштаб под курсором. Для панорамы зажмите среднюю кнопку или пробел и левую кнопку. F показывает всю плату.</p>
+<p>Тяните за корпус или контакт. Рамка выбирает центры позиций. Shift или Ctrl меняет состав выделения. Alt временно отключает сетку. R поворачивает, Delete удаляет, Esc отменяет операцию.</p>
+<button data-close>Понятно</button></dialog>
+<div id="context" hidden>
+<button data-action="turn">Повернуть 90° · R</button>
+<button data-action="edit-part">Свойства</button>
+<button data-action="replace-part">Заменить</button>
+<button data-action="delete-part">Удалить · Del</button>
 </div>
+<div id="routebar">
+<button id="undo" title="Отменить · Ctrl+Z" aria-label="Отменить" disabled>↶</button>
+<button id="redo" title="Повторить · Ctrl+Y" aria-label="Повторить" disabled>↷</button>
+<button id="fit" title="Показать всю плату (F)">⛶ Вписать</button>
+<button id="pointer" aria-pressed="true" title="Выделение и перенос">↖ Выбор</button>
+<button id="add-part">＋ Компонент</button>
+<button id="draw-outline">Контур</button><button id="finish" hidden>Замкнуть</button>
+<button id="draw-hole">⊙ Отверстие</button><button id="draw-port">▣ Разъём</button>
+<button id="trace" aria-pressed="false">⌁ Дорожка</button>
+<select id="layer" aria-label="Слой"><option value="F.Cu">Верх · F.Cu</option><option value="B.Cu">Низ · B.Cu</option></select>
+<label title="Ширина дорожки, мм">мм<input id="trace-width" type="number" step="0.05" min="0.05" max="10" value="0.4"></label>
+<button id="back" disabled title="Убрать точку">↶ Точка</button>
+<button id="cancel" disabled>Отмена</button>
+<button id="check-copper">✓ Проверить</button>
+</div>
+<main hidden>
+<aside id="left">
+<h3>Компоненты <span id="part-count"></span></h3>
+<select id="ref" size="7" aria-label="Позиция"></select>
+<h3>Сети</h3>
+<select id="net" size="5" aria-label="Сеть"></select>
+<div class="pair"><button id="new-net">＋ Сеть</button><button id="edit-net">Изменить</button></div>
+<h3>Слои</h3>
+<label><input id="front" type="checkbox" checked><i class="front"></i>Верх · F.Cu</label>
+<label><input id="backside" type="checkbox" checked><i class="backside"></i>Низ · B.Cu</label>
+<label><input id="airwires" type="checkbox" checked><i class="air"></i>Связи</label>
+<h3>Сетка</h3>
+<label>Шаг, мм<select id="step"><option>0.1</option><option>0.25</option><option>0.5</option><option selected>1</option><option>1.27</option><option>2.54</option><option>5</option></select></label>
+<label><input id="snap" type="checkbox" checked>Привязка</label>
+</aside>
+<section>
 <svg id="board" aria-label="Расположение компонентов и выбранная сеть"></svg>
-<p id="route-info" role="status">Жёлтым показаны выводы выбранной сети и недостающие связи. Квадрат отмечает вывод 1. Пунктиром обозначены позиции без посадочного места.</p>
+<p id="route-info" role="status">Перетащите деталь или выделите несколько рамкой. ПКМ — действия, R — поворот.</p>
 <div id="violations" role="status"></div>
 </section>
-<aside>
+<aside id="right">
+<h3>Свойства</h3>
 <details id="exchange">
 <summary>Обмен с KiCad 9</summary>
-<p>Прямоугольная плата, круглые сквозные площадки, два слоя. Перед загрузкой изменений сохраните исходный .ppcb.</p>
+<p>Прямоугольный или ломаный контур, круглые сквозные площадки, два слоя. Перед загрузкой изменений сохраните исходный .ppcb.</p>
 <button id="to-kicad">Выгрузить .kicad_pcb</button>
 <label>Принять размещение и дорожки<input id="from-kicad" type="file" accept=".kicad_pcb"></label>
 <p id="exchange-error" role="alert"></p>
@@ -47,7 +97,7 @@
 </div>
 <button id="rules">Применить размеры</button>
 <label>Дорожка <select id="tracks"></select></label>
-<button id="retrace">Переложить</button> <button id="remove-track">Удалить</button>
+<button id="track-style">Применить ширину и слой</button> <button id="retrace">Переложить</button> <button id="remove-track">Удалить</button>
 </details>
 <details id="mechanics">
 <summary>Плата, крепления и разъёмы</summary>
@@ -57,13 +107,14 @@
 <label>Высота<input id="height" type="number" step="any" min="10" max="2000"></label>
 <label>Толщина<input id="thickness" type="number" step="any" min="0.1" max="100"></label>
 </div>
-<div id="holes"></div><button id="add-hole">＋ Отверстие</button>
+<button id="rectangle" hidden>Вернуть прямоугольный контур</button><div id="holes"></div><button id="add-hole">＋ Отверстие</button>
 <div id="connectors"></div><button id="add-port">＋ Габарит разъёма</button>
 <p>САПР получит контур, крепёжные отверстия и заданные здесь габариты разъёмов. Разъём можно вынести за край. Электрические связи остаются в .ppcb.</p>
 <p id="mechanical-error" role="alert"></p>
 </details>
-<label>Позиция <select id="ref"></select></label>
-<p id="package"></p>
+<h3 id="focus">Позиция</h3>
+<div id="properties"><button id="edit-part">Свойства</button><button id="replace-part">Заменить</button><button id="delete-part">Удалить</button><p id="package"></p>
+<label><input id="locked" type="checkbox"> Зафиксировать позицию и поворот</label>
 <div id="coords">
 <label>X, мм<input id="x" type="number" step="0.1"></label>
 <label>Y, мм<input id="y" type="number" step="0.1"></label>
@@ -81,8 +132,47 @@
 </details>
 <label>Проверить площадки KiCad<input id="footprint" type="file" accept=".kicad_mod"></label>
 <p id="report"></p>
-<table><thead><tr><th>Ножка</th><th>Имя</th><th>Площадка</th><th>Сеть</th></tr></thead><tbody></tbody></table>
+<table><thead><tr><th>Ножка</th><th>Имя</th><th>Площадка</th><th>Сеть</th></tr></thead><tbody></tbody></table></div>
 </aside>
 </main>
+<footer id="statusbar"><span id="tool">Выбор</span><span id="position">X — Y —</span><span id="pitch"></span><span id="zoom">100%</span><button id="draft-state"></button><span id="status" role="status"></span></footer>
+<dialog id="project-dialog">
+<form id="project-form">
+<h2 id="project-heading">Параметры платы</h2>
+<label>Название<input id="project-name" required maxlength="256"></label>
+<div class="sizes">
+<label>Ширина, мм<input id="project-width" type="number" step="any" min="10" max="2000" required></label>
+<label>Высота, мм<input id="project-height" type="number" step="any" min="10" max="2000" required></label>
+<label>Толщина, мм<input id="project-thickness" type="number" step="any" min="0.1" max="100" required></label>
+</div>
+<p role="alert"></p>
+<footer><button type="button" data-close>Отмена</button><button id="project-apply">Создать</button></footer>
+</form>
+</dialog>
+<dialog id="part-dialog">
+<form id="part-form">
+<h2 id="part-heading"></h2>
+<div id="library">
+<label>Поиск<input type="search" id="search" placeholder="Резистор, DIP-8, LED…"></label>
+<select id="parts" aria-label="Библиотека компонентов" size="7"></select>
+<p id="part-description"></p>
+</div>
+<label>Позиция<input id="reference" pattern="[A-Za-z][A-Za-z0-9_\-]{0,47}" required></label>
+<label>Маркировка<input id="marking" maxlength="256" required></label>
+<label id="maker-label">Изготовитель<input id="maker" maxlength="256"></label>
+<p role="alert"></p>
+<footer><button type="button" data-close>Отмена</button><button id="part-apply">Добавить</button></footer>
+</form>
+</dialog>
+<dialog id="net-dialog">
+<form id="net-form">
+<h2 id="net-heading"></h2>
+<label>Метки сети через запятую<input id="net-names" placeholder="GND"></label>
+<p>Отметьте выводы этой сети. Снятые выводы станут отдельными. Изменения с замыканием дорожек будут отклонены.</p>
+<div id="members"></div>
+<p role="alert"></p>
+<footer><button type="button" data-close>Отмена</button><button id="net-apply">Применить</button></footer>
+</form>
+</dialog>
 <script type="module" src="pcb.js"></script>
 </html>

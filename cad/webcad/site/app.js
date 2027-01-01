@@ -2399,7 +2399,9 @@ const assemblyUI=setupAssembly({
  call,parts:()=>current.parts,dispose,lineGeometry,segments,
  onOpen(){printCheck.close();closeMeasurements();},onClose:buttons
 });
-drafts=setupDrafts({
+// Embedded models belong to the device archive, never to the local drafts or account projects.
+const deviceHome=parent!==window&&location.hash==="#device"&&$("platform-home")?.href;
+if(!deviceHome)drafts=setupDrafts({
  capture:async()=> (await call("save")).file,
  openModel:async record=>{
   const opened=await run("open",{content:record.content},true,{record});
@@ -2409,9 +2411,34 @@ drafts=setupDrafts({
  clearModel:()=>run("new",{},true),
  canEdit:canEditModel,
 });
-try{const info=await call("init");await drafts.ready;$("runtime").textContent="Python "+info.python+" · OCP "+info.ocp+" · "+info.platform;document.body.dataset.runtime="ready";if(!renderer)throw Error("WebGL недоступен");ready=true;buttons();const result=await run("new",{},true);if(!result)throw Error($("errors").textContent);document.body.dataset.ready="true";}catch(e){error(e);$("hint").textContent="Ядро не запустилось. См. диагностику.";document.body.dataset.ready="false";}
+try{const info=await call("init");await drafts?.ready;$("runtime").textContent="Python "+info.python+" · OCP "+info.ocp+" · "+info.platform;document.body.dataset.runtime="ready";if(!renderer)throw Error("WebGL недоступен");ready=true;buttons();const result=await run("new",{},true);if(!result)throw Error($("errors").textContent);document.body.dataset.ready="true";}catch(e){error(e);$("hint").textContent="Ядро не запустилось. См. диагностику.";document.body.dataset.ready="false";}
 
-setupProjects({
+if(deviceHome){
+ for(const id of ["new","demo","open","projects-menu","draft-menu","launch-cad","launch-sim"])$(id).hidden=true;
+ const origin=new URL(deviceHome).origin;
+ async function receive(event){
+  if(event.source!==parent||event.origin!==origin||event.data?.type!=="polden.device.open"||!event.ports[0])return;
+  removeEventListener("message",receive);
+  const channel=event.ports[0];
+  try{
+   const bytes=event.data.bytes;
+   if(!ready||!(bytes instanceof Uint8Array)||bytes.length>100*1024*1024)throw Error("Не удалось открыть модель устройства");
+   const content=new TextDecoder("utf-8",{fatal:true}).decode(bytes);
+   if(!await run("open",{content},true))throw Error($("errors").textContent);
+   $("launcher").close();
+   channel.onmessage=async({data})=>{
+    if(data!=="save")return;
+    try{
+     if(!canEditModel()||$("drawing-dialog").open)throw Error("Завершите текущую операцию в САПР");
+     channel.postMessage({text:(await request("save")).file});
+    }catch(e){channel.postMessage({error:e.message});}
+   };
+   channel.postMessage({ready:true});
+  }catch(e){channel.postMessage({error:e.message});}
+ }
+ addEventListener("message",receive);
+ parent.postMessage("polden.device.ready",origin);
+}else setupProjects({
  saveModel:async()=> (await request("save")).file,
  openModel:async(content,privateProject,binding)=>{
   const opened=await run("open",{content},true,{binding});

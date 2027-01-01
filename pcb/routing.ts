@@ -1,3 +1,4 @@
+import { cursor, snap } from './viewport'
 import { checkBoard, netName, type Board, type Track, type Routed } from './board'
 import { routed, resolveTracks, terminal, inspectCopper, type Point } from './copper'
 const el = (id: string) => document.getElementById(id)!
@@ -10,10 +11,6 @@ const keys = ['diameter', 'drill', 'clearance'] as const
 const info = el('route-info')
 const help = info.textContent
 type End = Track['from']
-function cursor(event: MouseEvent) {
-  const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(scene.getScreenCTM()!.inverse())
-  return { x: Math.round(p.x * 4) / 4, y: Math.round(p.y * 4) / 4 }
-}
 
 export function routing(current: () => Board, replace: (board: Board) => void, redraw: () => void) {
   let active = false,
@@ -50,6 +47,44 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
     scene.append(shape)
     return shape
   }
+  function drag(start: Point, e: PointerEvent) {
+    if (active) return
+    const node = e.target as SVGElement
+    const b = routed(current())
+    const index = Number(node.dataset.track ?? pick.value)
+    const t = resolveTracks(b).tracks[index]
+    const handle = node.dataset.anchor
+    if (!handle) return
+    const k = Number(node.dataset.index)
+    const original = t.points.map(({ x, y }) => ({ x, y }))
+    let points = original
+    const preview = line(original, t.width, t.layer)
+    preview.setAttribute('stroke', '#fff5a2')
+    preview.setAttribute('stroke-dasharray', '1 .6')
+    return {
+      move(p: Point, event: PointerEvent) {
+        points = original.slice()
+        if (handle === 'bend') points[k] = snap(p, event)
+        else {
+          const delta = snap({ x: p.x - start.x, y: p.y - start.y }, event)
+          const shift = (q: Point) => ({ x: +(q.x + delta.x).toFixed(5), y: +(q.y + delta.y).toFixed(5) })
+          points[k] = shift(original[k])
+          points[k + 1] = shift(original[k + 1])
+          // Terminal centres never move. Insert a dogleg at a terminal segment.
+          if (k === 0) points.unshift(original[0])
+          if (k + 2 === original.length) points.push(original.at(-1)!)
+        }
+        preview.setAttribute('d', path(points))
+      },
+      end(commit: boolean) {
+        preview.remove()
+        if (!commit) return
+        const tracks = b.tracks.slice()
+        tracks[index] = { ...tracks[index], bends: points.slice(1, -1) }
+        apply({ ...b, tracks })
+      },
+    }
+  }
   function paint() {
     const b = routed(current())
     const { pads, tracks } = resolveTracks(b)
@@ -63,7 +98,10 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
     )
     pick.value = prev
     const index = Number(pick.value)
-    field('retrace').disabled = field('remove-track').disabled = active || !pick.value
+    field('track-style').disabled =
+      field('retrace').disabled =
+      field('remove-track').disabled =
+        active || !pick.value
     field('back').disabled = bends.length === 0
     field('cancel').disabled = !active
     field('rules').disabled = pick.disabled = active
@@ -75,8 +113,33 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
       const shape = line(t.points, t.width + (selected ? 0.22 : 0), t.layer)
       shape.style.pointerEvents = active ? 'none' : 'stroke'
       shape.setAttribute('data-track', String(i))
+      shape.setAttribute('data-layer', t.layer)
       shape.style.cursor = 'pointer'
       if (selected) shape.setAttribute('stroke', '#fff5a2')
+      if (selected && !active) {
+        function handle(p: Point, kind: string, k: number) {
+          const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle')
+          for (const [key, value] of Object.entries({
+            cx: p.x,
+            cy: p.y,
+            r: kind === 'bend' ? 0.9 : 0.72,
+            fill: kind === 'bend' ? '#ffcd43' : '#fff',
+            stroke: '#273d45',
+            'stroke-width': 0.2,
+            'data-layer': t.layer,
+            'data-anchor': kind,
+            'data-index': k,
+          }))
+            dot.setAttribute(key, String(value))
+          scene.append(dot)
+        }
+        t.points.forEach((p, k) => {
+          if (!k) return
+          const a = t.points[k - 1]
+          if (k < t.points.length - 1) handle(p, 'bend', k)
+          handle({ x: (p.x + a.x) / 2, y: (p.y + a.y) / 2 }, 'segment', k - 1)
+        })
+      }
       shape.onclick = () => {
         pick.value = String(i)
         el('copper').setAttribute('open', '')
@@ -91,9 +154,7 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
     start = from ? pads.get(terminal(from)) : undefined
     if (active) {
       info.textContent = from
-        ? 'Начало ' +
-          terminal(from) +
-          ' · Щёлкните для изгиба или выберите вторую площадку. Шаг 0,25 мм. Esc — отмена.'
+        ? 'Начало ' + terminal(from) + ' · Щёлкните для изгиба или выберите вторую площадку. Esc — отмена.'
         : 'Выберите площадку первого вывода. Нужны проверенные посадочные места.'
       if (start) {
         ghost = line([start, ...bends], field('trace-width').valueAsNumber || 0.4, field('layer').value)
@@ -115,7 +176,25 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
         ' мм'
     } else info.textContent = help
     if (checking) {
-      const { errors, pending } = inspectCopper(b)
+      let flags = 0
+      const { errors, pending } = inspectCopper(b, ({ a, b }, radius) => {
+        if (++flags > 200) return
+        const point = a.x === b.x && a.y === b.y
+        const marker = document.createElementNS('http://www.w3.org/2000/svg', point ? 'circle' : 'line')
+        for (const [key, value] of Object.entries({
+          ...(point
+            ? { cx: a.x, cy: a.y, r: radius + 0.65, fill: 'none' }
+            : { x1: a.x, x2: b.x, y1: a.y, y2: b.y }),
+          'data-violation': flags,
+          'stroke-width': point ? 0.65 : 2 * radius + 1.35,
+          stroke: '#ff4155',
+          'stroke-linecap': 'round',
+          opacity: 0.67,
+          'pointer-events': 'none',
+        }))
+          marker.setAttribute(key, String(value))
+        scene.append(marker)
+      })
       const count = pending.reduce((sum, p) => sum + p.count, 0)
       el('violations').classList.toggle('clean', !errors.length && !count)
       el('violations').textContent = [
@@ -146,11 +225,11 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
     return true
   }
   scene.addEventListener('pointermove', (event) => {
-    if (start && ghost) ghost.setAttribute('d', path([start, ...bends, cursor(event)]))
+    if (start && ghost) ghost.setAttribute('d', path([start, ...bends, snap(cursor(event), event)]))
   })
   scene.addEventListener('click', (event) => {
     if (!active || !from) return
-    const p = cursor(event)
+    const p = snap(cursor(event), event)
     if (p.x < 0 || p.y < 0 || p.x > current().width || p.y > current().height || bends.length >= 128) return
     bends.push(p)
     redraw()
@@ -176,6 +255,18 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
   el('back').onclick = () => {
     bends.pop()
     redraw()
+  }
+  el('track-style').onclick = () => {
+    if (!field('trace-width').reportValidity()) return
+    const b = routed(current())
+    const tracks = b.tracks.slice()
+    const i = Number(pick.value)
+    tracks[i] = {
+      ...tracks[i],
+      layer: field('layer').value as Track['layer'],
+      width: field('trace-width').valueAsNumber,
+    }
+    apply({ ...b, tracks })
   }
   el('retrace').onclick = () => {
     edit = Number(pick.value)
@@ -209,12 +300,13 @@ export function routing(current: () => Board, replace: (board: Board) => void, r
   }
   return {
     pin,
+    drag,
     paint,
     active: () => active,
     load() {
       reset()
       pick.value = ''
-      checking = current().format === 'polden.pcb/3'
+      checking = 'tracks' in current()
       const { rules } = routed(current())
       for (const k of keys) field(k).value = String(rules[k])
     },

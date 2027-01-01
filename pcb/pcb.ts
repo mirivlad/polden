@@ -1,3 +1,12 @@
+import { compareBoard } from './compare'
+import { installOffline } from '../shared/install'
+import { BoardHistory } from './history'
+import { drafts, checkpoint, forget } from './drafts'
+import { dimensions, geometryEditor } from './geometry-editor'
+import { grid, fit, snap, typing, viewport } from './viewport'
+import type { Point } from './copper'
+import { blank, component, properties, removeParts, nextRef, network } from './project'
+import { deviceEditor, embedded } from '../shared/device-editor'
 import { exportBoard, readRouting } from './kicad'
 import { contactGroup } from './copper'
 import { routing } from './routing'
@@ -20,11 +29,13 @@ const router = routing(
 )
 function editFootprint(item: Item, change: (copy: Item) => void) {
   if (
+    item.locked ||
     router.active() ||
-    (board.format === 'polden.pcb/3' &&
-      board.tracks.some((t) => t.from.ref === item.ref || t.to.ref === item.ref))
+    ('tracks' in board && board.tracks.some((t) => t.from.ref === item.ref || t.to.ref === item.ref))
   )
-    throw Error('Перед сменой посадочного места завершите прокладку и удалите дорожки этой позиции')
+    throw Error(
+      'Перед сменой посадочного места снимите фиксацию, завершите прокладку и удалите дорожки этой позиции',
+    )
   const copy = structuredClone(item)
   change(copy)
   Object.assign(item, copy)
@@ -126,7 +137,7 @@ function inspect(item: Item) {
   choices()
 }
 el('catalog').addEventListener('toggle', () => {
-  if (el('catalog').hasAttribute('open') && inspected !== selected()) inspect(selected())
+  if (selected() && el('catalog').hasAttribute('open') && inspected !== selected()) inspect(selected())
 })
 field('pattern').oninput = choices
 patterns.onchange = preview
@@ -145,23 +156,335 @@ el('place').onclick = () => {
   }
 }
 
+const selection = new Set<string>()
+const scene = document.querySelector<SVGSVGElement>('#board')!
+function select(ids: Iterable<string>, focus?: string) {
+  selection.clear()
+  for (const id of ids) selection.add(id)
+  ref.value = focus && selection.has(focus) ? focus : ([...selection][0] ?? '')
+}
+function toggle(ids: string[], extend: boolean) {
+  const next = extend ? new Set(selection) : new Set<string>()
+  for (const id of ids) {
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+  }
+  select(next, ids[0])
+}
+function targetOf(e: MouseEvent) {
+  const node = (e.target as Element).closest<SVGElement>('[data-pad],[data-ref]')
+  return node?.dataset.ref ?? node?.dataset.pad?.split('.')[0]
+}
+function rotate() {
+  if (router.active() || !selection.size) return
+  const parts = board.parts.filter((p) => selection.has(p.ref))
+  if (parts.some((p) => p.locked || !p.layout))
+    return error(Error('Снимите фиксацию и проверьте посадочные места'))
+  for (const item of parts) item.layout = item.layout!.map(({ pad, x, y }) => ({ pad, x: -y, y: x }))
+  draw()
+}
+function marquee(start: Point, extend: boolean) {
+  const rect = svg('rect', { fill: '#50dfdb', 'fill-opacity': 0.15, stroke: '#94fff9', 'stroke-width': 0.3 })
+  let ids: string[] = []
+  return {
+    move(p: Point) {
+      const x = Math.min(p.x, start.x),
+        y = Math.min(p.y, start.y)
+      const width = Math.abs(p.x - start.x),
+        height = Math.abs(p.y - start.y)
+      for (const [k, v] of Object.entries({ x, y, width, height })) rect.setAttribute(k, String(v))
+      ids = board.parts
+        .filter((part) => part.x >= x && part.x <= x + width && part.y >= y && part.y <= y + height)
+        .map((part) => part.ref)
+    },
+    end(commit: boolean, cancelled: boolean) {
+      rect.remove()
+      if (cancelled) return
+      if (commit || !extend) toggle(commit ? ids : [], extend)
+      draw()
+    },
+  }
+}
+const mechanics = geometryEditor(
+  () => board,
+  (next) => {
+    const resize = next.width !== board.width || next.height !== board.height
+    board = next
+    fillGeometry()
+    field('cad').disabled = field('save').disabled = false
+    draw()
+    if (resize) fit()
+  },
+  draw,
+  svg,
+)
+const dragging = viewport((start, e) => {
+  if (router.active()) return
+  const target = e.target as Element
+  const geometryDrag = mechanics.begin(start, e)
+  if (geometryDrag) return geometryDrag
+  if (target.closest('[data-track],[data-anchor]')) return router.drag(start, e)
+  const id = targetOf(e),
+    extend = e.shiftKey || e.ctrlKey || e.metaKey
+  if (!id) return marquee(start, extend)
+  const pad = target.closest<SVGElement>('[data-pad]')?.dataset.pad
+  if (extend || !selection.has(id)) toggle([id], extend)
+  else ref.value = id
+  const part = board.parts.find((p) => p.ref === id)!
+  const pin = part.pins.find((p) => part.ref + '.' + (p.pad ?? p.role) === pad)
+  if (pin) net.value = String(pin.net)
+  draw()
+  if (!selection.has(id)) return
+  const group = board.parts.filter((p) => selection.has(p.ref))
+  if (group.some((p) => p.locked)) {
+    error(Error('Позиция зафиксирована'))
+    return
+  }
+  const nodes = Array.from(scene.querySelectorAll<SVGElement>('[data-ref],[data-pad]'))
+    .filter((node) => selection.has(node.dataset.ref ?? node.dataset.pad!.split('.')[0]))
+    .map((node) => ({ node, original: node.getAttribute('transform') }))
+  let dx = 0,
+    dy = 0
+  return {
+    move(p, ev) {
+      const at = snap({ x: part.x + p.x - start.x, y: part.y + p.y - start.y }, ev)
+      dx = at.x - part.x
+      dy = at.y - part.y
+      for (const { node, original } of nodes)
+        node.setAttribute('transform', 'translate(' + dx + ' ' + dy + ') ' + original)
+      field('x').value = String(at.x)
+      field('y').value = String(at.y)
+    },
+    end(commit) {
+      if (commit) {
+        try {
+          board = checkBoard({
+            ...board,
+            parts: board.parts.map((p) =>
+              selection.has(p.ref) ? { ...p, x: +(p.x + dx).toFixed(4), y: +(p.y + dy).toFixed(4) } : p,
+            ),
+          })
+        } catch (e) {
+          draw()
+          error(e)
+          return
+        }
+      }
+      draw()
+    },
+  }
+})
+const menu = el('context')
+scene.oncontextmenu = (e) => {
+  e.preventDefault()
+  const id = targetOf(e)
+  if (!id || router.active() || mechanics.active()) return
+  if (!selection.has(id)) select([id])
+  ref.value = id
+  draw()
+  menu.hidden = false
+  menu.style.left = Math.min(e.clientX, innerWidth - menu.offsetWidth - 5) + 'px'
+  menu.style.top = Math.min(e.clientY, innerHeight - menu.offsetHeight - 5) + 'px'
+}
+document.addEventListener('pointerdown', (e) => {
+  if (!menu.contains(e.target as Node)) menu.hidden = true
+  for (const d of document.querySelectorAll<HTMLDetailsElement>('nav details'))
+    if (!d.contains(e.target as Node)) d.open = false
+})
+document.addEventListener('click', (e) => {
+  const button = (e.target as Element).closest<HTMLElement>('[data-action]')
+  if (button) el(button.dataset.action!).click()
+  if ((e.target as Element).closest('button')) {
+    menu.hidden = true
+    for (const d of document.querySelectorAll<HTMLDetailsElement>('nav details')) d.open = false
+  }
+})
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') menu.hidden = true
+  if (typing(e) || dragging() || mechanics.active() || router.active() || !board) return
+  if (e.code === 'KeyR') rotate()
+  if (e.code === 'KeyF') fit()
+  if (e.key === 'Delete' && selection.size) deleteParts(selection)
+})
+el('keys').onclick = () => (el('keymap') as HTMLDialogElement).showModal()
+for (const side of ['left', 'right'])
+  el('toggle-' + side).onclick = () => document.body.classList.toggle('toggle-' + side)
+el('trace').addEventListener('click', () => mechanics.reset(), true)
+el('pointer').onclick = () => {
+  mechanics.reset()
+  draw()
+  if (router.active()) el('cancel').click()
+}
+for (const id of ['step', 'snap', 'front', 'backside', 'airwires']) field(id).onchange = draw
+
+const log = new BoardHistory()
+let draftId = ''
+const standalone = parent === window
+function dirty() {
+  return log.dirty || !!el('mechanical-error').textContent || router.active() || mechanics.active()
+}
+function canReplace() {
+  return !dirty() || confirm('В проекте есть несохранённые изменения. Заменить текущую плату?')
+}
+function autosave() {
+  if (!standalone) return
+  const draft = { id: draftId, title: board.title, time: Date.now(), text: log.text }
+  const report = (message: string) => {
+    if (draftId === draft.id && draft.text === log.text) el('draft-state').textContent = message
+  }
+  report('Запись…')
+  checkpoint(draft).then(
+    () => report('Черновик сохранён'),
+    () => report('Черновик недоступен. Скачайте .ppcb'),
+  )
+}
+function historyUI() {
+  field('undo').disabled = !log.canUndo
+  field('redo').disabled = !log.canRedo
+  el('title').textContent = (log.dirty ? '● ' : '') + board.title
+}
+function undo(direction: -1 | 1) {
+  if (!board || dragging()) return
+  if (router.active() || mechanics.active()) {
+    el('pointer').click()
+    return
+  }
+  const next = log.step(direction)
+  if (!next) return
+  const ids = [...selection].filter((id) => next.parts.some((p) => p.ref === id))
+  const resize = next.width !== board.width || next.height !== board.height
+  load(next, ref.value, net.value, true)
+  if (resize) fit()
+  if (ids.length) {
+    select(ids, ref.value)
+    draw()
+  }
+  autosave()
+}
+el('undo').onclick = () => undo(-1)
+el('redo').onclick = () => undo(1)
+document.addEventListener('keydown', (e) => {
+  if (!(e.ctrlKey || e.metaKey) || !board || document.querySelector('dialog[open]')) return
+  if (e.code === 'KeyS') {
+    e.preventDefault()
+    el(e.shiftKey ? 'save-as' : 'save').click()
+    return
+  }
+  if ((e.target as Element)?.closest?.('input,textarea,[contenteditable]')) return
+  if (e.code === 'KeyZ' || e.code === 'KeyY') {
+    e.preventDefault()
+    undo(e.shiftKey || e.code === 'KeyY' ? 1 : -1)
+  }
+})
+async function showDrafts() {
+  const box = el('recovery') as HTMLDialogElement
+  const list = el('drafts')
+  try {
+    const rows = await drafts()
+    list.replaceChildren()
+    if (!rows.length) list.textContent = 'На этом устройстве пока нет черновиков.'
+    for (const row of rows) {
+      const line = document.createElement('div')
+      line.className = 'pair'
+      const open = document.createElement('button')
+      open.textContent = row.title + ' · ' + new Date(row.time).toLocaleString()
+      open.onclick = () => {
+        try {
+          if (!canReplace()) return
+          load(JSON.parse(row.text), '', '', false, false)
+          box.close()
+        } catch (e) {
+          el('draft-error').textContent = (e as Error).message
+        }
+      }
+      const del = document.createElement('button')
+      del.textContent = 'Удалить'
+      del.onclick = async () => {
+        if (!confirm('Удалить локальный черновик «' + row.title + '»?')) return
+        try {
+          await forget(row.id)
+          if (row.id === draftId) el('draft-state').textContent = ''
+          await showDrafts()
+        } catch {
+          el('draft-error').textContent = 'Не удалось удалить черновик'
+        }
+      }
+      line.append(open, del)
+      list.append(line)
+    }
+    if (!box.open) box.showModal()
+  } catch {
+    error(Error('Нет доступа к локальным черновикам'))
+  }
+}
+el('restore').onclick = showDrafts
+if (standalone) {
+  window.addEventListener('beforeunload', (event) => {
+    if (!dirty()) return
+    event.preventDefault()
+    event.returnValue = true
+  })
+  drafts().then(
+    (rows) => {
+      if (rows.length && el('draft-state').textContent === 'Черновики')
+        el('draft-state').textContent = 'Черновики · ' + rows.length
+    },
+    () => {
+      el('draft-state').textContent = 'Хранилище недоступно'
+    },
+  )
+  el('draft-state').onclick = showDrafts
+} else {
+  for (const id of ['restore', 'draft-state', 'offline']) el(id).hidden = true
+}
+el('offline').onclick = async () => {
+  try {
+    if (!navigator.serviceWorker) throw Error('Для офлайн-работы нужен localhost или HTTPS')
+    el('status').textContent = 'Сохранение редактора…'
+    const registration = await installOffline()
+    el('status').textContent = registration.waiting
+      ? 'Обновление готово. Закройте вкладки редактора.'
+      : 'Офлайн-копия готова'
+  } catch (e) {
+    error(e)
+  }
+}
+
 function draw() {
-  if (el('catalog').hasAttribute('open') && inspected !== selected()) inspect(selected())
+  if (log.record(board)) autosave()
+  historyUI()
+  if (selected() && el('catalog').hasAttribute('open') && inspected !== selected()) inspect(selected())
   const scene = el('board'),
     active = Number(net.value)
   scene.replaceChildren()
-  svg('rect', { width: board.width, height: board.height, rx: 1, fill: '#165c4f' })
+  function surface(fill: string) {
+    if ('outline' in board)
+      return svg('polygon', { points: board.outline.map((p) => p.x + ',' + p.y).join(' '), fill })
+    return svg('rect', { width: board.width, height: board.height, fill })
+  }
+  surface('#165c4f')
+  const pattern = svg('pattern', { id: 'lattice', patternUnits: 'userSpaceOnUse' })
+  svg('circle', { cx: 0, cy: 0, fill: '#c8f4e3', 'fill-opacity': 0.52 }, pattern)
+  pattern.style.overflow = 'visible'
+  surface('url(#lattice)').setAttribute('pointer-events', 'none')
   const points: { x: number; y: number; exit: number }[] = []
   const root = contactGroup(board),
     visited = new Set<string>()
   let contacts = 0
   const boxes: { x: number; y: number; dx: number; dy: number; ref: string }[] = []
   const warnings: string[] = []
-  const paths = svg('g', { 'pointer-events': 'none' })
+  const paths = svg('g', {
+    'pointer-events': 'none',
+    visibility: field('airwires').checked ? 'visible' : 'hidden',
+  })
   for (const part of board.parts) {
     const { x, y, pins, layout } = part
     const pads = new Map(layout?.map((p) => [p.pad, p]))
-    const group = svg('g', { 'data-ref': part.ref, transform: 'translate(' + x + ' ' + y + ')' })
+    const group = svg('g', {
+      'data-ref': part.ref,
+      'data-selected': String(selection.has(part.ref)),
+      transform: 'translate(' + x + ' ' + y + ')',
+    })
     const dx = layout ? Math.max(...layout.map((p) => Math.abs(p.x))) + 1.6 : 8
     const dy = layout ? Math.max(...layout.map((p) => Math.abs(p.y))) + 1.6 : 6
     for (const box of boxes)
@@ -182,8 +505,8 @@ function draw() {
         width: dx * 2,
         height: dy * 2,
         rx: 0.6,
-        fill: '#19443e',
-        stroke: part === selected() ? '#ffe285' : '#a3d8c6',
+        fill: selection.has(part.ref) ? '#13675e' : '#19443e',
+        stroke: selection.has(part.ref) ? '#ffe285' : '#a3d8c6',
         'stroke-width': 0.35,
         'stroke-dasharray': layout ? 'none' : '1 .6',
       },
@@ -200,11 +523,6 @@ function draw() {
       },
       group,
     ).textContent = part.ref
-    group.onclick = () => {
-      if (router.active()) return
-      ref.value = part.ref
-      draw()
-    }
     const half = Math.ceil(pins.length / 2)
     pins.forEach((pin, i) => {
       const pos = pads.get(pin.pad ?? '') ?? {
@@ -220,7 +538,7 @@ function draw() {
         visited.add(key)
       }
       const contact = svg('g', { 'data-pad': part.ref + '.' + (pin.pad ?? pin.role) }, group)
-      const physical = board.format === 'polden.pcb/3' && layout ? board.rules : null
+      const physical = 'tracks' in board && layout ? board.rules : null
       const shape = physical
         ? svg('circle', { cx: pos.x, cy: pos.y, r: physical.diameter / 2 }, contact)
         : pin.number === 1
@@ -252,9 +570,7 @@ function draw() {
           else el('route-info').textContent = 'Выберите посадочное место для ' + part.ref
           return
         }
-        ref.value = part.ref
-        net.value = String(pin.net)
-        draw()
+        // In selection mode pointerdown owns both click and drag.
       }
     })
   }
@@ -279,11 +595,13 @@ function draw() {
       paths,
     )
   }
-  if (router.active() || board.format === 'polden.pcb/3') paths.setAttribute('opacity', '0.27')
+  if (router.active() || 'tracks' in board) paths.setAttribute('opacity', '0.27')
   scene.append(paths)
   const mechanical = geometry(board)
-  for (const h of mechanical.holes) {
+  for (const [i, h] of mechanical.holes.entries()) {
     svg('circle', {
+      'data-handle': 'hole',
+      'data-index': i,
       cx: h.x,
       cy: h.y,
       r: h.diameter / 2,
@@ -292,10 +610,12 @@ function draw() {
       'stroke-width': 0.38,
     })
   }
-  for (const c of mechanical.connectors) {
+  for (const [i, c] of mechanical.connectors.entries()) {
     const left = c.x - c.width / 2,
       top = c.y - c.depth / 2
     svg('rect', {
+      'data-handle': 'port',
+      'data-index': i,
       x: left,
       y: top,
       width: c.width,
@@ -306,6 +626,7 @@ function draw() {
       'stroke-width': 0.35,
     })
     svg('text', {
+      'pointer-events': 'none',
       x: c.x,
       y: c.y + 0.75,
       'text-anchor': 'middle',
@@ -317,7 +638,12 @@ function draw() {
   const top = Math.min(0, ...mechanical.connectors.map((c) => c.y - c.depth / 2))
   const right = Math.max(board.width, ...mechanical.connectors.map((c) => c.x + c.width / 2))
   const bottom = Math.max(board.height, ...mechanical.connectors.map((c) => c.y + c.depth / 2))
-  scene.setAttribute('viewBox', [left - 3, top - 3, right - left + 6, bottom - top + 6].join(' '))
+  grid([left - 5, top - 5, right - left + 10, bottom - top + 10])
+  el('part-count').textContent = String(board.parts.length)
+  el('focus').textContent =
+    selection.size > 1 ? 'Выбрано ' + selection.size + ' · ' + ref.value : ref.value || 'Нет выделения'
+  el('pointer').setAttribute('aria-pressed', String(!router.active()))
+  el('tool').textContent = router.active() ? 'Дорожка' : 'Выбор · ' + selection.size
   el('status').textContent =
     board.parts.length +
     ' поз. · ' +
@@ -330,8 +656,17 @@ function draw() {
     contacts +
     (board.nets[active - 1]?.external ? ' · Есть связь со стендом' : '')
   const item = selected()
-  field('turn').disabled = !item.layout
   router.paint()
+  if (!router.active()) mechanics.paint()
+  scene.classList.toggle('no-front', !field('front').checked)
+  scene.classList.toggle('no-back', !field('backside').checked)
+  el('properties').hidden = !item
+  field('new-net').disabled = field('edit-net').disabled = !board.nets.length
+  field('replace-part').disabled = field('delete-part').disabled = !!item?.locked
+  if (!item) return
+  field('locked').checked = !!item.locked
+  field('x').disabled = field('y').disabled = !!item.locked
+  field('turn').disabled = !!item.locked || !item.layout
   el('package').textContent = [
     item.marking,
     item.package ?? 'Корпус не задан',
@@ -414,11 +749,12 @@ function rows(id: string) {
 }
 function applyGeometry() {
   try {
+    const resize =
+      board.width !== field('width').valueAsNumber || board.height !== field('height').valueAsNumber
     board = checkBoard({
       ...board,
-      format: board.format === 'polden.pcb/3' ? board.format : 'polden.pcb/2',
-      width: field('width').valueAsNumber,
-      height: field('height').valueAsNumber,
+      format: 'tracks' in board ? board.format : 'polden.pcb/2',
+      ...dimensions(board, field('width').valueAsNumber, field('height').valueAsNumber),
       mechanics: {
         thickness: field('thickness').valueAsNumber,
         holes: rows('holes'),
@@ -427,6 +763,7 @@ function applyGeometry() {
     })
     el('mechanical-error').textContent = ''
     draw()
+    if (resize) fit()
   } catch (err) {
     el('mechanical-error').textContent = 'Исправьте размеры. ' + (err as Error).message
   }
@@ -450,12 +787,22 @@ el('add-port').onclick = () => {
 }
 el('cad').onclick = () => save(JSON.stringify(housingModel(board)), '.fshape')
 
-function load(data: unknown) {
+function load(data: unknown, focus = '', active = '', editing = false, clean = true) {
   const next = checkBoard(data)
-  if (!next.parts.length) throw Error('Нет позиций устройства для передачи на плату')
+  if (!editing) {
+    el('draft-state').textContent = 'Черновики'
+    draftId = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-')
+    log.reset(next, clean)
+    if (!clean) {
+      board = next
+      autosave()
+    }
+    scene.removeAttribute('viewBox')
+  }
   board = next
   el('exchange-error').textContent = ''
   router.load()
+  mechanics.reset()
   el('title').textContent = board.title
   ref.replaceChildren(...board.parts.map((c) => new Option(c.ref + ' · ' + c.marking, c.ref)))
   net.replaceChildren(
@@ -463,6 +810,12 @@ function load(data: unknown) {
       (n, i) => new Option(netName(board, i + 1) + (n.external ? ' · стенд' : ''), String(i + 1)),
     ),
   )
+  ref.selectedIndex = 0
+  net.selectedIndex = 0
+  if (board.parts.some((part) => part.ref === focus)) ref.value = focus
+  select(ref.value ? [ref.value] : [])
+
+  if (board.nets[Number(active) - 1]) net.value = active
   document.querySelector('main')!.hidden = false
   fillGeometry()
   field('cad').disabled = field('save').disabled = field('bom').disabled = false
@@ -477,12 +830,17 @@ for (const k of ['x', 'y'] as const)
     if (Number.isFinite(v) && Math.abs(v) <= 2000) selected()[k] = v
     draw()
   }
-el('turn').onclick = () => {
-  const item = selected()
-  item.layout = item.layout?.map(({ pad, x, y }) => ({ pad, x: -y, y: x }))
+field('locked').onchange = () => {
+  if (field('locked').checked) selected().locked = true
+  else delete selected().locked
   draw()
 }
-ref.onchange = net.onchange = draw
+el('turn').onclick = rotate
+ref.onchange = () => {
+  select([ref.value])
+  draw()
+}
+net.onchange = draw
 el('open').onclick = () => field('file').click()
 for (const id of ['file', 'footprint'])
   field(id).onchange = async () => {
@@ -493,8 +851,10 @@ for (const id of ['file', 'footprint'])
       if (file.size > 32 * 1024 * 1024) throw Error('Файл больше 32 МиБ')
       const target = board && selected()
       const text = await file.text()
-      if (id === 'file') load(JSON.parse(text))
-      else if (target === selected()) {
+      if (id === 'file') {
+        const data = checkBoard(JSON.parse(text))
+        if (canReplace()) load(data)
+      } else if (target === selected()) {
         editFootprint(target, (copy) => assign(copy, readPads(text)))
         inspected = undefined
         draw()
@@ -520,7 +880,7 @@ function save(text: string, extension: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 function readyForExchange() {
-  if (field('save').disabled || router.active())
+  if (field('save').disabled || router.active() || mechanics.active() || dragging())
     throw Error('Проверьте размеры и завершите прокладку дорожки')
 }
 el('to-kicad').onclick = () => {
@@ -547,27 +907,271 @@ field('from-kicad').onchange = async () => {
       throw Error('Плата изменилась. Выберите файл заново.')
     readyForExchange()
     const next = readRouting(board, text)
-    if (next.format !== 'polden.pcb/3') throw Error('Нет данных о разводке')
+    if (!('tracks' in next)) throw Error('Нет данных о разводке')
     const message =
       'Заменить размещение и дорожки текущей платы? Получено позиций ' +
       next.parts.length +
       ', дорожек ' +
       next.tracks.length +
       '. Схема и сети сохранятся. Графика и 3D-модели KiCad не переносятся.'
-    if (confirm(message)) load(next)
+    if (confirm(message)) update(next)
   } catch (e) {
     el('exchange-error').textContent = (e as Error).message
   }
 }
-el('save').onclick = () => save(JSON.stringify(checkBoard(board)), '.ppcb')
+el('save').onclick = () => {
+  try {
+    readyForExchange()
+    save(JSON.stringify(checkBoard(board)), '.ppcb')
+    log.markSaved()
+    historyUI()
+  } catch (e) {
+    error(e)
+  }
+}
 el('bom').onclick = () => save(bom(board), '.csv')
-if (parent !== window) {
+function form(id: string, submit: () => void) {
+  const dialog = el(id + '-dialog') as HTMLDialogElement
+  const message = dialog.querySelector<HTMLElement>('[role=alert]')!
+  message.textContent = ''
+  el(id + '-form').onsubmit = (e) => {
+    e.preventDefault()
+    try {
+      submit()
+      dialog.close()
+    } catch (error) {
+      message.textContent = (error as Error).message
+    }
+  }
+  dialog.showModal()
+}
+for (const button of document.querySelectorAll<HTMLButtonElement>('[data-close]'))
+  button.onclick = () => button.closest('dialog')!.close()
+
+function projectDialog(mode: 'new' | 'settings' | 'save-as') {
+  const fresh = mode === 'new'
+  const source = fresh ? blank() : board
+  el('project-heading').textContent = fresh
+    ? 'Новая плата'
+    : mode === 'settings'
+      ? 'Параметры платы'
+      : 'Сохранить как…'
+  el('project-apply').textContent = fresh ? 'Создать' : mode === 'settings' ? 'Применить' : 'Сохранить'
+  field('project-name').value = source.title
+  field('project-width').value = String(source.width)
+  field('project-height').value = String(source.height)
+  field('project-thickness').value = String(geometry(source).thickness)
+  el('project-width').closest<HTMLElement>('.sizes')!.hidden = mode === 'save-as'
+  form('project', () => {
+    const title = field('project-name').value.trim()
+    const width = field('project-width').valueAsNumber,
+      height = field('project-height').valueAsNumber
+    const thickness = field('project-thickness').valueAsNumber
+    if (fresh) {
+      if (canReplace()) load(blank(title, width, height, thickness), '', '', false, false)
+    } else {
+      const resize = thickness !== geometry(source).thickness
+      const next = checkBoard({
+        ...source,
+        title,
+        ...dimensions(source, width, height),
+        ...(resize
+          ? {
+              format: source.format === 'polden.pcb/1' ? 'polden.pcb/2' : source.format,
+              mechanics: { ...geometry(source), thickness },
+            }
+          : {}),
+      })
+      update(next)
+      if (width !== source.width || height !== source.height) fit()
+      if (mode === 'save-as') el('save').click()
+    }
+  })
+  field('project-name').select()
+}
+
+function partDialog(mode: 'add' | 'edit' | 'replace') {
+  const previous = mode === 'add' ? undefined : selected()
+  const list = el('parts') as HTMLSelectElement
+  const editing = mode === 'edit'
+  el('part-heading').textContent = editing
+    ? 'Свойства позиции'
+    : previous
+      ? 'Замена компонента'
+      : 'Библиотека компонентов'
+  el('part-apply').textContent = editing ? 'Применить' : previous ? 'Заменить' : 'Добавить'
+  el('library').hidden = editing
+  el('maker-label').hidden = !editing
+  field('reference').value = previous?.ref ?? ''
+  field('marking').value = previous?.marking ?? ''
+  field('maker').value = previous?.manufacturer ?? ''
+  field('search').value = ''
+  function choose() {
+    const f = footprints.find((f) => f.name === list.value)
+    field('part-apply').disabled = !f
+    el('part-description').textContent = f
+      ? f.family + ' · ' + f.pads.length + ' конт. · ' + f.name
+      : 'Нет подходящих посадочных мест'
+    if (!f) return
+    if (!previous) field('reference').value = nextRef(board, f)
+    field('marking').value = f.name
+  }
+  function search() {
+    const query = field('search').value.toLowerCase().trim().replace(',', '.')
+    const results = footprints.filter(
+      (f) =>
+        (!previous || previous.pins.length === f.pads.length) &&
+        (f.family + ' ' + f.name).toLowerCase().includes(query),
+    )
+    list.replaceChildren(...results.map((f) => new Option(f.family + ' · ' + f.name, f.name)))
+    list.selectedIndex = 0
+    choose()
+  }
+  field('part-apply').disabled = false
+  if (!editing) {
+    list.onchange = choose
+    field('search').oninput = search
+    search()
+  }
+  form('part', () => {
+    const id = field('reference').value.trim(),
+      marking = field('marking').value.trim()
+    const at = previous
+      ? { x: previous.x, y: previous.y }
+      : {
+          x:
+            Math.min(board.width / 2, 15) +
+            (board.parts.length % Math.max(1, Math.floor(board.width / 25))) * 25,
+          y:
+            Math.min(board.height / 2, 15) +
+            (Math.floor(board.parts.length / Math.max(1, Math.floor(board.width / 25))) %
+              Math.max(1, Math.floor(board.height / 20))) *
+              20,
+        }
+    const next = editing
+      ? properties(board, previous!.ref, id, marking, field('maker').value.trim())
+      : component(
+          board,
+          footprints.find((f) => f.name === list.value)!,
+          id,
+          marking,
+          at,
+          previous?.ref,
+        )
+    update(next, id)
+  })
+}
+
+function netDialog(id: number) {
+  const members = el('members')
+  members.replaceChildren()
+  el('net-heading').textContent = id ? 'Свойства сети ' + netName(board, id) : 'Новая сеть'
+  const original = board.nets[id - 1]?.names ?? []
+  field('net-names').value = original.join(', ')
+  for (const part of board.parts)
+    for (const pin of part.pins) {
+      const row = document.createElement('label')
+      const box = document.createElement('input')
+      box.type = 'checkbox'
+      box.checked = pin.net === id
+      box.value = part.ref + '.' + pin.role
+      row.append(box, part.ref + ' · ' + pin.label + ' · ' + netName(board, pin.net))
+      members.append(row)
+    }
+  form('net', () => {
+    const names = field('net-names').value
+    const checked = Array.from(members.querySelectorAll<HTMLInputElement>('input:checked'), (b) => b.value)
+    const next = network(
+      board,
+      id,
+      names === original.join(', ')
+        ? original
+        : names
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean),
+      new Set(checked),
+    )
+    const [part, role] = checked[0].split(/\.(.*)/s)
+    const target = next.parts.find((p) => p.ref === part)!.pins.find((p) => p.role === role)!
+    update(next, ref.value, String(target.net))
+  })
+}
+function update(next: Board, focus = ref.value, active = net.value) {
+  if (router.active()) throw Error('Завершите прокладку или нажмите Esc')
+  load(next, focus, active, true)
+}
+function deleteParts(ids: Set<string>) {
+  try {
+    const next = removeParts(board, ids)
+    if (confirm('Удалить ' + [...ids].join(', ') + ' и дорожки этих позиций?')) update(next)
+  } catch (e) {
+    error(e)
+  }
+}
+el('new').onclick = () => projectDialog('new')
+el('settings').onclick = () => projectDialog('settings')
+el('save-as').onclick = () => projectDialog('save-as')
+el('add-part').onclick = () => partDialog('add')
+el('edit-part').onclick = () => partDialog('edit')
+el('replace-part').onclick = () => partDialog('replace')
+el('delete-part').onclick = () => deleteParts(selection)
+el('new-net').onclick = () => netDialog(0)
+el('edit-net').onclick = () => netDialog(Number(net.value))
+
+let incoming: Board | undefined
+el('compare').onclick = () => field('compare-file').click()
+field('compare-file').onchange = async () => {
+  const input = field('compare-file')
+  const file = input.files?.[0]
+  if (!file) return
+  input.value = ''
+  try {
+    readyForExchange()
+    if (file.size > 32 * 1024 * 1024) throw Error('Файл больше 32 МиБ')
+    const before = log.text
+    const other = checkBoard(JSON.parse(await file.text()))
+    if (before !== log.text) throw Error('Плата изменилась. Выберите файл заново.')
+    const result = incoming ? compareBoard(other, incoming) : compareBoard(board, other)
+    el('differences').textContent =
+      [...result.changes, ...result.conflicts].join('\n') || 'Сети и позиции совпадают.'
+    el('accept-update').textContent = result.conflicts.length
+      ? 'Снять конфликтующие дорожки и применить'
+      : 'Применить'
+    form('compare', () => {
+      if (incoming && log.dirty && !canReplace()) throw Error('Обновление отменено')
+      update(result.board)
+      fit()
+    })
+  } catch (e) {
+    error(e)
+  }
+}
+if (embedded) {
+  el('compare').hidden = true
+  el('new').hidden = true
+  for (const node of document.querySelectorAll<HTMLElement>('[data-action=new],[data-action=open]'))
+    node.hidden = true
+  el('open').hidden = true
+  deviceEditor(
+    async (bytes) => {
+      if (!bytes || bytes.length > 32 * 1024 * 1024) throw Error('Проверьте размер платы (до 32 МиБ)')
+      load(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)))
+    },
+    () => {
+      readyForExchange()
+      return JSON.stringify(checkBoard(board))
+    },
+  )
+} else if (parent !== window) {
   const sim = document.getElementById('platform-home')?.dataset.sim
   const sender = window.frameElement || !sim ? location.origin : new URL(sim).origin
   function receive(e: MessageEvent) {
     if (e.source !== parent || e.origin !== sender || e.data?.format !== 'polden.pcb/1') return
     try {
       load(e.data)
+      incoming = checkBoard(e.data)
+      el('compare').textContent = 'Обновить существующую плату…'
       files = e.ports[0]
       window.removeEventListener('message', receive)
     } catch (err) {
@@ -576,4 +1180,4 @@ if (parent !== window) {
   }
   window.addEventListener('message', receive)
   parent.postMessage('polden.pcb.ready', sender)
-}
+} else load(blank())

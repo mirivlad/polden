@@ -1,0 +1,47 @@
+* { box-sizing:border-box }
+body { margin:auto; padding:0 4vw; max-width:1200px; background:#f5f8fa; color:#16384f; font:16px/1.5 system-ui,sans-serif; overflow-wrap:anywhere }
+header, .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center }
+header { padding:24px 0; margin-bottom:28px; border-bottom:1px solid #d5e0e6 }
+header strong { font-size:20px }
+a { color:#00655f; margin-right:12px }
+fieldset { padding:0; border:0; min-width:0 }
+label { display:flex; flex-wrap:wrap; align-items:center; gap:12px }
+input,button { padding:9px 14px; font:inherit; border:1px solid #c2d1d9; border-radius:8px; background:white; color:inherit; max-width:100% }
+button { font-weight:600; cursor:pointer }
+button:hover { border-color:#007d78 }
+.primary { background:#006f68; color:white }
+#save { margin-left:auto }
+#status { background:#e2edf4; padding:12px 16px; border-radius:10px }
+#status.warn { color:#753300; background:#fff0d6 }
+form,article { min-width:0; padding:24px; background:white; border:1px solid #d6e0e6; border-radius:14px }
+form { margin:6vh auto; max-width:540px }
+form input { flex:1 1 80% }
+form button { margin-top:18px }
+h1,h2 { margin:0 0 16px; font-size:26px }
+h2 { font-size:20px }
+p,small { color:#425e72 }
+.workspace { display:grid; grid-template-columns:minmax(210px,30%) minmax(0,1fr); gap:18px; margin-bottom:32px }
+nav button { width:100%; margin-bottom:7px; text-align:left }
+nav button[aria-current=true] { border-color:#007d78; background:#dcf7f1 }
+article section { margin-top:18px; padding-top:12px; border-top:1px solid #d6e0e6 }
+article small,nav small { display:block; margin:4px 0; font-weight:400 }
+article button { font-size:14px; margin:6px 6px 0 0 }
+.conflict { color:#984800; font-weight:600 }
+@media(max-width:680px) { .workspace { grid-template-columns:1fr } #save { margin:0 } }
+select { padding:8px; max-width:100%; font:inherit; border:1px solid #c2d1d9; border-radius:8px } .workspace { margin-top:16px }
+[hidden] { display:none !important }
+#storage { margin-top:16px; padding:14px; background:white; border:1px solid #d6e0e6; border-radius:12px }
+#storage label { min-width:0; flex:1 1 300px }
+#devices { flex:1 1 220px; min-width:0 }
+#sync { margin-top:10px }
+button:disabled { opacity:.6; cursor:default }
+
+#editor { padding:0; border:0; color:inherit; width:100%; height:100%; max-width:none; max-height:none }
+#editor[open] { display:flex; flex-direction:column }
+#editor .row { padding:8px 16px; background:#e2edf4 }
+#editing { flex:1 1 190px }
+#feedback { color:#753300 }
+#editor iframe { flex:1; width:100%; border:0 }
+#editor.locked iframe, #editor.locked #editing, #editor.locked #apply { visibility:hidden }
+#editor.locked .row::before { content:"Сеанс изменился. Войдите в прежний аккаунт в другой вкладке." }
+#differences { background:#fff4db; padding:14px; border-radius:10px; margin:0 0 16px }

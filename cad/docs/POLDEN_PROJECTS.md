@@ -9,7 +9,7 @@
 ```sh
 settings="${XDG_CONFIG_HOME:-$HOME/.config}/polden/projects.env"
 install -d -m 700 "$(dirname "$settings")"
-(umask 077; set -C; printf 'POLDEN_IMAGE=ghcr.io/mirivlad/polden:v0.9.0\nREGISTRATION_MODE=disabled\nPOLDEN_DATA_DIR=/data\nPOLDEN_OWNER_ORIGIN=http://127.0.0.1:8086\n' > "$settings")
+(umask 077; set -C; printf 'POLDEN_IMAGE=ghcr.io/mirivlad/polden:v0.11.0\nREGISTRATION_MODE=disabled\nPOLDEN_DATA_DIR=/data\nPOLDEN_OWNER_ORIGIN=http://127.0.0.1:8086\n' > "$settings")
 docker compose --env-file "$settings" -p polden-projects -f compose.yaml up -d --wait
 ```
 
@@ -32,9 +32,9 @@ backup="polden-$(date -u +%Y%m%dT%H%M%SZ).sqlite"
 docker compose --env-file "$settings" -p polden-projects -f compose.yaml exec -T polden polden backup "/tmp/$backup"
 (umask 077; docker compose --env-file "$settings" -p polden-projects -f compose.yaml cp "polden:/tmp/$backup" "./$backup")
 docker volume create polden-projects-restored
-docker run --rm -i -e POLDEN_DATA_DIR=/data -v polden-projects-restored:/data ghcr.io/mirivlad/polden:v0.9.0 restore - < "$backup"
+docker run --rm -i -e POLDEN_DATA_DIR=/data -v polden-projects-restored:/data ghcr.io/mirivlad/polden:v0.11.0 restore - < "$backup"
 docker run -d --name polden-projects-restored -p 127.0.0.1:8087:8080 --env-file "$settings" \
-  -e POLDEN_BIND=127.0.0.1 -e POLDEN_OWNER_ORIGIN=http://127.0.0.1:8087 -v polden-projects-restored:/data ghcr.io/mirivlad/polden:v0.9.0
+  -e POLDEN_BIND=127.0.0.1 -e POLDEN_OWNER_ORIGIN=http://127.0.0.1:8087 -v polden-projects-restored:/data ghcr.io/mirivlad/polden:v0.11.0
 ```
 
 Откройте восстановленные проекты на `http://127.0.0.1:8087`. Для последующих восстановлений выберите имя нового тома.
@@ -58,3 +58,25 @@ Go позволяет собрать раздачу редактора и API в
 Чтобы синхронизировать черновик с проектом, начните с открытия версии из «Личных проектов» или сохраните рабочую модель в личный проект. При возвращении сети редактор отправляет накопленные правки. Синхронизацию можно также запустить в меню черновиков. Если другая вкладка или браузер уже сохранили правку к той же базовой версии, сервер сохраняет черновик отдельной конфликтной версией. Её можно открыть или скачать из списка версий. Основная версия остаётся первой в списке. Повторная отправка с тем же идентификатором возвращает уже сохранённую версию.
 
 Черновики разделены по адресу приложения, экземпляру хранилища и владельцу. Для восстановления без связи с сервером используется последнее подтверждённое состояние входа в текущей вкладке. В новой вкладке для доступа к приватным черновикам сначала восстановите подключение и войдите. Команда «Очистить черновики» удаляет локальные копии текущего владельца. Сохранённые серверные версии и скачанные файлы остаются доступны. На общем компьютере очистите приватные черновики перед выходом.
+
+## Проекты устройств
+
+Начиная с 0.10.0 сервер может хранить и [архивы .polden](../../platform/README.md).
+Для публичного режима задайте в POLDEN_DEVICE_ORIGINS только доверенные HTTPS-адреса,
+уже перечисленные в POLDEN_WORKSPACE_ORIGINS, через пробел. Доступ отключён по умолчанию.
+Разрешённый сайт сможет читать и дополнять **все проекты устройств текущего пользователя**.
+Права на отдельные проекты САПР и их публичные ссылки от этого не меняются.
+
+На том же сервере GET /api/v1/workspace/devices возвращает личный список.
+GET /api/v1/workspace/devices/{id} возвращает архив и X-Polden-Generation.
+PUT на тот же путь с ?base=0 создаёт проект, с ?base=N дополняет версию N.
+Требуются сеанс, допустимый Origin, same-site, X-Polden-Account с идентификатором
+этой учётной записи, при записи ещё и Content-Type application/json.
+При 409 получите свежую копию и объедините изменения. Перезапись истории запрещена.
+Проверьте ограничение запроса на прокси (до 160 МиБ с учётом всех редакций).
+
+Таблица devices_v1 создаётся при включении функции, в существующей базе версии 7.
+Перед обновлением сделайте обычную резервную копию. При возврате на версию 0.9
+оставьте том на месте. Эта версия не показывает устройства. После повторного
+обновления и включения функции они снова доступны. Восстановление старого снимка
+вместо действующей базы приведёт к потере более новых изменений.

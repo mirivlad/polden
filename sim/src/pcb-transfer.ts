@@ -72,3 +72,5 @@ export function transfer(p: Project): Board {
     nets,
   })
 }
+
+export { updateBoard, compareBoard } from '../../pcb/compare'

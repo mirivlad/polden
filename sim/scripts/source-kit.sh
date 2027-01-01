@@ -9,7 +9,7 @@ trap 'rm -rf "$work"' EXIT
 kit="$work/polden-sim/sim"
 mkdir -p "$kit/vendor/engine"
 git -C "$root" archive "$rev:sim" | tar -xf - -C "$kit"
-git -C "$root" archive "$rev" components pcb platform | tar -xf - -C "$work/polden-sim"
+git -C "$root" archive "$rev" components pcb platform shared | tar -xf - -C "$work/polden-sim"
 printf '%s\n' "$rev" > "$kit/REVISION"
 wrapper=$(sed -n 's/^revision=//p' "$kit/experiments/ngspice/build.sh")
 [[ $wrapper =~ ^[0-9a-f]{40}$ ]]

@@ -14,6 +14,10 @@ test('KiCad 9 returns placement and track changes without changing the source pr
     .replace('(end 54.92 20)', '(end 55.92 20)')
     .replace('(start 65.08 20)', '(start 66.08 20)')
     .replaceAll('85 60', '88 60')
+  const locked = structuredClone(source)
+  locked.parts[1].locked = true
+  assert.deepEqual(readRouting(locked, text), locked)
+  assert.throws(() => readRouting(locked, changed), /Зафиксирована позиция R1/)
   const next = readRouting(source, changed)
   assert.equal(next.parts[1].x, 61)
   assert.equal(next.tracks[1].bends[1].x, 88)

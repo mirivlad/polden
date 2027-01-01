@@ -1,0 +1,91 @@
+name: Polden PCB and platform
+on:
+  push:
+    branches: [main]
+    tags: ['pcb-v*', 'home-v*']
+  pull_request:
+    paths: ['pcb/**', 'platform/**', 'shared/**', 'components/**', 'sim/src/**', 'deploy/**', 'compose.yaml', '.github/workflows/sites.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        include:
+          - app: pcb
+            prefix: pcb-
+          - app: platform
+            prefix: home-
+    defaults:
+      run:
+        working-directory: ${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          npm ci
+          npm test
+          bash ../deploy/build-ci.sh Dockerfile -t polden-${{ matrix.app }}:test \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$(node -p "require('./package.json').version")"
+          docker run -d -p 127.0.0.1:18745:8080 polden-${{ matrix.app }}:test
+          curl --retry 10 --retry-all-errors -fsS http://127.0.0.1:18745/healthz
+      - if: matrix.app == 'pcb'
+        env:
+          PCB_URL: http://127.0.0.1:18745
+          PCB_SHOTS: ${{ runner.temp }}/screens
+        run: |
+          npx playwright install --with-deps chromium firefox
+          mkdir -p "$PCB_SHOTS"
+          for test in smoke lifecycle standalone graphics geometry layout; do node tests/$test.mjs; done
+      - if: always() && matrix.app == 'pcb'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pcb-screens
+          path: ${{ runner.temp }}/screens
+      - if: github.ref_type == 'tag' && startsWith(github.ref_name, matrix.prefix)
+        run: |
+          version=$(node -p "require('./package.json').version")
+          test "$GITHUB_REF_NAME" = "${{ matrix.prefix }}v$version"
+          docker save polden-${{ matrix.app }}:test | gzip -1 > "$RUNNER_TEMP/tested.tar.gz"
+      - if: github.ref_type == 'tag' && startsWith(github.ref_name, matrix.prefix)
+        uses: actions/upload-artifact@v4
+        with:
+          name: tested-site
+          path: ${{ runner.temp }}/tested.tar.gz
+          compression-level: 0
+
+  publish:
+    needs: verify
+    if: github.repository == 'mirivlad/polden' && github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-site
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash deploy/publish-site.sh
+
+  promote:
+    needs: publish
+    permissions:
+      contents: write
+      packages: write
+    uses: ./.github/workflows/platform.yml

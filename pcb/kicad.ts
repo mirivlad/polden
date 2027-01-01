@@ -36,11 +36,15 @@ export function exportBoard(data: Board) {
     '(setup (pad_to_mask_clearance 0))',
     '(net 0 "")',
     ...names.map((n, i) => '(net ' + (i + 1) + ' ' + quoted(n) + ')'),
-    '(gr_rect (start 0 0) (end ' +
-      mm(b.width) +
-      ' ' +
-      mm(b.height) +
-      ') (stroke (width 0.05) (type default)) (fill no) (layer "Edge.Cuts"))',
+    'outline' in b
+      ? '(gr_poly (pts ' +
+        b.outline.map((p) => '(xy ' + xy(p) + ')').join(' ') +
+        ') (stroke (width 0.05) (type default)) (fill no) (layer "Edge.Cuts"))'
+      : '(gr_rect (start 0 0) (end ' +
+        mm(b.width) +
+        ' ' +
+        mm(b.height) +
+        ') (stroke (width 0.05) (type default)) (fill no) (layer "Edge.Cuts"))',
   ]
   for (const p of b.parts) {
     const layout = p.layout!
@@ -148,18 +152,28 @@ export function readRouting(data: Board, text: string) {
     'gr_arc',
     'gr_line',
     'gr_curve',
-    'gr_poly',
+    'outline' in b ? 'gr_rect' : 'gr_poly',
     'gr_bbox',
     'gr_vector',
   ])
     if (all(doc, key).length) throw Error('Не поддерживается элемент платы ' + key)
-  const rect = one(doc, 'gr_rect')
-  if (
-    field(rect, 'layer') !== 'Edge.Cuts' ||
-    !pointsEqual(pos(rect, 'start'), { x: 0, y: 0 }) ||
-    !pointsEqual(pos(rect, 'end'), { x: b.width, y: b.height }) ||
-    !equal(value(one(one(doc, 'general'), 'thickness')), b.mechanics.thickness)
-  )
+  let matches = false
+  if ('outline' in b) {
+    const polygon = one(doc, 'gr_poly')
+    const vertices = all(one(polygon, 'pts'), 'xy')
+    const outline = b.outline
+    matches =
+      field(polygon, 'layer') === 'Edge.Cuts' &&
+      vertices.length === outline.length &&
+      vertices.every((p, i) => pointsEqual({ x: value(p), y: value(p, 2) }, outline[i]))
+  } else {
+    const rect = one(doc, 'gr_rect')
+    matches =
+      field(rect, 'layer') === 'Edge.Cuts' &&
+      pointsEqual(pos(rect, 'start'), { x: 0, y: 0 }) &&
+      pointsEqual(pos(rect, 'end'), { x: b.width, y: b.height })
+  }
+  if (!matches || !equal(value(one(one(doc, 'general'), 'thickness')), b.mechanics.thickness))
     throw Error('Изменились контур или толщина платы')
   const holes = b.mechanics.holes.slice()
   for (const c of all(doc, 'gr_circle')) {
@@ -199,6 +213,8 @@ export function readRouting(data: Board, text: string) {
     const angle = at.length > 3 ? value(at, 3) : 0
     if (angle % 90) throw Error('Поддерживается поворот на кратный 90° угол')
     const turn = (angle * Math.PI) / 180
+    if (part.locked && (angle % 360 || !equal(part.x, value(at)) || !equal(part.y, value(at, 2))))
+      throw Error('Зафиксирована позиция ' + ref)
     part.x = value(at)
     part.y = value(at, 2)
     const pads = new Map(part.layout.map((p) => [p.pad, p]))

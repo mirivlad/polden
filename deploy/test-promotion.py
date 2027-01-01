@@ -103,7 +103,7 @@ if url.endswith("/healthz"):
 elif url.endswith("/manifest.webmanifest"):
     print('{"short_name":"Полдень-САПР"}')
 else:
-    print('Полдень-СИМ')
+    print('Полдень-СИМ Полдень-ПП Инженерная мастерская')
 '''
 
 
@@ -132,7 +132,8 @@ def setup_repo(tmp, versions):
         git("commit", "-m", version, cwd=work)
         git("tag", "-a", version, "-m", version, cwd=work)
         commits[version] = git("rev-parse", "HEAD", cwd=work).stdout.strip()
-    git("tag", "sim-v1.3.0", commits[versions[0]], cwd=work)
+    for tag in ("sim-v1.3.0", "pcb-v1.0.0", "home-v1.0.0"):
+        git("tag", tag, commits[versions[0]], cwd=work)
     git("push", "origin", "main", "--tags", cwd=work)
     return work, remote, commits
 
@@ -175,7 +176,9 @@ def make_bin(tmp):
 
 def run_script(script, work, bin_dir, state_path, env_extra=None):
     shutil.copytree(ROOT / "deploy", work / "deploy", dirs_exist_ok=True)
+    (work / "deploy/publish-bundle.sh").write_text('test ! -f fail-release\n')
     (work / "deploy/test-compose.sh").write_text(
+        'set -eu\ngrep -F "$PCB_TEST_IMAGE}" compose.yaml\ngrep -F "$PLATFORM_TEST_IMAGE}" compose.yaml\n'
         'set -eu\ngrep -F "$POLDEN_TEST_IMAGE}" compose.yaml\n'
         'grep -F "$SIM_TEST_IMAGE}" compose.yaml\ntest ! -f fail-integration\n'
     )
@@ -197,6 +200,8 @@ def promote(work, bin_dir, state_path, tag, commit):
     state = read_state(state_path)
     if f"{IMAGE}-sim:v1.3.0" not in state["remote"]:
         add_image(state, f"{IMAGE}-sim:v1.3.0", git("rev-parse", "sim-v1.3.0", cwd=work).stdout.strip())
+        for name, prefix in (("pcb", "pcb"), ("platform", "home")):
+            add_image(state, f"{IMAGE}-{name}:v1.0.0", git("rev-parse", f"{prefix}-v1.0.0", cwd=work).stdout.strip())
         write_state(state_path, state)
     return run_script("promote-latest.sh", work, bin_dir, state_path, {
         "GITHUB_REF_NAME": tag,
@@ -204,12 +209,13 @@ def promote(work, bin_dir, state_path, tag, commit):
     })
 
 
-def assert_bundle(remote, cad, sim="v1.3.0"):
+def assert_bundle(remote, cad, sim="v1.3.0", pcb="v1.0.0", home="v1.0.0"):
     sha = remote_latest(remote)
-    refs = (f"refs/tags/platform-{cad}-sim-{sim}", "refs/heads/platform-stable")
+    refs = (f"refs/tags/platform-{cad}-sim-{sim}-pcb-{pcb}-home-{home}", "refs/heads/platform-stable")
     for ref in refs:
         assert git("rev-parse", ref + "^{commit}", cwd=remote).stdout.strip() == sha
     compose = git("show", sha + ":compose.yaml", cwd=remote).stdout
+    assert f"{IMAGE}-pcb:{pcb}" in compose and f"{IMAGE}-platform:{home}" in compose
     assert f"{IMAGE}:{cad}" in compose and f"{IMAGE}-sim:{sim}" in compose
 
 
@@ -432,7 +438,7 @@ def test_sim_release_failure_and_retry(tmp):
     proc = promote(work, bin_dir, state_path, "sim-v1.4.0", commits["sim-v1.4.0"])
     assert proc.returncode != 0
     assert_bundle(remote, "v0.8.2")
-    assert not git("tag", "-l", "platform-*-sim-v1.4.0", cwd=remote).stdout
+    assert not git("tag", "-l", "platform-*-sim-v1.4.0-*", cwd=remote).stdout
     assert read_state(state_path)["remote"][f"{IMAGE}-sim:latest"]["revision"] == state["remote"][f"{IMAGE}-sim:v1.3.0"]["revision"]
     (work / "fail-integration").unlink()
     git("restore", "--staged", "--worktree", "compose.yaml", cwd=work)
@@ -440,7 +446,7 @@ def test_sim_release_failure_and_retry(tmp):
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert_bundle(remote, "v0.8.2", "v1.4.0")
     git("merge-base", "--is-ancestor", first, remote_latest(remote), cwd=remote)
-    assert git("rev-parse", "platform-v0.8.2-sim-v1.3.0^{commit}", cwd=remote).stdout.strip() == first
+    assert git("rev-parse", "platform-v0.8.2-sim-v1.3.0-pcb-v1.0.0-home-v1.0.0^{commit}", cwd=remote).stdout.strip() == first
 
     # Losing both registry pointers must not roll back an already published bundle.
     state = read_state(state_path)
@@ -452,8 +458,32 @@ def test_sim_release_failure_and_retry(tmp):
     assert_bundle(remote, "v0.8.2", "v1.4.0")
 
 
+def test_pcb_asset_gate_and_independent_update(tmp):
+    work, remote, commits = setup_repo(tmp, ["v0.9.0", "pcb-v1.1.0"])
+    state_path = tmp / "state.json"
+    state = {"remote": {}}
+    add_image(state, f"{IMAGE}:v0.9.0", commits["v0.9.0"])
+    write_state(state_path, state)
+    bin_dir = make_bin(tmp)
+    proc = promote(work, bin_dir, state_path, "v0.9.0", commits["v0.9.0"])
+    assert proc.returncode == 0, proc.stderr
+    state = read_state(state_path)
+    add_image(state, f"{IMAGE}-pcb:v1.1.0", commits["pcb-v1.1.0"])
+    write_state(state_path, state)
+    (work / "fail-release").touch()
+    proc = promote(work, bin_dir, state_path, "pcb-v1.1.0", commits["pcb-v1.1.0"])
+    assert proc.returncode != 0
+    assert_bundle(remote, "v0.9.0")
+    assert read_state(state_path)["remote"][f"{IMAGE}-pcb:latest"]["revision"] == commits["v0.9.0"]
+    (work / "fail-release").unlink()
+    proc = promote(work, bin_dir, state_path, "pcb-v1.1.0", commits["pcb-v1.1.0"])
+    assert proc.returncode == 0, proc.stderr
+    assert_bundle(remote, "v0.9.0", pcb="v1.1.0")
+
+
 def main():
     tests = [
+        test_pcb_asset_gate_and_independent_update,
         test_sim_release_failure_and_retry,
         test_partial_failure_retry_and_old_event_reconcile,
         test_concurrent_versions_promote_highest,

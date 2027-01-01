@@ -1,0 +1,6 @@
+services:
+  polden-pcb:
+    image: ${PCB_IMAGE:-ghcr.io/mirivlad/polden-pcb:v1.0.0}
+    ports:
+      - "${PCB_PORT:-18745}:8080"
+    restart: unless-stopped
