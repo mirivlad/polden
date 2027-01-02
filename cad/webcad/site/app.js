@@ -9,9 +9,14 @@ import {OrbitControls} from "./three/examples/jsm/controls/OrbitControls.js";
 import {SketchEditor} from "./sketch-ui.js";
 import {ViewCube,viewDirections} from "./view-cube.js";
 const $=id=>document.getElementById(id);
-$("launcher").close();
-$("launcher").showModal();
-$("launcher").oncancel=event=>event.preventDefault();
+if($("platform-home")?.dataset.app==="cad"){
+ document.title="Полдень-САПР";
+ document.querySelector(".menubar").append($("account-nav"));
+}else{
+ $("launcher").close();
+ $("launcher").showModal();
+ $("launcher").oncancel=event=>event.preventDefault();
+}
 const unitFactor=unit=>({mm:1,cm:10,m:1000,in:25.4,ft:304.8})[unit]||1;
 const displayUnit=unit=>({mm:"мм",cm:"см",m:"м",in:"in",ft:"ft"})[unit]||"мм";
 const worker=new Worker("./worker.js");
@@ -26,7 +31,7 @@ function clearError(){
  if(document.body.dataset.status==="Ошибка")status("Готово");
 }
 worker.onmessage=({data})=>{
- if(data.stage){status("Загрузка…");$("hint").textContent="Загрузка…";return;}
+ if(data.stage){status("Загрузка…");$("hint").textContent=data.stage+"…";$("launch-action").textContent=data.stage+"…";return;}
  const p=pending.get(data.requestId);if(!p)return;pending.delete(data.requestId);
  data.error?p.reject(Error(data.error)):p.resolve(data.result);
 };

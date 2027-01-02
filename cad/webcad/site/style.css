@@ -500,3 +500,17 @@ main:has(.dialog:not([hidden])) #view-controls { transform: scale(.78); }
   #launcher section { padding: 24px 0; }
   #projects-dialog #projects-login { grid-template-columns: 1fr; }
 }
+
+/* In the suite the editor is visible while the geometry worker starts. */
+body:not([data-ready]):has(#platform-home[data-app]) #hint {
+  display:flex; align-items:center; gap:10px; padding:10px 15px;
+  background:#fff; border:1px solid #d3e0e6; border-radius:9px; color:#153953;
+}
+body:not([data-ready]):has(#platform-home[data-app]) #hint::before {
+  content:""; width:14px; height:14px; border:2px solid #d3e0e6;
+  border-top-color:#007d78; border-radius:50%; animation:cad-start 1s linear infinite;
+}
+@keyframes cad-start { to { transform:rotate(360deg) } }
+@media (prefers-reduced-motion: reduce) {
+  body:not([data-ready]):has(#platform-home[data-app]) #hint::before { animation:none }
+}

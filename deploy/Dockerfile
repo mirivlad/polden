@@ -14,6 +14,7 @@ COPY cad/THIRD-PARTY-NOTICES.txt /site/THIRD-PARTY-NOTICES.txt
 COPY cad/webcad/licenses/ /site/licenses/
 COPY cad/webcad/bridge.py /site/bridge.py
 COPY cad/webcad/site/ /site/
+COPY shared/navigation.js shared/navigation.css /site/platform/
 RUN python -c "import shutil; shutil.make_archive('/site/freeshape','zip','/src','freeshape')" \
  && python -c "import pathlib,json; p=pathlib.Path('/site'); (p/'offline-files.json').write_text(json.dumps(sorted(str(x.relative_to(p)) for x in p.rglob('*') if x.is_file())))"
 FROM public.ecr.aws/docker/library/golang:1.25-alpine AS server
@@ -44,6 +45,7 @@ LABEL org.opencontainers.image.title="Полдень-САПР" \
       org.opencontainers.image.licenses="GPL-3.0-or-later"
 RUN mkdir -p /data && chown 10001:10001 /data
 COPY --from=server /polden /usr/local/bin/polden
+COPY --chmod=755 shared/start-site /opt/polden/start-site
 COPY --from=vendor /site/ /usr/share/polden/
 COPY --from=server /go-licenses/ /usr/share/polden/licenses/go/
 USER 10001:10001

@@ -21,7 +21,10 @@ for (const type of [chromium, firefox]) {
       return next
     }
     await page.goto(CAD_URL)
-    const sim = await follow(page, '#launch-sim', SIM_URL)
+    assert(await page.locator('#launcher').isHidden())
+    await page.click('#suite-apps summary')
+    assert.equal(await page.locator('#suite-apps [data-suite-tool=pcb]').evaluate((a) => a.href), new URL(process.env.PCB_PUBLIC_URL).href)
+    const sim = await follow(page, '#suite-apps [data-suite-tool=sim]', SIM_URL)
     await openRC(sim)
     const url = new URL(process.env.PLATFORM_URL || '/platform/', SIM_URL)
     const home = await follow(sim, '#platform-home', url)
@@ -32,7 +35,7 @@ for (const type of [chromium, firefox]) {
     await home.close()
     await page.waitForSelector('body[data-ready]', { timeout: 240000 })
     assert.equal(await page.getAttribute('body', 'data-ready'), 'true', await page.innerText('#errors'))
-    await page.click('#launch-cad')
+    assert(await page.locator('#demo').isEnabled())
     const start = await follow(page, '#platform-home', url)
     assert.equal(await start.locator('#launch-cad').evaluate((a) => a.href), new URL(CAD_URL).href)
     assert(await page.locator('#launcher').isHidden())

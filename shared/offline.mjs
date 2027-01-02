@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto'
-import { readdirSync, statSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, readdirSync, statSync, readFileSync, writeFileSync } from 'node:fs'
 
 export function offline() {
   const { name, version } = JSON.parse(readFileSync('package.json'))
+  for (const file of ['navigation.js', 'navigation.css'])
+    copyFileSync(new URL(file, import.meta.url), 'dist/platform/' + file)
   const files = readdirSync('dist', { recursive: true })
     .filter((file) => statSync('dist/' + file).isFile())
     .sort()

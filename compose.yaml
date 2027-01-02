@@ -47,6 +47,7 @@ services:
     environment:
       <<: *accounts
       SIM_PUBLIC_URL: "${SIM_PUBLIC_URL:-http://localhost:${SIM_PORT:-18744}}"
+      PCB_PUBLIC_URL: "${PCB_PUBLIC_URL:-http://localhost:${PCB_PORT:-18745}}"
       HOME_PUBLIC_URL: "${PLATFORM_URL:-${POLDEN_PUBLIC_URL:-http://localhost:${PLATFORM_PORT:-18743}}}"
       CAD_PUBLIC_URL: "${CAD_PUBLIC_URL:-${POLDEN_PUBLIC_URL:-${POLDEN_OWNER_ORIGIN:-http://127.0.0.1:${POLDEN_PORT:-8086}}}}"
       POLDEN_ASSETS_DIR: /tmp/site
@@ -96,6 +97,10 @@ services:
           home="$${SIM_PUBLIC_URL%/}/platform/"
         else
           echo "$$home" | grep -Eq '^https?://[a-zA-Z0-9.-]+(:[0-9]+)?$$'
+        fi
+        if [ -x /opt/polden/start-site ]; then
+          export PLATFORM_URL="$$home"
+          exec /opt/polden/start-site cad "$$@"
         fi
         sed -i "s|<header class=\"menubar\">|&<a id='platform-home' href='$$home' target='_blank' rel='noopener noreferrer' style='color:inherit'>← Полдень</a>|" index.html
         sed -i "/^const VERSION=/s/;.*/ + '-platform-$$(cksum < index.html | cut -d' ' -f1)';/" sw.js
