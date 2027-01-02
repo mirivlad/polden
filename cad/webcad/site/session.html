@@ -9,7 +9,7 @@
 </head>
 <body>
  <main>
-  <strong>Полдень</strong>
+  <header><!-- suite-navigation --><strong data-local-brand>Полдень</strong></header>
   <h1>Учётная запись</h1>
   <p id="message" role="status">Проверяем подключение…</p>
   <form hidden method="post">
@@ -17,12 +17,12 @@
    <label>Пароль<input type="password" id="password" autocomplete="current-password" required></label>
    <button>Войти</button>
   </form>
+  <b id="identity"></b>
+  <nav aria-label="Программы"><!-- suite-links --><a data-local-brand href="/">Открыть САПР</a></nav>
   <section hidden>
-   <b id="identity"></b>
    <p>Выход завершит текущий сеанс во всех инструментах этого браузера. Сохраните изменения перед выходом.</p>
    <button id="logout">Выйти из Полдня</button>
   </section>
-  <a href="/">Открыть САПР</a>
  </main>
 </body>
 </html>

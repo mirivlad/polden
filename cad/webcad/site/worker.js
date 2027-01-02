@@ -83,31 +83,37 @@ async function installFont(font) {
   return installed;
 }
 
+async function resource(path, type="arrayBuffer") {
+  const response=await fetch(new URL(path,local));
+  if(!response.ok)throw Error("Не удалось загрузить "+path);
+  return response[type]();
+}
+
+async function loadFonts() {
+  bundledFonts=await resource("fonts/index.json","json");
+  const names=[...new Set(Object.values(bundledFonts).flat())];
+  return Promise.all(names.map(async name=>[name,await resource("fonts/"+name)]));
+}
+
 async function boot() {
-  send("Loading Python / WebAssembly");
+  send("Запускаем Python и загружаем геометрическое ядро");
   importScripts(new URL("runtime/pyodide.js", local).href);
-  const config = await (await fetch(new URL("runtime.json", local))).json();
+  const config = await resource("runtime.json","json");
   dxfWheel = new URL("runtime/" + config.dxfWheel, local).href;
-  py = await loadPyodide({indexURL: new URL("runtime/", local).href});
-  send("Loading NumPy and OCP.wasm");
-  await py.loadPackage(["numpy", "micropip"]);
-  py.globals.set("wheel_url", new URL("runtime/" + config.wheel, local).href);
-  await py.runPythonAsync("import micropip\nawait micropip.install(wheel_url, deps=False)");
-  send("Importing original FreeShape modules");
-  const zip = await fetch(new URL("freeshape.zip", local));
-  if (!zip.ok) throw Error("Missing FreeShape sources");
-  py.unpackArchive(await zip.arrayBuffer(), "zip", {extractDir: "/cad"});
-  const response = await fetch(new URL("bridge.py", local));
-  if (!response.ok) throw Error("Missing Python bridge");
-  const manifest=await fetch(new URL("fonts/index.json",local));
-  if(!manifest.ok)throw Error("Missing CAD font catalogue");
-  bundledFonts=await manifest.json();
+  async function loadKernel() {
+    const runtime=await loadPyodide({indexURL:new URL("runtime/",local).href});
+    send("Подключаем геометрическое ядро");
+    await runtime.loadPackage(["numpy",new URL("runtime/"+config.wheel,local).href]);
+    return runtime;
+  }
+  const [runtime,zip,bridge,fonts]=await Promise.all([
+    loadKernel(),resource("freeshape.zip"),resource("bridge.py","text"),loadFonts()
+  ]);
+  py=runtime;
+  send("Подготавливаем инструменты САПР");
+  py.unpackArchive(zip, "zip", {extractDir: "/cad"});
   py.FS.mkdirTree(fontDirectory);
-  await Promise.all(Object.values(bundledFonts).flat().map(async name=>{
-    const file=await fetch(new URL("fonts/"+name,local));
-    if(!file.ok)throw Error("Missing CAD font: "+name);
-    py.FS.writeFile(fontDirectory+"/"+name,new Uint8Array(await file.arrayBuffer()));
-  }));
+  for(const [name,bytes] of fonts)py.FS.writeFile(fontDirectory+"/"+name,new Uint8Array(bytes));
   try {
     await loadLocalFonts();
   } catch(err) {
@@ -116,7 +122,7 @@ async function boot() {
   writeFontCatalog();
   py.globals.set("web_font_directory",fontDirectory);
   py.runPython("import sys, os\nsys.path.insert(0, '/cad')\nos.environ['FREESHAPE_NO_PLUGINS']='1'\nos.environ['FREESHAPE_STEP_CACHE']='off'\nos.environ['FREESHAPE_WEB_FONT_DIR']=web_font_directory");
-  py.runPython(await response.text());
+  py.runPython(bridge);
   return JSON.parse(py.runPython("runtime_info()"));
 }
 let queue = Promise.resolve();
@@ -149,9 +155,9 @@ onmessage = ({data}) => {
           return;
         }
         if(payload.op==="sketch_import_dxf"&&!dxfReady){
-          await py.loadPackage(["fonttools","pyparsing","typing-extensions"]);
+          await py.loadPackage(["micropip","fonttools","pyparsing","typing-extensions"]);
           py.globals.set("dxf_wheel_url",dxfWheel);
-          await py.runPythonAsync("await micropip.install(dxf_wheel_url, deps=False)");
+          await py.runPythonAsync("import micropip\nawait micropip.install(dxf_wheel_url, deps=False)");
           dxfReady=true;
         }
         if(payload.op==="sketch_import_svg")await py.loadPackage("fonttools");
@@ -161,9 +167,9 @@ onmessage = ({data}) => {
         payload={...args,filename:file.name};
       }
       if(payload.op==="drawing"&&payload.action==="export"&&payload.format==="dxf"&&!dxfReady){
-        await py.loadPackage(["fonttools","pyparsing","typing-extensions"]);
+        await py.loadPackage(["micropip","fonttools","pyparsing","typing-extensions"]);
         py.globals.set("dxf_wheel_url",dxfWheel);
-        await py.runPythonAsync("await micropip.install(dxf_wheel_url, deps=False)");
+        await py.runPythonAsync("import micropip\nawait micropip.install(dxf_wheel_url, deps=False)");
         dxfReady=true;
       }
       py.globals.set("request_json",JSON.stringify(installedFaces?{op:"refresh_fonts"}:payload));

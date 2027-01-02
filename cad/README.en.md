@@ -14,7 +14,7 @@ docker run --rm -p 127.0.0.1:8086:8080 ghcr.io/mirivlad/polden:v0.9.0
 
 Open <http://localhost:8086> and choose «Полдень-САПР». The editor opens directly with this configuration. On servers with accounts, sign in, register if allowed or choose «Работать без входа» to continue locally. Use «Документ → Сохранить…» and «Документ → Открыть…» for local files. Signing in does not upload a guest model.
 
-The Document menu (Документ) opens a demo part with a volume of 12,000 mm³. Changing the extrusion depth from 10 to 20 mm increases its volume to 24,000 mm³. Save your models to files. On localhost or HTTPS, cache the app with «Сохранить для офлайн-работы» while online to reopen it offline. The v0.12.0 workbench is in Russian.
+The Document menu (Документ) opens a demo part with a volume of 12,000 mm³. Changing the extrusion depth from 10 to 20 mm increases its volume to 24,000 mm³. Save your models to files. On localhost or HTTPS, cache the app with «Сохранить для офлайн-работы» while online to reopen it offline. The v0.13.0 workbench is in Russian.
 
 Use «Документ → Чертёж видимых деталей…» to add views and dimensions to an A4 sheet and export PDF or DXF. Close the sheet and save the model as `.fshape` to keep the drawing with it.
 

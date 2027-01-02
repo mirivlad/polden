@@ -20,21 +20,22 @@ cad=$(origin "${CAD_PUBLIC_URL:-http://127.0.0.1:8086}")
 }
 root=/srv/site
 if [ "$1" = sim ]; then root=/srv/sim; fi
-mkdir -p /tmp/site
-cp -R "$root/." /tmp/site/
+# Compose already prepared the CAD copy and selected its project API.
+if [ "$1" != cad ]; then
+    mkdir -p /tmp/site
+    cp -R "$root/." /tmp/site/
+fi
 cd /tmp/site
 frames=
 parents=
 case "$1" in
+    cad) pages='index.html';;
     platform) frames="$cad $sim $pcb"; pages='index.html platform/index.html platform/device.html';;
     pcb) parents="$home $sim"; pages='index.html pcb.html';;
     sim) parents="$home"; frames="$pcb $cad"; pages='index.html pcb.html platform/index.html platform/device.html';;
     *) exit 1;;
 esac
-if [ "$1" != platform ]; then
-    sed -i "s|<!-- suite-navigation -->|<a id='platform-home' target='_blank' rel='noopener noreferrer' style='color:inherit' href='$home' data-sim='$sim' data-cad='$cad' data-pcb='$pcb'>← Полдень</a>|" index.html pcb.html
-fi
-if [ "$1" != pcb ]; then
+if [ "$1" = platform ] || [ "$1" = sim ]; then
     sed -i "s|id=\"launch-sim\" href=\"/\"|id=\"launch-sim\" href=\"$sim\"|
             s|id=\"launch-pcb\" href=\"/pcb.html\"|id=\"launch-pcb\" href=\"$pcb\"|
             s|id=\"launch-cad\" hidden|id=\"launch-cad\" href=\"$cad\"|" platform/index.html
@@ -52,11 +53,25 @@ if [ "$1" = platform ] && [ -n "${POLDEN_PUBLIC_URL:-}" ] && [ "$POLDEN_PUBLIC_U
     POLDEN_DEVICE_ORIGINS="$home ${POLDEN_DEVICE_ORIGINS:-}"
     export POLDEN_WORKSPACE_ORIGINS POLDEN_DEVICE_ORIGINS
     cp /opt/polden/session.html /opt/polden/session.js /opt/polden/session.css .
-    sed -i "s|href=\"/\"|href=\"$cad/\"|" session.html
+    sed -i "s|<!-- suite-links -->|<a href='$home/'>На главную</a><a href='$cad/'>САПР</a><a href='$sim/'>СИМ</a><a href='$pcb/'>ПП</a>|" session.html
+    pages="$pages session.html"
 fi
-if [ -n "${ACCOUNT_URL:-}" ] && [ -n "${POLDEN_WORKSPACE_ORIGINS:-}" ]; then
+account=
+if [ -n "${ACCOUNT_URL:-}" ]; then
     account=$(origin "$ACCOUNT_URL")
     case "$account" in https://*) ;; *) exit 1;; esac
+fi
+sed -i "s|<!-- suite-navigation -->|<link rel='stylesheet' href='/platform/navigation.css'><a id='platform-home' target='_blank' rel='noopener noreferrer' href='$home' data-app='$1' data-sim='$sim' data-cad='$cad' data-pcb='$pcb' data-session='$account'>Полдень</a><script type='module' src='/platform/navigation.js'></script>|" $pages
+if [ "$1" = cad ]; then
+    sed -i 's/id="launcher" open/id="launcher"/' index.html
+    key=$(cksum < index.html | cut -d' ' -f1)
+    sed -i "/^const VERSION=/s/;.*/ + '-platform-$key';/" sw.js
+    grep -q 'id=.platform-home' index.html
+    shift
+    cd /
+    exec polden "$@"
+fi
+if [ -n "$account" ] && [ -n "${POLDEN_WORKSPACE_ORIGINS:-}" ]; then
     sites=
     for url in $POLDEN_WORKSPACE_ORIGINS; do
         site=$(origin "$url")

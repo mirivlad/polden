@@ -72,6 +72,7 @@ async function checkProjects(context, email, name) {
   await page.goto(cad + '/session.html')
   await page.waitForURL(home + '/session.html')
   await page.goto(cad)
+  assert(await page.locator('#launcher').isHidden())
   await page.locator('#account-name').filter({ hasText: email }).waitFor({ state: 'attached' })
   assert.equal((await context.cookies(cad)).length, 0)
   assert.equal((await (await context.request.get(cad + '/api/v1/status')).json()).projects, false)
@@ -275,10 +276,13 @@ try {
       const account = async (page) => {
         await page.bringToFront()
         const opened = context.waitForEvent('page')
-        await page.locator('#suite-account').click()
+        if (await page.locator('#suite-user').count()) {
+          await page.locator('#suite-user summary').click()
+          await page.locator('.suite-exit').click()
+        } else await page.locator('#suite-account').click()
         const session = await opened
         await session.bringToFront()
-        await session.waitForURL(owner + '/session.html')
+        await session.waitForURL((url) => url.origin === owner && url.pathname === '/session.html')
         return session
       }
       const session = await account(start)
@@ -288,11 +292,16 @@ try {
       await session.locator('#identity').filter({ hasText: email }).waitFor()
       for (const page of pages) {
         await page.bringToFront()
-        await page.locator('#suite-account').filter({ hasText: email }).waitFor({ state: 'attached' })
+        await page.locator('#suite-user summary').filter({ hasText: email }).waitFor({ state: 'attached' })
         assert.equal((await context.cookies(page.url())).length, page === start && split ? 1 : 0)
       }
       if (split) {
-        assert.equal(await session.locator('a').getAttribute('href'), cad + '/')
+        assert.deepEqual(await session.locator('nav a:visible').evaluateAll((links) => links.map((a) => a.href)),
+          [home, cad, sim, pcb].map((url) => url + '/'))
+        await start.click('#suite-apps summary')
+        assert.equal(await start.locator('[data-suite-tool=cad]').evaluate((a) => a.href), cad + '/')
+        await start.keyboard.press('Escape')
+        assert(await start.locator('#suite-apps .suite-list').isHidden())
         await checkProjects(context, email, type.name())
         const link = await context.newPage()
         const hash = '#public-project=' + 'a'.repeat(43)

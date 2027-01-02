@@ -1,6 +1,6 @@
 services:
   polden-platform:
-    image: ${PLATFORM_IMAGE:-ghcr.io/mirivlad/polden-platform:v1.1.0}
+    image: ${PLATFORM_IMAGE:-ghcr.io/mirivlad/polden-platform:v1.2.0}
     ports:
       - "${PLATFORM_PORT:-18743}:8080"
     restart: unless-stopped

@@ -15,4 +15,4 @@ async function showSimulator() {
     // The launcher remains usable without the optional configuration.
   }
 }
-showSimulator();
+if (!document.getElementById("platform-home")?.dataset.app) showSimulator();

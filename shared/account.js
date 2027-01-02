@@ -8,28 +8,38 @@ if (window === parent && settings?.dataset.sites.split(' ').includes(location.or
   if (account === location.origin && editor?.href && /^#(public-project|account-verify|account-reset)=[a-zA-Z0-9_-]{43}$/.test(location.hash))
     location.replace(new URL('/' + location.hash, editor.href))
 
-  const link = document.createElement('a')
-  link.id = 'suite-account'
-  link.href = account + '/session.html'
-  link.target = '_blank'
-  link.rel = 'noopener noreferrer'
-  link.style.cssText =
-    'color:#006f68;font:600 14px system-ui;max-width:min(16vw,220px);overflow:hidden;white-space:nowrap;text-overflow:ellipsis'
+  const header = document.querySelector('header')
   const home = document.getElementById('platform-home')
-  if (home) home.after(link)
-  else {
-    link.style.marginLeft = 'auto'
-    link.style.maxWidth = '50vw'
-    document.querySelector('header').append(link)
+  function destination(text, href) {
+    const link = document.createElement('a')
+    link.href = href
+    link.target = '_blank'
+    link.rel = 'noopener noreferrer'
+    link.textContent = text
+    return link
   }
-  const links = [link]
+  const login = destination('Войти', account + '/session.html')
+  login.id = 'suite-account'
+  const userMenu = document.createElement('details')
+  userMenu.id = 'suite-user'
+  userMenu.className = 'suite-menu'
+  const summary = document.createElement('summary')
+  const email = document.createElement('span')
+  summary.append(email)
+  const list = document.createElement('div')
+  list.className = 'suite-list'
+  const session = destination('Учётная запись', login.href)
+  const logout = destination('Выйти…', login.href + '#logout')
+  logout.className = 'suite-exit'
+  if (home) list.append(destination('Проекты устройств', new URL('/platform/device.html', home.href)))
+  list.append(session, logout)
+  userMenu.append(summary, list)
+  header.append(login)
   const projects = document.querySelector('#projects h2')
+  const projectLink = login.cloneNode()
   if (projects) {
-    const copy = link.cloneNode()
-    copy.id = 'project-account'
-    copy.style.cssText = 'display:block;margin-bottom:12px;color:#006f68'
-    projects.after(copy)
-    links.push(copy)
+    projectLink.id = 'project-account'
+    projects.after(projectLink)
   }
 
   let version = 0
@@ -38,10 +48,17 @@ if (window === parent && settings?.dataset.sites.split(' ').includes(location.or
       settings.dataset.userId = id
       dispatchEvent(new Event('polden-account'))
     }
-    for (const a of links) {
-      a.textContent = text
-      a.title = title
+    const signedIn = id && id !== 'guest'
+    if (signedIn && !userMenu.isConnected) login.replaceWith(userMenu)
+    if (!signedIn && userMenu.isConnected) {
+      userMenu.open = false
+      userMenu.replaceWith(login)
     }
+    const label = signedIn ? email : login
+    label.textContent = text
+    label.title = title
+    projectLink.textContent = text
+    projectLink.title = title
   }
   async function refresh() {
     const current = ++version

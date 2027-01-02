@@ -1,0 +1,82 @@
+/* One compact header inside each editor's own layout. */
+header:has(#platform-home) {
+  --suite-ink: #153953;
+  --suite-accent: #006f68;
+  --suite-hover: #e4f3f1;
+  --suite-bg: #fff;
+  --suite-edge: #d3e0e6;
+  --suite-muted: #52697a;
+}
+.dark header:has(#platform-home) {
+  --suite-ink: #edf5fa;
+  --suite-accent: #80e5ce;
+  --suite-hover: #254853;
+  --suite-bg: #1b2b37;
+  --suite-edge: #446270;
+  --suite-muted: #b8cbd3;
+}
+#platform-home ~ [data-local-brand] { display: none }
+#platform-home, .suite-menu > summary, #suite-account, header:has(#platform-home) #account-menu > summary {
+  display: inline-flex; align-items: center; gap: 7px; color: var(--suite-ink); white-space: nowrap;
+  font: 650 14px/1.3 system-ui,sans-serif; text-decoration: none; border: 0; border-radius: 7px;
+  padding: 6px 8px; margin: 0; list-style: none; cursor: pointer;
+}
+#platform-home { padding: 0; font-size: 17px; letter-spacing: -.5px; flex: none }
+#platform-home svg { width: 29px; height: 29px; background: none; border-radius: 0; stroke: none; flex: none }
+#platform-home:hover { color: var(--suite-accent) }
+.suite-menu { position: relative; flex: none; color: var(--suite-ink) }
+.suite-menu summary::-webkit-details-marker { display:none }
+.suite-menu > summary::after {
+  content: ''; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.6px 1.6px 0;
+  transform: translateY(-2px) rotate(45deg); margin: 0 2px; flex: none;
+}
+#suite-apps > summary { color: var(--suite-accent); font-size: 15px }
+#suite-account, #suite-user, header:has(#platform-home) #account-nav { margin-left: auto }
+#suite-account, #suite-user > summary, header:has(#platform-home) #account-menu > summary {
+  color: var(--suite-accent); font-size: 14px;
+}
+#suite-user > summary span, header:has(#platform-home) #account-name {
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: min(17vw,205px);
+}
+.suite-menu > summary:hover, .suite-menu[open] > summary, #suite-account:hover,
+header:has(#platform-home) #account-menu > summary:hover { background: var(--suite-hover) }
+.suite-menu > .suite-list, header:has(#platform-home) #account-menu .menu-items {
+  position: absolute; z-index: 100; top: calc(100% + 6px); right: 0; left: auto; width: 228px;
+  max-width: calc(100vw - 20px); padding: 5px; border: 1px solid var(--suite-edge); border-radius: 12px;
+  background: var(--suite-bg); box-shadow: 0 8px 26px #122e4726; text-align: left;
+}
+#suite-apps .suite-list { left: 0; right: auto }
+.suite-list > :is(a,span), header:has(#platform-home) #account-menu button {
+  display: flex; gap: 11px; align-items: center; margin: 0; padding: 9px 10px; color: var(--suite-ink);
+  text-decoration: none; font: 550 14px/1.35 system-ui,sans-serif; border-radius: 7px;
+}
+.suite-list > a:hover, .suite-list > a:focus-visible, header:has(#platform-home) #account-menu button:hover {
+  background: var(--suite-hover); color: var(--suite-accent);
+}
+.suite-list [aria-current] { background: var(--suite-hover) }
+.suite-list [aria-current]::after { content: '✓'; margin-left: auto; color: var(--suite-accent) }
+.suite-list small { display: block; margin: 2px 0 0; font: 400 12px/1.35 system-ui,sans-serif; color: var(--suite-muted) }
+.suite-list [data-suite-tool]::before { content:''; width: 4px; height: 30px; border-radius: 4px; background: #d99a37 }
+.suite-list [data-suite-tool=sim]::before { background: #418acc }
+.suite-list [data-suite-tool=pcb]::before { background: #22a389 }
+.suite-list [data-suite-tool=device]::before { background: #8d78be }
+.suite-list .suite-exit { border-top: 1px solid var(--suite-edge); border-radius: 0 0 7px 7px; margin-top: 4px }
+#platform-home:focus-visible, .suite-menu :focus-visible, #suite-account:focus-visible {
+  outline: 2px solid #2387d7; outline-offset: 1px;
+}
+@media (max-width: 1100px) {
+  #platform-home span { display: none }
+  #suite-user > summary span { max-width: 12vw }
+  #suite-apps > summary, #suite-user > summary { padding-inline: 5px }
+}
+@media (max-width: 600px) {
+  #suite-user > summary span { max-width: 25vw }
+  #suite-apps > summary { font-size: 13px }
+  #suite-apps .suite-list { left: -30px }
+}
+#project-account { display: block; margin: 0 0 12px; color: var(--suite-accent); font-weight: 600 }
+header:has(#platform-home) #account-menu a {
+  padding: 9px 10px; font: 550 14px/1.35 system-ui,sans-serif; color: var(--suite-ink);
+  text-decoration: none; border-radius: 7px;
+}
+header:has(#platform-home) #account-menu a:hover { background: var(--suite-hover) }
