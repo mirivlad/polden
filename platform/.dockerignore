@@ -2,3 +2,5 @@
 !dist/
 !nginx.conf
 !start-site
+!build/server/
+!build/session.*

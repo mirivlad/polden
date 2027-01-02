@@ -20,7 +20,7 @@ func publicOrigin(value string) (*url.URL, error) {
 	if err != nil || u.Scheme != "https" || !validHost(u.Hostname()) || u.User != nil || u.Path != "" ||
 		u.ForceQuery || u.RawQuery != "" || u.Fragment != "" || strings.Contains(value, "#") || strings.HasSuffix(u.Host, ":") ||
 		(strings.Contains(u.Host, ":") && u.Port() == "" && net.ParseIP(u.Hostname()) == nil) {
-		return nil, errors.New("set POLDEN_PUBLIC_URL to an exact HTTPS origin, for example https://cad.example.org")
+		return nil, errors.New("set POLDEN_PUBLIC_URL to an exact HTTPS origin, for example https://polden.example.org")
 	}
 	if port := u.Port(); port != "" && (!validPort(port) || port == "443") {
 		return nil, errors.New("POLDEN_PUBLIC_URL requires a valid port; omit the default HTTPS port")

@@ -36,7 +36,7 @@ save_image polden-sim "$repo-sim:$sim" "sim-$sim"
 save_image polden-pcb "$repo-pcb:$pcb" "pcb-$pcb"
 save_image polden-platform "$repo-platform:$home" "home-$home"
 git archive --prefix=polden/ "pcb-$pcb" LICENSE pcb shared components sim/tests/pcb | gzip -n > "$out/polden-pcb-source.tar.gz"
-git archive --prefix=polden/ "home-$home" LICENSE platform shared components pcb sim/src sim/tests/v1 | gzip -n > "$out/polden-platform-source.tar.gz"
+git archive --prefix=polden/ "home-$home" LICENSE platform shared components pcb sim/src sim/tests/v1 cad/server cad/webcad/site/session.{html,css,js} | gzip -n > "$out/polden-platform-source.tar.gz"
 git archive --prefix=polden/ "$cad" | gzip -n > "$out/polden-source.tar.gz"
 git worktree add --quiet --detach "$work/src" "sim-$sim"
 (cd "$work/src/sim" && bash scripts/source-kit.sh "$out/polden-sim-source.tar.gz")

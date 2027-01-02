@@ -1,3 +1,4 @@
+import {projectRequest} from "./project-api.js";
 import {setupProjectSharing} from "./project-sharing.js";
 
 export function setupProjects({saveModel, openModel, clearAccountModel, modelName, accountChanged, associateDraft, canOpen}) {
@@ -47,7 +48,7 @@ export function setupProjects({saveModel, openModel, clearAccountModel, modelNam
  });
 
  async function api(path,options={}){
-  const response=await fetch("./api/v1"+path,{...options,cache:"no-store"});
+  const response=await projectRequest(path.slice(1),options);
   if(response.ok)return response;
   if(response.status===401){
    if(accountState)accountState.user=null;

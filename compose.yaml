@@ -1,5 +1,5 @@
 x-sites: &sites
-  PLATFORM_URL: "${PLATFORM_URL:-http://localhost:${PLATFORM_PORT:-18743}}"
+  PLATFORM_URL: "${PLATFORM_URL:-${POLDEN_PUBLIC_URL:-http://localhost:${PLATFORM_PORT:-18743}}}"
   CAD_PUBLIC_URL: "${CAD_PUBLIC_URL:-${POLDEN_PUBLIC_URL:-${POLDEN_OWNER_ORIGIN:-http://127.0.0.1:${POLDEN_PORT:-8086}}}}"
   SIM_PUBLIC_URL: "${SIM_PUBLIC_URL:-http://localhost:${SIM_PORT:-18744}}"
   PCB_PUBLIC_URL: "${PCB_PUBLIC_URL:-http://localhost:${PCB_PORT:-18745}}"
@@ -7,13 +7,28 @@ x-sites: &sites
   POLDEN_WORKSPACE_ORIGINS: "${POLDEN_WORKSPACE_ORIGINS:-}"
   POLDEN_DEVICE_ORIGINS: "${POLDEN_DEVICE_ORIGINS:-}"
 
+x-accounts: &accounts
+  REGISTRATION_MODE: "${REGISTRATION_MODE:-}"
+  REGISTRATION_APPROVAL: "${REGISTRATION_APPROVAL:-}"
+  POLDEN_DATA_DIR: "${POLDEN_DATA_DIR:-}"
+  POLDEN_PUBLIC_URL: "${POLDEN_PUBLIC_URL:-}"
+  SMTP_HOST: "${SMTP_HOST:-}"
+  SMTP_PORT: "${SMTP_PORT:-}"
+  SMTP_USER: "${SMTP_USER:-}"
+  SMTP_PASSWORD: "${SMTP_PASSWORD:-}"
+  SMTP_FROM: "${SMTP_FROM:-}"
+
 services:
   polden-platform:
     image: "${PLATFORM_IMAGE:-ghcr.io/mirivlad/polden-platform:v1.0.0}"
     restart: unless-stopped
     ports:
       - "${PLATFORM_BIND:-127.0.0.1}:${PLATFORM_PORT:-18743}:8080"
-    environment: *sites
+    environment:
+      <<: [*sites, *accounts]
+      POLDEN_BIND: "${PLATFORM_BIND:-127.0.0.1}"
+    volumes:
+      - polden-projects:/data
 
   polden-pcb:
     image: "${PCB_IMAGE:-ghcr.io/mirivlad/polden-pcb:v1.0.0}"
@@ -30,23 +45,15 @@ services:
     ports:
       - "${POLDEN_BIND:-127.0.0.1}:${POLDEN_PORT:-8086}:8080"
     environment:
+      <<: *accounts
       SIM_PUBLIC_URL: "${SIM_PUBLIC_URL:-http://localhost:${SIM_PORT:-18744}}"
-      HOME_PUBLIC_URL: "${PLATFORM_URL:-http://localhost:${PLATFORM_PORT:-18743}}"
+      HOME_PUBLIC_URL: "${PLATFORM_URL:-${POLDEN_PUBLIC_URL:-http://localhost:${PLATFORM_PORT:-18743}}}"
       CAD_PUBLIC_URL: "${CAD_PUBLIC_URL:-${POLDEN_PUBLIC_URL:-${POLDEN_OWNER_ORIGIN:-http://127.0.0.1:${POLDEN_PORT:-8086}}}}"
       POLDEN_ASSETS_DIR: /tmp/site
-      REGISTRATION_MODE: "${REGISTRATION_MODE:-}"
-      REGISTRATION_APPROVAL: "${REGISTRATION_APPROVAL:-}"
       POLDEN_BIND: "${POLDEN_BIND:-127.0.0.1}"
-      POLDEN_DATA_DIR: "${POLDEN_DATA_DIR:-}"
       POLDEN_OWNER_ORIGIN: "${POLDEN_OWNER_ORIGIN:-}"
-      POLDEN_PUBLIC_URL: "${POLDEN_PUBLIC_URL:-}"
       POLDEN_DEVICE_ORIGINS: "${POLDEN_DEVICE_ORIGINS:-}"
       POLDEN_WORKSPACE_ORIGINS: "${POLDEN_WORKSPACE_ORIGINS:-}"
-      SMTP_HOST: "${SMTP_HOST:-}"
-      SMTP_PORT: "${SMTP_PORT:-}"
-      SMTP_USER: "${SMTP_USER:-}"
-      SMTP_PASSWORD: "${SMTP_PASSWORD:-}"
-      SMTP_FROM: "${SMTP_FROM:-}"
     # Released CAD 0.8.2 predates launcher.js. Adapt only a private copy of its assets.
     entrypoint:
       - /bin/sh
@@ -77,6 +84,14 @@ services:
         fi
         home="$${HOME_PUBLIC_URL%/}"
         case "$$home" in *[!a-zA-Z0-9.:/-]*) exit 1;; esac
+        if [ -n "$$POLDEN_PUBLIC_URL" ] && [ "$$POLDEN_PUBLIC_URL" != "$$CAD_PUBLIC_URL" ]; then
+          test "$$POLDEN_PUBLIC_URL" = "$$home"
+          echo "$$home" | grep -Eq '^https://[a-zA-Z0-9.-]+(:[0-9]+)?$$'
+          sed -i "s|<head>|<head><meta name='polden-api' content='$$home'>|" index.html session.html
+          # The platform owns the database in split mode. CAD serves static files only.
+          unset POLDEN_DATA_DIR POLDEN_PUBLIC_URL POLDEN_OWNER_ORIGIN REGISTRATION_MODE REGISTRATION_APPROVAL
+          unset SMTP_HOST SMTP_PORT SMTP_USER SMTP_PASSWORD SMTP_FROM
+        fi
         if [ -z "$$home" ] || [ "$$home" = "$${CAD_PUBLIC_URL%/}" ] || [ "$$home" = "$${SIM_PUBLIC_URL%/}" ]; then
           home="$${SIM_PUBLIC_URL%/}/platform/"
         else
@@ -102,7 +117,7 @@ services:
     environment:
       <<: *sites
       POLDEN_SPLIT: "1"
-      HOME_PUBLIC_URL: "${PLATFORM_URL:-http://localhost:${PLATFORM_PORT:-18743}}"
+      HOME_PUBLIC_URL: "${PLATFORM_URL:-${POLDEN_PUBLIC_URL:-http://localhost:${PLATFORM_PORT:-18743}}}"
     entrypoint:
       - /bin/sh
       - -ec

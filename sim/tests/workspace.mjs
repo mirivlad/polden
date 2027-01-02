@@ -10,6 +10,7 @@ import https from 'node:https'
 
 // Exercise the actual Compose stack and a TLS reverse proxy, using disposable DNS names.
 const project = process.argv[2]
+const split = process.argv[3] === 'platform'
 assert.match(project, /^polden-deploy-test-\d+-\d+$/)
 const names = [
   'work.polden.localhost',
@@ -64,8 +65,43 @@ rmSync(dir, { recursive: true })
 server.listen(0, '127.0.0.1')
 await once(server, 'listening')
 const [home, cad, sim, pcb] = names.map((n) => 'https://' + n + ':' + server.address().port)
+const owner = split ? home : cad
+
+async function checkProjects(context, email, name) {
+  const page = await context.newPage()
+  await page.goto(cad + '/session.html')
+  await page.waitForURL(home + '/session.html')
+  await page.goto(cad)
+  await page.locator('#account-name').filter({ hasText: email }).waitFor({ state: 'attached' })
+  assert.equal((await context.cookies(cad)).length, 0)
+  assert.equal((await (await context.request.get(cad + '/api/v1/status')).json()).projects, false)
+  const result = await page.evaluate(async (name) => {
+    const { projectRequest } = await import('/project-api.js')
+    const post = async (path, value, headers = {}) => {
+      const response = await projectRequest(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...headers },
+        body: JSON.stringify(value),
+      })
+      if (!response.ok) throw Error(path + ' ' + response.status)
+      return response.json()
+    }
+    const folder = await post('folders', { name })
+    const model = { format: 'freeshape', features: [], name }
+    const item = await post('folders/' + folder.id + '/projects?name=Test', model)
+    const versions = 'projects/' + item.id + '/versions'
+    for (let i = 0; i < 2; i++)
+      await post(versions + '?base_revision=1', model, { 'Idempotency-Key': 'offline-retry' })
+    return { versions, list: await (await projectRequest(versions)).json() }
+  }, name)
+  assert.equal(result.list.length, 2)
+  assert.equal((await (await context.request.get(home + '/api/v1/' + result.versions + '/2')).json()).name, name)
+  await page.close()
+  console.log(name, 'CAD project, host-only session, platform version and offline retry OK')
+}
+
 async function checkDevices(context, type, errors) {
-  const title = 'Проверка ' + type.name()
+  const title = (split ? 'Платформа ' : 'Проверка ') + type.name()
   async function tab() {
     const page = await context.newPage()
     page.on('pageerror', (e) => errors.push(e.message))
@@ -208,12 +244,13 @@ try {
     {
       env: {
         ...process.env,
-        POLDEN_PUBLIC_URL: cad,
-        PLATFORM_URL: home,
+        POLDEN_PUBLIC_URL: owner,
+        CAD_PUBLIC_URL: cad,
+        PLATFORM_URL: split ? '' : home,
         SIM_PUBLIC_URL: sim,
         PCB_PUBLIC_URL: pcb,
-        POLDEN_DEVICE_ORIGINS: home,
-        POLDEN_WORKSPACE_ORIGINS: [home, sim, pcb].join(' '),
+        POLDEN_DEVICE_ORIGINS: split ? '' : home,
+        POLDEN_WORKSPACE_ORIGINS: (split ? [sim, pcb] : [home, sim, pcb]).join(' '),
       },
       stdio: 'inherit',
     },
@@ -241,7 +278,7 @@ try {
         await page.locator('#suite-account').click()
         const session = await opened
         await session.bringToFront()
-        await session.waitForURL(cad + '/session.html')
+        await session.waitForURL(owner + '/session.html')
         return session
       }
       const session = await account(start)
@@ -252,17 +289,28 @@ try {
       for (const page of pages) {
         await page.bringToFront()
         await page.locator('#suite-account').filter({ hasText: email }).waitFor({ state: 'attached' })
-        assert.equal((await context.cookies(page.url())).length, 0)
+        assert.equal((await context.cookies(page.url())).length, page === start && split ? 1 : 0)
+      }
+      if (split) {
+        assert.equal(await session.locator('a').getAttribute('href'), cad + '/')
+        await checkProjects(context, email, type.name())
+        const link = await context.newPage()
+        const hash = '#public-project=' + 'a'.repeat(43)
+        await link.goto(home + '/' + hash)
+        await link.waitForURL(cad + '/' + hash)
+        await link.close()
       }
       const guest = await browser.newPage({ ignoreHTTPSErrors: true })
       await guest.goto(home)
       await guest.locator('#suite-account').filter({ hasText: 'Войти' }).waitFor()
       await guest.close()
+      if (split && type === firefox)
+        execFileSync('docker', ['compose', '--env-file', '/dev/null', '-p', project, 'stop', 'polden'])
       const fresh = await checkDevices(context, type, errors)
       const exit = await account(board)
       await exit.click('#logout')
       await exit.locator('form').waitFor()
-      assert.equal((await context.request.get(cad + '/api/v1/folders')).status(), 401)
+      assert.equal((await context.request.get(owner + '/api/v1/folders')).status(), 401)
       for (const page of [start, lab, board, fresh]) {
         await page.bringToFront()
         await page.locator('#suite-account').filter({ hasText: 'Войти' }).waitFor({ state: 'attached' })

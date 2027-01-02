@@ -26,6 +26,8 @@ type config struct {
 	listen    string
 	dataDir   string
 	owner     *url.URL
+	cad       string
+	frames    string
 	accounts  accountConfig
 	workspace map[string]bool
 	devices   map[string]bool
@@ -44,6 +46,9 @@ func configFromEnv(getenv func(string) string) (config, error) {
 		c.assets = defaultAssets
 	}
 	mode, public := getenv("REGISTRATION_MODE"), getenv("POLDEN_PUBLIC_URL")
+	if getenv("POLDEN_PLATFORM") == "1" && public == "" {
+		return c, errors.New("missing platform POLDEN_PUBLIC_URL")
+	}
 	if mode == "" && public != "" {
 		mode = "closed"
 	}
@@ -79,6 +84,11 @@ func configFromEnv(getenv func(string) string) (config, error) {
 				return c, errors.New("POLDEN_DEVICE_ORIGINS must be a subset of POLDEN_WORKSPACE_ORIGINS")
 			}
 			c.devices[origin.String()] = true
+		}
+		if getenv("POLDEN_PLATFORM") == "1" {
+			if err := c.configurePlatform(getenv); err != nil {
+				return c, err
+			}
 		}
 		if c.listen == "" {
 			c.listen = "127.0.0.1:8080"
@@ -178,9 +188,15 @@ func handler(c config, s *store, assets fs.FS) http.Handler {
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
-		w.Header().Set("Cross-Origin-Embedder-Policy", "require-corp")
-		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+		if c.cad != "" {
+			if !c.platformHeaders(w, r) {
+				return
+			}
+		} else {
+			w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
+			w.Header().Set("Cross-Origin-Embedder-Policy", "require-corp")
+			w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+		}
 		mux.ServeHTTP(w, r)
 	})
 }
