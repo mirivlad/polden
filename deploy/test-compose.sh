@@ -133,5 +133,7 @@ curl -fsS -o /dev/null "$api/account/login" \
     --data '{"Email":"admin@example.test","Password":"administrator test password"}'
 if [[ "${PLATFORM_BROWSER:-}" == 1 ]]; then
     node sim/tests/workspace.mjs "$project"
+    "${compose[@]}" stop polden
+    node sim/tests/workspace.mjs "$project" platform
 fi
 echo "Проверены чистая установка, переход с САПР, проект, откат СИМ, восстановление и вход администратора."

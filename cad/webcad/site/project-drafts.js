@@ -1,3 +1,4 @@
+import {projectRequest} from "./project-api.js";
 const browserScope="browser";
 const scopeKey="polden-draft-scope";
 const accountChannel=typeof BroadcastChannel==="function"?new BroadcastChannel("polden-draft-account"):null;
@@ -55,7 +56,7 @@ function eraseDrafts(db,scope){
  });
 }
 async function requestState(path){
- const response=await fetch("./api/v1/"+path,{cache:"no-store",signal:AbortSignal.timeout(2500)});
+ const response=await projectRequest(path,{signal:AbortSignal.timeout(2500)});
  if(response.status>=500)throw Error(response.status);
  if(!response.ok)return null;
  return response.json();
@@ -181,8 +182,8 @@ export function setupDrafts({capture,openModel,clearModel,canEdit}){
   });
   if(!entry||entry.scope!==scope)return null;
   const prepared=entry.pending;
-  const response=await fetch(`./api/v1/projects/${entry.project}/versions?base_revision=${prepared.base}`,{
-   method:"POST",headers:{"Idempotency-Key":prepared.key},body:prepared.content,cache:"no-store",signal:AbortSignal.timeout(30000)
+  const response=await projectRequest(`projects/${entry.project}/versions?base_revision=${prepared.base}`,{
+   method:"POST",headers:{"Idempotency-Key":prepared.key},body:prepared.content,signal:AbortSignal.timeout(30000)
   });
   if(response.status>=500)throw new TypeError("project service unavailable");
   if(!response.ok)throw Error(response.status);

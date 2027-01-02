@@ -2,6 +2,12 @@
 const settings = document.querySelector('script[data-account]')
 if (window === parent && settings?.dataset.sites.split(' ').includes(location.origin)) {
   const account = settings.dataset.account
+  // The old CAD hostname may now serve the platform. Keep existing links
+  // working, with a fixed destination and no user-supplied return URL.
+  const editor = document.getElementById('launch-cad')
+  if (account === location.origin && editor?.href && /^#(public-project|account-verify|account-reset)=[a-zA-Z0-9_-]{43}$/.test(location.hash))
+    location.replace(new URL('/' + location.hash, editor.href))
+
   const link = document.createElement('a')
   link.id = 'suite-account'
   link.href = account + '/session.html'

@@ -153,12 +153,14 @@ func (a *accountAPI) deviceRequests(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Vary", "Origin, Sec-Fetch-Site")
 	origin := r.Header.Get("Origin")
-	if r.Host != a.config.owner.Host || !a.config.devices[origin] || r.Header.Get("Sec-Fetch-Site") != "same-site" {
+	if !a.config.workspaceRequest(r, a.config.devices) {
 		replyError(w, 403, "Use the configured device workspace")
 		return
 	}
-	w.Header().Set("Access-Control-Allow-Origin", origin)
-	w.Header().Set("Access-Control-Allow-Credentials", "true")
+	if origin != "" {
+		w.Header().Set("Access-Control-Allow-Origin", origin)
+		w.Header().Set("Access-Control-Allow-Credentials", "true")
+	}
 	w.Header().Set("Access-Control-Expose-Headers", "X-Polden-Generation")
 	if r.Method == http.MethodOptions {
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Polden-Account")

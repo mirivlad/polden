@@ -1,3 +1,4 @@
+import { basename } from 'node:path'
 import { offline } from '../shared/offline.mjs'
 import { execFileSync } from 'node:child_process'
 import { build } from 'esbuild'
@@ -21,3 +22,11 @@ await build({
   outdir: 'dist',
 })
 offline()
+
+// Keep Go sources and the login form outside the public files and offline cache.
+rmSync('build/server', { recursive: true, force: true })
+cpSync('../cad/server', 'build/server', {
+  recursive: true,
+  filter: (file) => /^(server|migrations|go\.mod|go\.sum|.+\.go|.+\.sql)$/.test(basename(file)),
+})
+for (const ext of ['html', 'css', 'js']) cpSync('../cad/webcad/site/session.' + ext, 'build/session.' + ext)

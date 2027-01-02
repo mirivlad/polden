@@ -83,6 +83,19 @@ select_version "$IMAGE-pcb" pcb- "$pcb_floor"
 pcb=$promoted
 select_version "$IMAGE-platform" home- "$home_floor"
 home=$promoted
+# A coordinated release has four version tags on the same main commit.
+# Each publisher triggers reconciliation. Keep stable intact until all four
+# images are available, even if a previous version could fill a missing slot.
+tags=$(git tag --points-at HEAD)
+if grep -Eq "^$semver$" <<< "$tags" && grep -Eq "^sim-$semver$" <<< "$tags" &&
+   grep -Eq "^pcb-$semver$" <<< "$tags" && grep -Eq "^home-$semver$" <<< "$tags"; then
+    for tag in "$cad" "sim-$sim" "pcb-$pcb" "home-$home"; do
+        if ! grep -Fxq "$tag" <<< "$tags"; then
+            echo "Waiting for all four images from HEAD. Stable references unchanged."
+            exit 0
+        fi
+    done
+fi
 bundle="platform-$cad-sim-$sim-pcb-$pcb-home-$home"
 git diff --quiet HEAD -- compose.yaml
 trap 'git restore --source=HEAD --staged --worktree -- compose.yaml' EXIT

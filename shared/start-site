@@ -44,6 +44,16 @@ if [ "$1" != pcb ]; then
     fi
 fi
 connect=
+if [ "$1" = platform ] && [ -n "${POLDEN_PUBLIC_URL:-}" ] && [ "$POLDEN_PUBLIC_URL" != "$cad" ]; then
+    [ "$POLDEN_PUBLIC_URL" = "$home" ] || { echo 'POLDEN_PUBLIC_URL должен совпадать с адресом главной.' >&2; exit 1; }
+    export POLDEN_PLATFORM=1
+    ACCOUNT_URL=$home
+    POLDEN_WORKSPACE_ORIGINS="$home ${POLDEN_WORKSPACE_ORIGINS:-}"
+    POLDEN_DEVICE_ORIGINS="$home ${POLDEN_DEVICE_ORIGINS:-}"
+    export POLDEN_WORKSPACE_ORIGINS POLDEN_DEVICE_ORIGINS
+    cp /opt/polden/session.html /opt/polden/session.js /opt/polden/session.css .
+    sed -i "s|href=\"/\"|href=\"$cad/\"|" session.html
+fi
 if [ -n "${ACCOUNT_URL:-}" ] && [ -n "${POLDEN_WORKSPACE_ORIGINS:-}" ]; then
     account=$(origin "$ACCOUNT_URL")
     case "$account" in https://*) ;; *) exit 1;; esac
@@ -63,6 +73,10 @@ fi
 if [ -f sw.js ]; then
     key=$(cat $pages | cksum | cut -d' ' -f1)
     sed -i "s/polden-$1-\([0-9]\)/polden-$1-$key-\1/" sw.js
+fi
+if [ "$1" = platform ] && [ "${POLDEN_PLATFORM:-}" = 1 ]; then
+    shift
+    exec polden "$@"
 fi
 sed "s|root $root;|root /tmp/site;|
      s|; frame-ancestors 'self'||

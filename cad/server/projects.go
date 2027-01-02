@@ -25,6 +25,9 @@ func ownerOrigin(c config, r *http.Request) bool {
 	if !strings.EqualFold(r.Host, c.owner.Host) {
 		return false
 	}
+	if c.editorRequest(r) {
+		return true
+	}
 	site := r.Header.Get("Sec-Fetch-Site")
 	if site != "" && site != "same-origin" && site != "none" {
 		return false

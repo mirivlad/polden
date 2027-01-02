@@ -31,7 +31,7 @@ async function refresh(action="status"){
   section.hidden=!user;
   identity.textContent=user?.email||"";
   message.textContent=user?"Вход выполнен. Можно вернуться в открытую вкладку мастерской.":
-   action==="logout"?"Вы вышли из Полдня.":"Войдите с существующей учётной записью САПР.";
+   action==="logout"?"Вы вышли из Полдня.":"Войдите с существующей учётной записью Полдня.";
  }catch{
   section.hidden=form.hidden=true;
   identity.textContent="";
@@ -46,4 +46,6 @@ document.getElementById("logout").onclick=()=>refresh("logout");
 if(changes)changes.onmessage=()=>refresh();
 window.addEventListener("focus",()=>refresh());
 window.addEventListener("online",()=>refresh());
-refresh();
+const platform=document.querySelector('meta[name="polden-api"]')?.content;
+if(platform)location.replace(platform+"/session.html");
+else refresh();

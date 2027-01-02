@@ -150,18 +150,19 @@ func (a *accountAPI) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// Only this read-only endpoint can be shared with the other workspace origins.
-// The sign-in form, session cookie and all account mutations stay on the owner host.
+// Session observers see only the current identity. The session cookie stays on the account host.
 func (a *accountAPI) workspaceSession(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Vary", "Origin, Sec-Fetch-Site")
 	origin := r.Header.Get("Origin")
-	if r.Host != a.config.owner.Host || !a.config.workspace[origin] || r.Header.Get("Sec-Fetch-Site") != "same-site" {
+	if !a.config.workspaceRequest(r, a.config.workspace) {
 		replyError(w, http.StatusForbidden, "Use a configured workspace origin")
 		return
 	}
-	w.Header().Set("Access-Control-Allow-Origin", origin)
-	w.Header().Set("Access-Control-Allow-Credentials", "true")
+	if origin != "" {
+		w.Header().Set("Access-Control-Allow-Origin", origin)
+		w.Header().Set("Access-Control-Allow-Credentials", "true")
+	}
 	user, err := a.current(r)
 	if errors.Is(err, sql.ErrNoRows) {
 		reply(w, http.StatusOK, nil)
@@ -286,7 +287,11 @@ func (a *accountAPI) register(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *accountAPI) link(token, purpose string) string {
-	return a.config.owner.String() + "/#account-" + purpose + "=" + token
+	editor := a.config.cad
+	if editor == "" {
+		editor = a.config.owner.String()
+	}
+	return editor + "/#account-" + purpose + "=" + token
 }
 
 func (a *accountAPI) sendLink(email, purpose string) {
