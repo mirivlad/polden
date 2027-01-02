@@ -20,7 +20,7 @@ x-accounts: &accounts
 
 services:
   polden-platform:
-    image: "${PLATFORM_IMAGE:-ghcr.io/mirivlad/polden-platform:v1.1.0}"
+    image: "${PLATFORM_IMAGE:-ghcr.io/mirivlad/polden-platform:v1.2.0}"
     restart: unless-stopped
     ports:
       - "${PLATFORM_BIND:-127.0.0.1}:${PLATFORM_PORT:-18743}:8080"
@@ -31,14 +31,14 @@ services:
       - polden-projects:/data
 
   polden-pcb:
-    image: "${PCB_IMAGE:-ghcr.io/mirivlad/polden-pcb:v1.1.0}"
+    image: "${PCB_IMAGE:-ghcr.io/mirivlad/polden-pcb:v1.2.0}"
     restart: unless-stopped
     ports:
       - "${PCB_BIND:-127.0.0.1}:${PCB_PORT:-18745}:8080"
     environment: *sites
 
   polden:
-    image: "${POLDEN_IMAGE:-ghcr.io/mirivlad/polden:v0.12.0}"
+    image: "${POLDEN_IMAGE:-ghcr.io/mirivlad/polden:v0.13.0}"
     restart: unless-stopped
     healthcheck:
       interval: 5s
@@ -113,7 +113,7 @@ services:
       - polden-projects:/data
 
   polden-sim:
-    image: "${SIM_IMAGE:-ghcr.io/mirivlad/polden-sim:v1.37.0}"
+    image: "${SIM_IMAGE:-ghcr.io/mirivlad/polden-sim:v1.38.0}"
     restart: unless-stopped
     healthcheck:
       interval: 5s
