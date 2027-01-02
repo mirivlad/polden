@@ -481,8 +481,37 @@ def test_pcb_asset_gate_and_independent_update(tmp):
     assert_bundle(remote, "v0.9.0", pcb="v1.1.0")
 
 
+def test_four_tags_wait_for_all_images(tmp):
+    work, remote, commits = setup_repo(tmp, ["v0.9.0", "v0.10.0"])
+    rev = commits["v0.10.0"]
+    for tag in ("sim-v1.4.0", "pcb-v1.1.0", "home-v1.1.0"):
+        git("tag", "-a", tag, "-m", tag, rev, cwd=work)
+    git("push", "origin", "--tags", cwd=work)
+    set_git_latest(work, "v0.9.0")
+    state_path = tmp / "state.json"
+    state = {"remote": {}}
+    add_image(state, f"{IMAGE}:v0.9.0", commits["v0.9.0"])
+    add_image(state, f"{IMAGE}-sim:v1.4.0", rev)
+    add_image(state, f"{IMAGE}-pcb:v1.1.0", rev)
+    add_image(state, f"{IMAGE}-platform:v1.1.0", rev)
+    write_state(state_path, state)
+    bin_dir = make_bin(tmp)
+    proc = promote(work, bin_dir, state_path, "home-v1.1.0", rev)
+    assert proc.returncode == 0, proc.stderr
+    assert remote_latest(remote) == commits["v0.9.0"]
+    assert not git("tag", "-l", "platform-*", cwd=remote).stdout
+    state = read_state(state_path)
+    assert not calls_with(state, "push")
+    add_image(state, f"{IMAGE}:v0.10.0", rev)
+    write_state(state_path, state)
+    proc = promote(work, bin_dir, state_path, "v0.10.0", rev)
+    assert proc.returncode == 0, proc.stderr
+    assert_bundle(remote, "v0.10.0", "v1.4.0", "v1.1.0", "v1.1.0")
+
+
 def main():
     tests = [
+        test_four_tags_wait_for_all_images,
         test_pcb_asset_gate_and_independent_update,
         test_sim_release_failure_and_retry,
         test_partial_failure_retry_and_old_event_reconcile,
