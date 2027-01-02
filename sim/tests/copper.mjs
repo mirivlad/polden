@@ -31,6 +31,10 @@ for (const type of [chromium, firefox]) {
     const errors = []
     page.on('pageerror', (e) => errors.push(e.message))
     page.setDefaultTimeout(7500)
+    page.on('dialog',async dialog=>{
+      if(dialog.type()==='confirm'&&dialog.message().includes('свободном режиме'))await dialog.accept()
+      else await dialog.dismiss()
+    })
     await page.goto(process.env.SIM_URL)
     await page.click('#offline')
     await page.waitForFunction(() => navigator.serviceWorker.controller)
@@ -57,6 +61,7 @@ for (const type of [chromium, firefox]) {
     await load(Buffer.from(JSON.stringify(board)))
     await page.click('#check-copper')
     assert.match(await page.textContent('#violations'), /осталось соединений 3/)
+    await page.selectOption('#angle','free')
     await page.click('#trace')
     await pad('V1.1')
     await pad('V1.2')

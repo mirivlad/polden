@@ -46,7 +46,7 @@ jobs:
         run: |
           npx playwright install --with-deps chromium firefox
           mkdir -p "$PCB_SHOTS"
-          for test in smoke lifecycle standalone graphics geometry layout; do node tests/$test.mjs; done
+          for test in smoke lifecycle standalone graphics geometry layout routing workspace analysis workflow review; do node tests/$test.mjs; done
       - if: always() && matrix.app == 'pcb'
         uses: actions/upload-artifact@v4
         with:

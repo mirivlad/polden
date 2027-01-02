@@ -11,6 +11,8 @@ cpSync('node_modules/zod/LICENSE', 'dist/ZOD-LICENSE.txt')
 await build({
   entryPoints: [
     'history.ts',
+    'angles.ts',
+    'profiles.ts',
     'project.ts',
     'pcb.ts',
     'board.ts',
