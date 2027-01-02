@@ -42,7 +42,7 @@ docker compose --env-file accounts.env -p polden-accounts -f compose.yaml up -d 
 Для [серверной главной в корневом Compose](../../deploy/README.md#внешний-nginx) используйте четыре разных адреса. Следующий пример относится к прежней установке с сервером внутри САПР и отдельной главной.
 
 ```dotenv
-POLDEN_IMAGE=ghcr.io/mirivlad/polden:v0.11.0
+POLDEN_IMAGE=ghcr.io/mirivlad/polden:v0.12.0
 POLDEN_DATA_DIR=/data
 POLDEN_PUBLIC_URL=https://cad.example.org
 PLATFORM_URL=https://work.example.org
